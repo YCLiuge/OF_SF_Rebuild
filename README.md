@@ -2,7 +2,7 @@
 
 这里维护 OverField 的 Rust 主服、管理台、Mod 实时与内容服务，以及独立的线路插件。准备部署前，请先阅读 [验收清单](HANDOFF.md) 并核对目标区服版本。
 
-`main` 维护可部署的单服版本。集群方案和离线验收模型单独维护在 [distributed](https://github.com/YCLiuge/OF_SF_Rebuild/tree/distributed) 分支。
+**当前分支为集群设计与验证。** 先看[节点与故障接管](CLUSTER_HA.md)，再运行[离线拓扑检查](tools/cluster_ha/README.md)。这里没有启用自动切主。单服部署请使用 [main](https://github.com/YCLiuge/OF_SF_Rebuild/tree/main)。
 
 ## 从任务开始
 

@@ -1,0 +1,14 @@
+# host        domain   operator     trust      roles...
+data-a        az-a     platform-a   core       pg-primary voter
+data-b        az-b     platform-b   core       pg-sync voter
+data-c        az-c     platform-c   core       pg-spare voter
+game-a        az-a     platform-a   core       realm-active content
+game-b        az-b     platform-b   core       realm-spare content
+game-c        az-c     platform-c   core       realm-spare content
+front-a       az-a     transit-a    edge       relay mirror
+front-b       az-b     transit-b    edge       relay mirror
+front-c       az-c     transit-c    edge       relay mirror
+trustee-1     az-a     council-1    trustee    signer
+trustee-2     az-b     council-2    trustee    signer
+trustee-3     az-c     council-3    trustee    signer
+trustee-4     az-d     council-4    trustee    signer
