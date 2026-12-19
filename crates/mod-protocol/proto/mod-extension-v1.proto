@@ -1,0 +1,277 @@
+syntax = "proto3";
+
+package ofsf.mod.extension.v1;
+
+// Proposed game-server IPC. A frame has a four-byte big-endian length prefix.
+message ClientFrame {
+  uint64 request_id = 1;
+  oneof body {
+    Hello hello = 2;
+    BindRole bind_role = 3;
+    WatchRoom watch_room = 4;
+    WatchPublicChat watch_public_chat = 5;
+    SendPublicChat send_public_chat = 6;
+    CancelWatch cancel_watch = 7;
+    Ping ping = 8;
+    CheckPrivateEmoji check_private_emoji = 9;
+  }
+}
+
+message ServerFrame {
+  oneof body {
+    Reply reply = 1;
+    StreamEvent event = 2;
+    BindingScopeUpdate binding_scope_update = 3;
+  }
+}
+
+message Reply {
+  uint64 request_id = 1;
+  oneof result {
+    Welcome welcome = 2;
+    RoleBinding role_binding = 3;
+    RoomWatchStarted room_watch_started = 4;
+    ChatWatchStarted chat_watch_started = 5;
+    ChatReceipt chat_receipt = 6;
+    Cancelled cancelled = 7;
+    Pong pong = 8;
+    Failure failure = 9;
+    PrivateEmojiAllowed private_emoji_allowed = 10;
+  }
+}
+
+message StreamEvent {
+  oneof target {
+    uint64 watch_id = 1; // Role-specific terminal failure only.
+    uint64 feed_id = 6; // Shared data, a snapshot part, or a whole-feed terminal failure.
+  }
+  uint64 sequence = 2; // Zero for terminal failures and snapshot parts. Neither advances the cursor.
+  oneof body {
+    MemberChanged member_changed = 3;
+    PublicChatCommitted public_chat_committed = 4;
+    Failure ended = 5;
+    RoomSnapshotPart room_snapshot_part = 7;
+  }
+}
+
+enum Capability {
+  CAPABILITY_UNSPECIFIED = 0;
+  CAPABILITY_ROLE_BIND = 1;
+  CAPABILITY_SCENE_MEMBERS_WATCH = 2;
+  CAPABILITY_CHAT_PUBLIC_WATCH = 3;
+  CAPABILITY_CHAT_PUBLIC_SEND = 4;
+}
+
+message Hello {
+  uint32 major_version = 1;
+  string expected_realm_id = 2;
+}
+
+message Welcome {
+  uint32 major_version = 1;
+  string realm_id = 2;
+  string module_id = 3; // Registered IPC host principal, shared by its in-process handlers.
+  repeated Capability allowed = 4;
+}
+
+// Ticket issuance and consent revocation belong to authenticated game control.
+// They are never accepted as ClientFrame/ServerFrame payloads on the pipe.
+message RequestRoleBindTicket {
+  string module_id = 1; // Target IPC host principal from Welcome.
+  repeated Capability requested = 2;
+}
+
+message RoleBindTicketReply {
+  oneof result {
+    RoleBindTicket ticket = 1;
+    Failure failure = 2;
+  }
+}
+
+message RoleBindTicket {
+  bytes ticket = 1;
+  uint32 expires_in_ms = 2;
+}
+
+message RevokeRoleBindConsent { string module_id = 1; }
+
+message RoleBindConsentRevoked {
+  oneof result {
+    Cancelled revoked = 1;
+    Failure failure = 2;
+  }
+}
+
+message BindRole { bytes ticket = 1; }
+
+// Authorize a single private Mod emoji using two live bindings on this IPC connection.
+// The game owns channel, relationship and block state. Nicknames must match exactly.
+message CheckPrivateEmoji {
+  uint64 sender_binding_id = 1;
+  uint64 target_binding_id = 2;
+  string sender_nick = 3;
+  string target_nick = 4;
+}
+
+// A missing or unknown result never authorizes delivery.
+message PrivateEmojiAllowed {}
+
+message RoleBinding {
+  uint64 binding_id = 1;
+  uint32 role_uid = 2;
+  repeated Capability allowed = 3;
+  repeated PublicChatSendScope public_chat_send_scopes = 4;
+  // Scene entity identifier as encoded for game clients. Zero on older servers.
+  // Never substitute the storage key (role_uid) or session binding_id.
+  uint32 wire_uid = 5;
+}
+
+message BindingScopeUpdate {
+  uint64 binding_id = 1;
+  // Replace the previous list in full, including when this list is empty.
+  repeated PublicChatSendScope public_chat_send_scopes = 2;
+  // When present, this binding has ended and the list must be empty.
+  Failure ended = 3;
+}
+
+// For a resume request, echo grant and stream_generation. Advance after_sequence
+// only after applying a complete snapshot or event.
+message Resume {
+  bytes grant = 1;
+  uint64 after_sequence = 2;
+  uint64 stream_generation = 3;
+}
+
+message WatchRoom {
+  uint64 binding_id = 1;
+  Resume resume = 2;
+}
+
+message RoomKey {
+  uint32 scene_id = 1;
+  uint32 physical_channel_id = 2;
+}
+
+message RoomMember {
+  uint32 role_uid = 1;
+  uint64 member_generation = 2; // Distinguishes this entry from a later re-entry.
+}
+
+message RoomSnapshot { repeated RoomMember members = 1; }
+
+message RoomWatchStarted {
+  uint64 watch_id = 1;
+  RoomKey room = 2;
+  Resume checkpoint = 3;
+  // Present for a single-frame snapshot, including an empty snapshot.
+  RoomSnapshot snapshot = 4;
+  uint64 access_generation = 5;
+  uint64 feed_id = 6;
+  // Both counts are positive only for multipart initialization, with snapshot absent.
+  uint32 snapshot_parts = 7;
+  uint32 snapshot_member_count = 8;
+}
+
+// All parts belong to the opening feed and its checkpoint, in ordinal order.
+message RoomSnapshotPart {
+  uint32 ordinal = 1; // One-based, ending at RoomWatchStarted.snapshot_parts.
+  repeated RoomMember members = 2;
+}
+
+message MemberChanged {
+  RoomMember member = 1;
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_JOINED = 1;
+    KIND_LEFT = 2;
+  }
+  Kind kind = 2;
+}
+
+enum PublicChatKind {
+  PUBLIC_CHAT_KIND_UNSPECIFIED = 0;
+  PUBLIC_CHAT_KIND_NEARBY = 1;
+  PUBLIC_CHAT_KIND_WORLD = 2;
+}
+
+message PublicChatStream {
+  PublicChatKind kind = 1;
+  uint32 channel_id = 2; // Physical channel for nearby, selected chat channel for world.
+}
+
+message PublicChatSendScope {
+  PublicChatStream stream = 1;
+  uint64 access_generation = 2;
+}
+
+message WatchPublicChat {
+  uint64 binding_id = 1;
+  PublicChatKind kind = 2;
+  Resume resume = 3;
+}
+
+message ChatWatchStarted {
+  uint64 watch_id = 1;
+  PublicChatStream stream = 2;
+  uint64 access_generation = 3;
+  Resume checkpoint = 4;
+  // Present for a new feed initialized by snapshot, including an empty transcript.
+  PublicChatSnapshot snapshot = 5;
+  uint64 feed_id = 6;
+}
+
+message PublicChatSnapshot { repeated PublicChatCommitted messages = 1; }
+
+message SendPublicChat {
+  uint64 binding_id = 1;
+  PublicChatStream expected_stream = 2;
+  uint64 expected_access_generation = 3;
+  bytes command_id = 4; // 16 bytes, RFC 9562 UUIDv7 in network byte order.
+  string text = 5;
+}
+
+message ChatReceipt {
+  PublicChatStream stream = 1;
+  uint64 message_id = 2;
+}
+
+message PublicChatCommitted {
+  PublicChatStream stream = 1;
+  uint64 message_id = 2;
+  uint32 author_role_uid = 3;
+  string text = 4;
+  // Empty for a native game message, otherwise the server-assigned IPC host principal.
+  string origin_module_id = 5;
+  uint32 native_expression_id = 6;
+  uint64 sent_at_unix_ms = 7;
+}
+
+message CancelWatch { uint64 watch_id = 1; }
+message Cancelled {}
+message Ping {}
+message Pong {}
+
+enum ErrorCode {
+  ERROR_CODE_UNSPECIFIED = 0;
+  ERROR_CODE_VERSION_UNSUPPORTED = 1;
+  ERROR_CODE_INVALID_ARGUMENT = 2;
+  ERROR_CODE_PERMISSION_DENIED = 3;
+  ERROR_CODE_BIND_REQUIRED = 4;
+  ERROR_CODE_SCOPE_CHANGED = 5;
+  ERROR_CODE_RESUME_REQUIRED = 6;
+  ERROR_CODE_OVERLOADED = 7;
+  ERROR_CODE_UNAVAILABLE = 8;
+  ERROR_CODE_COMMAND_EXPIRED = 9;
+  ERROR_CODE_COMMAND_CONFLICT = 10;
+  ERROR_CODE_CHAT_REJECTED = 11;
+  ERROR_CODE_STREAM_LIMIT = 12;
+  ERROR_CODE_DRAINING = 13;
+  ERROR_CODE_SNAPSHOT_TOO_LARGE = 14;
+}
+
+message Failure {
+  ErrorCode code = 1;
+  uint32 retry_after_ms = 2; // Zero means the server makes no timing suggestion.
+  // Optional native chat status for CHAT_REJECTED, if the domain supplied one.
+  optional int32 native_chat_status = 3;
+}

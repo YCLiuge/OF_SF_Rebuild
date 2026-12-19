@@ -1,0 +1,130 @@
+{
+  "binary_sha256": "8b280a1f5b6d0faa4815882804682aa02d74f52f851de9e23f3573ccb7b402d7",
+  "checks": [
+    {
+      "name": "game unit tests with PostgreSQL",
+      "exit_code": 0,
+      "seconds": 26.12
+    },
+    {
+      "name": "scene_visibility",
+      "exit_code": 0,
+      "seconds": 30.53
+    },
+    {
+      "name": "scene_outfit",
+      "exit_code": 0,
+      "seconds": 15.72
+    },
+    {
+      "name": "chat_expressions",
+      "exit_code": 0,
+      "seconds": 14.03
+    },
+    {
+      "name": "native_home --stage-only",
+      "exit_code": 0,
+      "seconds": 19.05
+    },
+    {
+      "name": "native_home --public-capacity",
+      "exit_code": 0,
+      "seconds": 71.0
+    },
+    {
+      "name": "native_home",
+      "exit_code": 0,
+      "seconds": 37.45
+    },
+    {
+      "name": "native_fullsave --plaza",
+      "exit_code": 0,
+      "seconds": 24.3
+    },
+    {
+      "name": "scene_federation",
+      "exit_code": 0,
+      "seconds": 128.38
+    },
+    {
+      "name": "native_social",
+      "exit_code": 0,
+      "seconds": 24.61
+    },
+    {
+      "name": "native_teams",
+      "exit_code": 0,
+      "seconds": 24.91
+    },
+    {
+      "name": "native_dungeon",
+      "exit_code": 0,
+      "seconds": 19.69
+    },
+    {
+      "name": "native_story",
+      "exit_code": 0,
+      "seconds": 113.98
+    },
+    {
+      "name": "native_economy",
+      "exit_code": 0,
+      "seconds": 57.34
+    },
+    {
+      "name": "native_economy --equipment-boxes",
+      "exit_code": 0,
+      "seconds": 10.8
+    },
+    {
+      "name": "native_economy --fishing",
+      "exit_code": 0,
+      "seconds": 22.67
+    },
+    {
+      "name": "native_teams --field",
+      "exit_code": 0,
+      "seconds": 32.53
+    },
+    {
+      "name": "native_teams --courses",
+      "exit_code": 0,
+      "seconds": 45.26
+    },
+    {
+      "name": "native_teams --arena",
+      "exit_code": 0,
+      "seconds": 35.06
+    },
+    {
+      "name": "native_teams --jobs",
+      "exit_code": 0,
+      "seconds": 29.58
+    },
+    {
+      "name": "native_fullsave --roster",
+      "exit_code": 0,
+      "seconds": 20.22
+    },
+    {
+      "name": "native_fullsave --dye",
+      "exit_code": 0,
+      "seconds": 15.72
+    },
+    {
+      "name": "native_fullsave --world",
+      "exit_code": 0,
+      "seconds": 19.27
+    },
+    {
+      "name": "native_fullsave --pin",
+      "exit_code": 0,
+      "seconds": 55.11
+    },
+    {
+      "name": "native_tls --handoff",
+      "exit_code": 0,
+      "seconds": 75.8
+    }
+  ]
+}

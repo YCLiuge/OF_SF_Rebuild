@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>annotations</Nullable>
+    <NuGetAudit>false</NuGetAudit>
+    <GameMod>$(MSBuildProjectDirectory)/../../../OF_SF_Launcher/android/game_mod</GameMod>
+    <BoardSource>$(MSBuildProjectDirectory)/../../../overfiled-mod</BoardSource>
+    <PcRelaySourceRoot Condition="'$(PcRelaySourceRoot)' == ''">$(MSBuildProjectDirectory)/../../.local/managed-mod/exact-source</PcRelaySourceRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(GameMod)/mod_edition/RealmRelayEndpoint.cs;$(GameMod)/mod_edition/RealmRelayStream.cs" />
+    <Compile Include="$(GameMod)/mod_edition/MobileBoardConnection.cs;$(GameMod)/mod_edition/MobileChessRoom.cs" />
+    <Compile Include="$(GameMod)/mod_edition/PaintingSession.cs;$(GameMod)/mod_edition/PaintingRoom.cs" />
+    <Compile Include="$(BoardSource)/ChineseChessModule/Core/ChessGame.cs;$(BoardSource)/DrawGuessModule/Core/*.cs" />
+    <Compile Include="$(GameMod)/RealmAccount.cs;$(GameMod)/LaunchHandoff.cs" />
+    <Compile Include="$(PcRelaySourceRoot)/服务器/Chat.Client/*.cs;$(PcRelaySourceRoot)/服务器/Chat.Protocol/*.cs" />
+    <Reference Include="Newtonsoft.Json"><HintPath>$(GameMod)/../build/hook-probe/windows/Newtonsoft.Json.dll</HintPath></Reference>
+    <Reference Include="MelonLoader"><HintPath>$(GameMod)/lib/MelonLoader.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2CppInterop.Runtime"><HintPath>$(GameMod)/lib/Il2CppInterop.Runtime.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2Cppmscorlib"><HintPath>$(GameMod)/lib/Il2Cppmscorlib.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.CoreModule"><HintPath>$(GameMod)/lib/UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.AndroidJNIModule"><HintPath>$(GameMod)/lib/UnityEngine.AndroidJNIModule.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+  <!-- Use the same stream transport build target as the actual Android Mod. -->
+  <Import Project="$(GameMod)/mod_edition/RelayStream.targets" />
+</Project>

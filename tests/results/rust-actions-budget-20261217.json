@@ -1,0 +1,38 @@
+{
+  "binary_sha256": "aa0844ef8e8c4dd362f2fef3604ba858b3cae2c300ef9271750931d54c072931",
+  "observers": 24,
+  "actions": {
+    "target_hz": 50,
+    "requests_each": 100,
+    "per_recipient_starts": 11,
+    "per_recipient_poses": 11,
+    "other_room_events": 0,
+    "same_room_ping": {
+      "n": 2400,
+      "median_ms": 0.626,
+      "p95_ms": 1.32,
+      "p99_ms": 1.652,
+      "max_ms": 2.043
+    },
+    "control_ping": {
+      "n": 100,
+      "median_ms": 0.479,
+      "p95_ms": 1.441,
+      "p99_ms": 1.7,
+      "max_ms": 1.702
+    }
+  },
+  "selections": {
+    "target_hz": 100,
+    "seconds": 0.991,
+    "requests_each": 100,
+    "per_recipient_emoji": 6,
+    "per_recipient_songs": 6,
+    "other_room_events": 0
+  },
+  "fireworks": {
+    "id": 2160,
+    "notices": 52,
+    "recipient_offers": 52
+  }
+}

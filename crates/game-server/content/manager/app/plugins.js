@@ -1,0 +1,20 @@
+// Build-time plugin registry. Only entries from the authenticated workbench
+// manifest appear in navigation. A remote response can never choose a module URL.
+export const plugins = [
+  {
+    id:'sakura',
+    icon:['M2.5 3.5h3v3h-3zM10.5 3.5h3v3h-3zM6.5 10h3v3h-3z','M4 6.5v1.8h8V6.5M8 8.3V10'],
+    keywords:'线路 连接 流量 中继 入口 隧道 维护 备注 Sakura FRP',
+    operations:['sakura.lines','sakura.manage'],
+    load:() => import('../features/lines/workbench.js').then(m=>m.renderLines)
+  }
+];
+
+// Structured editors own the entire workflow, including revisions and readback.
+export function editorFor(name) {
+  const plugin = plugins.find(entry => entry.operations.includes(name));
+  if (plugin) return { id:plugin.id, label:'打开游戏线路' };
+  if (name === 'mod.publish') return {id:'notices', tab:'mods', label:'打开受管 Mod 发布'};
+  if (name === 'delivery.manage') return {id:'notices', tab:'delivery', label:'打开下载限速'};
+  return null;
+}

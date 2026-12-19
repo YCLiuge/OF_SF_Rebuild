@@ -1,0 +1,3359 @@
+{
+  "binary_sha256": "aa0844ef8e8c4dd362f2fef3604ba858b3cae2c300ef9271750931d54c072931",
+  "workers": 8,
+  "players": 200,
+  "room_size": 40,
+  "transport": "TLS loopback",
+  "pg_connections": 32,
+  "fsync": "off",
+  "before_login": {
+    "at_seconds": 0.203,
+    "rss": 219070464,
+    "private_bytes": 209395712,
+    "game_cpu_seconds": 0.109,
+    "driver_cpu_seconds": 0.031,
+    "database_bytes": 15210163,
+    "requests": 0,
+    "pressure_closes": 0,
+    "admission_rejections": 0,
+    "connections": 0,
+    "queued_bytes": 0,
+    "slow_stages": {
+      "dispatch": 0,
+      "pong_queue": 0,
+      "session_gate": 0,
+      "socket_write": 0
+    }
+  },
+  "windows": [
+    {
+      "end": 60,
+      "sample": {
+        "at_seconds": 61.531,
+        "rss": 232071168,
+        "private_bytes": 219836416,
+        "game_cpu_seconds": 8.359,
+        "driver_cpu_seconds": 11.766,
+        "database_bytes": 17684147,
+        "requests": 89200,
+        "pressure_closes": 0,
+        "admission_rejections": 0,
+        "connections": 200,
+        "queued_bytes": 0,
+        "slow_stages": {
+          "dispatch": 7,
+          "pong_queue": 0,
+          "session_gate": 0,
+          "socket_write": 0
+        }
+      },
+      "requests": {
+        "movement": {
+          "planned": 48000,
+          "sent": 48000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 48000,
+            "max_ms": 47.0,
+            "p50_ms": 15.0,
+            "p95_ms": 16.1,
+            "p99_ms": 32.0
+          },
+          "scheduled": {
+            "n": 48000,
+            "max_ms": 76.5,
+            "p50_ms": 9.8,
+            "p95_ms": 29.8,
+            "p99_ms": 42.5
+          }
+        },
+        "action": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 47.0,
+            "p50_ms": 16.0,
+            "p95_ms": 31.1,
+            "p99_ms": 32.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 61.25,
+            "p50_ms": 13.3,
+            "p95_ms": 37.8,
+            "p99_ms": 45.3
+          }
+        },
+        "pose": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 63.0,
+            "p50_ms": 16.1,
+            "p95_ms": 32.1,
+            "p99_ms": 47.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 93.25,
+            "p50_ms": 27.5,
+            "p95_ms": 46.3,
+            "p99_ms": 59.5
+          }
+        },
+        "ping": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 32.0,
+            "p50_ms": 15.0,
+            "p95_ms": 16.1,
+            "p99_ms": 16.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 45.25,
+            "p50_ms": 6.6,
+            "p95_ms": 26.3,
+            "p99_ms": 30.3
+          }
+        },
+        "set": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 63.0,
+            "p50_ms": 31.1,
+            "p95_ms": 47.1,
+            "p99_ms": 47.1
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 78.25,
+            "p50_ms": 37.6,
+            "p95_ms": 57.3,
+            "p99_ms": 70.1
+          }
+        },
+        "get": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 47.0,
+            "p50_ms": 15.0,
+            "p95_ms": 31.0,
+            "p99_ms": 32.0
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 78.0,
+            "p50_ms": 8.8,
+            "p95_ms": 35.8,
+            "p99_ms": 53.0
+          }
+        }
+      },
+      "dispatch_lag": {
+        "n": 88800,
+        "max_ms": 31.25,
+        "p50_ms": 0.0,
+        "p95_ms": 14.0,
+        "p99_ms": 15.8
+      },
+      "delivered": {
+        "movement": 1920000,
+        "action": 480000,
+        "pose": 480000
+      },
+      "errors": {}
+    },
+    {
+      "end": 120,
+      "sample": {
+        "at_seconds": 121.547,
+        "rss": 232292352,
+        "private_bytes": 220037120,
+        "game_cpu_seconds": 16.531,
+        "driver_cpu_seconds": 24.578,
+        "database_bytes": 17826319,
+        "requests": 178000,
+        "pressure_closes": 0,
+        "admission_rejections": 0,
+        "connections": 200,
+        "queued_bytes": 0,
+        "slow_stages": {
+          "dispatch": 11,
+          "pong_queue": 0,
+          "session_gate": 0,
+          "socket_write": 0
+        }
+      },
+      "requests": {
+        "movement": {
+          "planned": 48000,
+          "sent": 48000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 48000,
+            "max_ms": 94.0,
+            "p50_ms": 15.0,
+            "p95_ms": 16.1,
+            "p99_ms": 31.1
+          },
+          "scheduled": {
+            "n": 48000,
+            "max_ms": 154.75,
+            "p50_ms": 9.3,
+            "p95_ms": 28.8,
+            "p99_ms": 38.8
+          }
+        },
+        "action": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 94.0,
+            "p50_ms": 16.0,
+            "p95_ms": 31.1,
+            "p99_ms": 32.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 89.0,
+            "p50_ms": 11.5,
+            "p95_ms": 30.0,
+            "p99_ms": 42.5
+          }
+        },
+        "pose": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 47.0,
+            "p50_ms": 16.1,
+            "p95_ms": 32.1,
+            "p99_ms": 47.0
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 62.75,
+            "p50_ms": 26.0,
+            "p95_ms": 45.0,
+            "p99_ms": 52.3
+          }
+        },
+        "ping": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 47.0,
+            "p50_ms": 15.0,
+            "p95_ms": 16.1,
+            "p99_ms": 31.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 154.75,
+            "p50_ms": 6.6,
+            "p95_ms": 26.8,
+            "p99_ms": 38.8
+          }
+        },
+        "set": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 47.0,
+            "p50_ms": 31.1,
+            "p95_ms": 47.0,
+            "p99_ms": 47.1
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 62.75,
+            "p50_ms": 34.0,
+            "p95_ms": 51.6,
+            "p99_ms": 60.0
+          }
+        },
+        "get": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 32.0,
+            "p50_ms": 15.0,
+            "p95_ms": 31.0,
+            "p99_ms": 32.0
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 62.0,
+            "p50_ms": 9.0,
+            "p95_ms": 32.0,
+            "p99_ms": 44.5
+          }
+        }
+      },
+      "dispatch_lag": {
+        "n": 88800,
+        "max_ms": 109.0,
+        "p50_ms": 0.0,
+        "p95_ms": 14.0,
+        "p99_ms": 15.3
+      },
+      "delivered": {
+        "movement": 1920000,
+        "action": 480000,
+        "pose": 480000
+      },
+      "errors": {}
+    },
+    {
+      "end": 180,
+      "sample": {
+        "at_seconds": 181.578,
+        "rss": 232394752,
+        "private_bytes": 220143616,
+        "game_cpu_seconds": 22.953,
+        "driver_cpu_seconds": 38.062,
+        "database_bytes": 17785359,
+        "requests": 266800,
+        "pressure_closes": 0,
+        "admission_rejections": 0,
+        "connections": 200,
+        "queued_bytes": 0,
+        "slow_stages": {
+          "dispatch": 11,
+          "pong_queue": 0,
+          "session_gate": 0,
+          "socket_write": 0
+        }
+      },
+      "requests": {
+        "movement": {
+          "planned": 48000,
+          "sent": 48000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 48000,
+            "max_ms": 63.0,
+            "p50_ms": 15.0,
+            "p95_ms": 16.1,
+            "p99_ms": 32.0
+          },
+          "scheduled": {
+            "n": 48000,
+            "max_ms": 170.75,
+            "p50_ms": 10.8,
+            "p95_ms": 30.8,
+            "p99_ms": 45.3
+          }
+        },
+        "action": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 47.0,
+            "p50_ms": 16.1,
+            "p95_ms": 31.1,
+            "p99_ms": 32.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 62.0,
+            "p50_ms": 14.3,
+            "p95_ms": 40.5,
+            "p99_ms": 46.1
+          }
+        },
+        "pose": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 94.0,
+            "p50_ms": 31.0,
+            "p95_ms": 46.1,
+            "p99_ms": 47.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 125.25,
+            "p50_ms": 29.8,
+            "p95_ms": 51.6,
+            "p99_ms": 64.0
+          }
+        },
+        "ping": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 47.0,
+            "p50_ms": 15.0,
+            "p95_ms": 16.1,
+            "p99_ms": 31.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 170.75,
+            "p50_ms": 6.6,
+            "p95_ms": 27.5,
+            "p99_ms": 44.3
+          }
+        },
+        "set": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 94.0,
+            "p50_ms": 31.1,
+            "p95_ms": 47.1,
+            "p99_ms": 63.0
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 125.25,
+            "p50_ms": 37.0,
+            "p95_ms": 60.0,
+            "p99_ms": 99.1
+          }
+        },
+        "get": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 62.0,
+            "p50_ms": 15.0,
+            "p95_ms": 31.1,
+            "p99_ms": 47.1
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 109.0,
+            "p50_ms": 10.5,
+            "p95_ms": 42.0,
+            "p99_ms": 86.5
+          }
+        }
+      },
+      "dispatch_lag": {
+        "n": 88800,
+        "max_ms": 138.75,
+        "p50_ms": 1.1,
+        "p95_ms": 14.5,
+        "p99_ms": 23.1
+      },
+      "delivered": {
+        "movement": 1920000,
+        "action": 480000,
+        "pose": 480000
+      },
+      "errors": {}
+    },
+    {
+      "end": 240,
+      "sample": {
+        "at_seconds": 241.531,
+        "rss": 231542784,
+        "private_bytes": 220381184,
+        "game_cpu_seconds": 30.672,
+        "driver_cpu_seconds": 49.75,
+        "database_bytes": 17946291,
+        "requests": 355600,
+        "pressure_closes": 0,
+        "admission_rejections": 0,
+        "connections": 200,
+        "queued_bytes": 0,
+        "slow_stages": {
+          "dispatch": 11,
+          "pong_queue": 0,
+          "session_gate": 0,
+          "socket_write": 0
+        }
+      },
+      "requests": {
+        "movement": {
+          "planned": 48000,
+          "sent": 48000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 48000,
+            "max_ms": 78.0,
+            "p50_ms": 15.0,
+            "p95_ms": 31.1,
+            "p99_ms": 32.1
+          },
+          "scheduled": {
+            "n": 48000,
+            "max_ms": 232.75,
+            "p50_ms": 11.8,
+            "p95_ms": 37.8,
+            "p99_ms": 60.8
+          }
+        },
+        "action": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 78.0,
+            "p50_ms": 16.1,
+            "p95_ms": 32.1,
+            "p99_ms": 47.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 123.5,
+            "p50_ms": 15.3,
+            "p95_ms": 44.0,
+            "p99_ms": 72.5
+          }
+        },
+        "pose": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 94.0,
+            "p50_ms": 31.1,
+            "p95_ms": 47.1,
+            "p99_ms": 63.0
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 125.0,
+            "p50_ms": 33.8,
+            "p95_ms": 60.3,
+            "p99_ms": 95.3
+          }
+        },
+        "ping": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 63.0,
+            "p50_ms": 15.0,
+            "p95_ms": 16.1,
+            "p99_ms": 32.0
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 232.75,
+            "p50_ms": 7.6,
+            "p95_ms": 28.0,
+            "p99_ms": 71.3
+          }
+        },
+        "set": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 63.0,
+            "p50_ms": 31.1,
+            "p95_ms": 47.1,
+            "p99_ms": 47.1
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 78.25,
+            "p50_ms": 39.0,
+            "p95_ms": 59.8,
+            "p99_ms": 67.0
+          }
+        },
+        "get": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 47.0,
+            "p50_ms": 15.0,
+            "p95_ms": 31.1,
+            "p99_ms": 32.1
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 62.0,
+            "p50_ms": 10.3,
+            "p95_ms": 40.8,
+            "p99_ms": 52.0
+          }
+        }
+      },
+      "dispatch_lag": {
+        "n": 88800,
+        "max_ms": 170.75,
+        "p50_ms": 1.5,
+        "p95_ms": 15.3,
+        "p99_ms": 30.3
+      },
+      "delivered": {
+        "movement": 1920000,
+        "action": 480000,
+        "pose": 480000
+      },
+      "errors": {}
+    },
+    {
+      "end": 300,
+      "sample": {
+        "at_seconds": 301.578,
+        "rss": 231768064,
+        "private_bytes": 220598272,
+        "game_cpu_seconds": 37.344,
+        "driver_cpu_seconds": 61.625,
+        "database_bytes": 17954483,
+        "requests": 444400,
+        "pressure_closes": 0,
+        "admission_rejections": 0,
+        "connections": 200,
+        "queued_bytes": 0,
+        "slow_stages": {
+          "dispatch": 11,
+          "pong_queue": 0,
+          "session_gate": 0,
+          "socket_write": 0
+        }
+      },
+      "requests": {
+        "movement": {
+          "planned": 48000,
+          "sent": 48000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 48000,
+            "max_ms": 78.0,
+            "p50_ms": 15.0,
+            "p95_ms": 31.1,
+            "p99_ms": 32.1
+          },
+          "scheduled": {
+            "n": 48000,
+            "max_ms": 154.75,
+            "p50_ms": 13.6,
+            "p95_ms": 41.0,
+            "p99_ms": 56.3
+          }
+        },
+        "action": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 63.0,
+            "p50_ms": 16.1,
+            "p95_ms": 32.1,
+            "p99_ms": 47.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 79.5,
+            "p50_ms": 21.3,
+            "p95_ms": 46.5,
+            "p99_ms": 61.3
+          }
+        },
+        "pose": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 94.0,
+            "p50_ms": 31.1,
+            "p95_ms": 47.1,
+            "p99_ms": 62.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 139.75,
+            "p50_ms": 37.8,
+            "p95_ms": 61.3,
+            "p99_ms": 86.3
+          }
+        },
+        "ping": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 47.0,
+            "p50_ms": 15.0,
+            "p95_ms": 16.1,
+            "p99_ms": 31.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 154.75,
+            "p50_ms": 7.3,
+            "p95_ms": 27.8,
+            "p99_ms": 42.0
+          }
+        },
+        "set": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 63.0,
+            "p50_ms": 31.1,
+            "p95_ms": 47.1,
+            "p99_ms": 47.1
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 77.25,
+            "p50_ms": 41.0,
+            "p95_ms": 60.8,
+            "p99_ms": 71.0
+          }
+        },
+        "get": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 47.0,
+            "p50_ms": 15.0,
+            "p95_ms": 32.0,
+            "p99_ms": 32.1
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 78.0,
+            "p50_ms": 10.8,
+            "p95_ms": 40.8,
+            "p99_ms": 52.0
+          }
+        }
+      },
+      "dispatch_lag": {
+        "n": 88800,
+        "max_ms": 123.75,
+        "p50_ms": 2.8,
+        "p95_ms": 15.8,
+        "p99_ms": 28.8
+      },
+      "delivered": {
+        "movement": 1920000,
+        "action": 480000,
+        "pose": 480000
+      },
+      "errors": {}
+    },
+    {
+      "end": 360,
+      "sample": {
+        "at_seconds": 361.547,
+        "rss": 231862272,
+        "private_bytes": 220692480,
+        "game_cpu_seconds": 44.969,
+        "driver_cpu_seconds": 72.484,
+        "database_bytes": 17793551,
+        "requests": 533200,
+        "pressure_closes": 0,
+        "admission_rejections": 0,
+        "connections": 200,
+        "queued_bytes": 0,
+        "slow_stages": {
+          "dispatch": 11,
+          "pong_queue": 0,
+          "session_gate": 0,
+          "socket_write": 0
+        }
+      },
+      "requests": {
+        "movement": {
+          "planned": 48000,
+          "sent": 48000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 48000,
+            "max_ms": 63.0,
+            "p50_ms": 15.0,
+            "p95_ms": 31.1,
+            "p99_ms": 32.1
+          },
+          "scheduled": {
+            "n": 48000,
+            "max_ms": 217.75,
+            "p50_ms": 12.0,
+            "p95_ms": 40.0,
+            "p99_ms": 58.3
+          }
+        },
+        "action": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 63.0,
+            "p50_ms": 16.1,
+            "p95_ms": 32.1,
+            "p99_ms": 47.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 91.75,
+            "p50_ms": 16.5,
+            "p95_ms": 46.1,
+            "p99_ms": 67.6
+          }
+        },
+        "pose": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 79.0,
+            "p50_ms": 31.1,
+            "p95_ms": 47.1,
+            "p99_ms": 62.0
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 123.75,
+            "p50_ms": 34.3,
+            "p95_ms": 60.3,
+            "p99_ms": 85.8
+          }
+        },
+        "ping": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 63.0,
+            "p50_ms": 15.0,
+            "p95_ms": 16.1,
+            "p99_ms": 32.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 217.75,
+            "p50_ms": 7.8,
+            "p95_ms": 30.0,
+            "p99_ms": 67.0
+          }
+        },
+        "set": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 79.0,
+            "p50_ms": 31.1,
+            "p95_ms": 62.0,
+            "p99_ms": 78.0
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 123.75,
+            "p50_ms": 43.8,
+            "p95_ms": 86.3,
+            "p99_ms": 105.3
+          }
+        },
+        "get": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 78.0,
+            "p50_ms": 15.0,
+            "p95_ms": 47.0,
+            "p99_ms": 63.0
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 107.5,
+            "p50_ms": 12.5,
+            "p95_ms": 66.6,
+            "p99_ms": 92.5
+          }
+        }
+      },
+      "dispatch_lag": {
+        "n": 88800,
+        "max_ms": 156.0,
+        "p50_ms": 1.8,
+        "p95_ms": 17.0,
+        "p99_ms": 30.8
+      },
+      "delivered": {
+        "movement": 1920000,
+        "action": 480000,
+        "pose": 480000
+      },
+      "errors": {}
+    },
+    {
+      "end": 420,
+      "sample": {
+        "at_seconds": 421.563,
+        "rss": 231862272,
+        "private_bytes": 220663808,
+        "game_cpu_seconds": 51.156,
+        "driver_cpu_seconds": 80.172,
+        "database_bytes": 17954483,
+        "requests": 622000,
+        "pressure_closes": 0,
+        "admission_rejections": 0,
+        "connections": 200,
+        "queued_bytes": 0,
+        "slow_stages": {
+          "dispatch": 11,
+          "pong_queue": 0,
+          "session_gate": 0,
+          "socket_write": 0
+        }
+      },
+      "requests": {
+        "movement": {
+          "planned": 48000,
+          "sent": 48000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 48000,
+            "max_ms": 78.0,
+            "p50_ms": 15.0,
+            "p95_ms": 31.1,
+            "p99_ms": 46.1
+          },
+          "scheduled": {
+            "n": 48000,
+            "max_ms": 201.75,
+            "p50_ms": 14.0,
+            "p95_ms": 42.8,
+            "p99_ms": 64.5
+          }
+        },
+        "action": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 78.0,
+            "p50_ms": 16.1,
+            "p95_ms": 32.1,
+            "p99_ms": 47.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 103.0,
+            "p50_ms": 20.1,
+            "p95_ms": 46.1,
+            "p99_ms": 69.3
+          }
+        },
+        "pose": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 94.0,
+            "p50_ms": 31.1,
+            "p95_ms": 47.1,
+            "p99_ms": 63.0
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 137.75,
+            "p50_ms": 36.3,
+            "p95_ms": 64.3,
+            "p99_ms": 89.8
+          }
+        },
+        "ping": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 63.0,
+            "p50_ms": 15.0,
+            "p95_ms": 16.1,
+            "p99_ms": 32.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 201.75,
+            "p50_ms": 7.8,
+            "p95_ms": 33.6,
+            "p99_ms": 64.3
+          }
+        },
+        "set": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 78.0,
+            "p50_ms": 31.1,
+            "p95_ms": 47.1,
+            "p99_ms": 63.0
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 124.5,
+            "p50_ms": 41.0,
+            "p95_ms": 74.3,
+            "p99_ms": 90.0
+          }
+        },
+        "get": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 63.0,
+            "p50_ms": 16.0,
+            "p95_ms": 32.0,
+            "p99_ms": 47.0
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 93.0,
+            "p50_ms": 13.8,
+            "p95_ms": 50.5,
+            "p99_ms": 74.3
+          }
+        }
+      },
+      "dispatch_lag": {
+        "n": 88800,
+        "max_ms": 140.0,
+        "p50_ms": 2.8,
+        "p95_ms": 19.1,
+        "p99_ms": 32.8
+      },
+      "delivered": {
+        "movement": 1920000,
+        "action": 480000,
+        "pose": 480000
+      },
+      "errors": {}
+    },
+    {
+      "end": 480,
+      "sample": {
+        "at_seconds": 481.516,
+        "rss": 232075264,
+        "private_bytes": 220893184,
+        "game_cpu_seconds": 57.953,
+        "driver_cpu_seconds": 87.516,
+        "database_bytes": 17954483,
+        "requests": 710800,
+        "pressure_closes": 0,
+        "admission_rejections": 0,
+        "connections": 200,
+        "queued_bytes": 0,
+        "slow_stages": {
+          "dispatch": 11,
+          "pong_queue": 0,
+          "session_gate": 0,
+          "socket_write": 0
+        }
+      },
+      "requests": {
+        "movement": {
+          "planned": 48000,
+          "sent": 48000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 48000,
+            "max_ms": 110.0,
+            "p50_ms": 16.0,
+            "p95_ms": 32.0,
+            "p99_ms": 47.1
+          },
+          "scheduled": {
+            "n": 48000,
+            "max_ms": 201.75,
+            "p50_ms": 16.5,
+            "p95_ms": 50.1,
+            "p99_ms": 82.8
+          }
+        },
+        "action": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 125.0,
+            "p50_ms": 16.1,
+            "p95_ms": 47.1,
+            "p99_ms": 63.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 169.75,
+            "p50_ms": 25.0,
+            "p95_ms": 61.5,
+            "p99_ms": 97.0
+          }
+        },
+        "pose": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 110.0,
+            "p50_ms": 31.1,
+            "p95_ms": 62.1,
+            "p99_ms": 78.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 192.75,
+            "p50_ms": 41.8,
+            "p95_ms": 82.0,
+            "p99_ms": 131.6
+          }
+        },
+        "ping": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 63.0,
+            "p50_ms": 15.0,
+            "p95_ms": 31.0,
+            "p99_ms": 32.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 201.75,
+            "p50_ms": 8.5,
+            "p95_ms": 30.3,
+            "p99_ms": 61.5
+          }
+        },
+        "set": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 110.0,
+            "p50_ms": 31.1,
+            "p95_ms": 47.1,
+            "p99_ms": 63.1
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 136.25,
+            "p50_ms": 43.5,
+            "p95_ms": 62.8,
+            "p99_ms": 90.5
+          }
+        },
+        "get": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 110.0,
+            "p50_ms": 16.0,
+            "p95_ms": 47.1,
+            "p99_ms": 78.1
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 154.5,
+            "p50_ms": 12.0,
+            "p95_ms": 87.8,
+            "p99_ms": 134.0
+          }
+        }
+      },
+      "dispatch_lag": {
+        "n": 88800,
+        "max_ms": 154.75,
+        "p50_ms": 4.3,
+        "p95_ms": 26.3,
+        "p99_ms": 45.5
+      },
+      "delivered": {
+        "movement": 1920000,
+        "action": 480000,
+        "pose": 480000
+      },
+      "errors": {}
+    },
+    {
+      "end": 540,
+      "sample": {
+        "at_seconds": 541.547,
+        "rss": 232099840,
+        "private_bytes": 220893184,
+        "game_cpu_seconds": 63.547,
+        "driver_cpu_seconds": 94.281,
+        "database_bytes": 17954483,
+        "requests": 799600,
+        "pressure_closes": 0,
+        "admission_rejections": 0,
+        "connections": 200,
+        "queued_bytes": 0,
+        "slow_stages": {
+          "dispatch": 11,
+          "pong_queue": 0,
+          "session_gate": 0,
+          "socket_write": 0
+        }
+      },
+      "requests": {
+        "movement": {
+          "planned": 48000,
+          "sent": 48000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 48000,
+            "max_ms": 79.0,
+            "p50_ms": 16.0,
+            "p95_ms": 31.1,
+            "p99_ms": 47.1
+          },
+          "scheduled": {
+            "n": 48000,
+            "max_ms": 138.75,
+            "p50_ms": 14.8,
+            "p95_ms": 48.0,
+            "p99_ms": 70.8
+          }
+        },
+        "action": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 79.0,
+            "p50_ms": 16.1,
+            "p95_ms": 47.0,
+            "p99_ms": 62.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 109.0,
+            "p50_ms": 21.3,
+            "p95_ms": 58.8,
+            "p99_ms": 83.8
+          }
+        },
+        "pose": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 79.0,
+            "p50_ms": 31.1,
+            "p95_ms": 47.1,
+            "p99_ms": 63.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 129.0,
+            "p50_ms": 38.8,
+            "p95_ms": 75.3,
+            "p99_ms": 96.5
+          }
+        },
+        "ping": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 78.0,
+            "p50_ms": 15.0,
+            "p95_ms": 31.1,
+            "p99_ms": 46.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 138.75,
+            "p50_ms": 8.5,
+            "p95_ms": 31.3,
+            "p99_ms": 76.3
+          }
+        },
+        "set": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 78.0,
+            "p50_ms": 32.0,
+            "p95_ms": 47.1,
+            "p99_ms": 63.0
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 109.0,
+            "p50_ms": 46.5,
+            "p95_ms": 73.3,
+            "p99_ms": 83.8
+          }
+        },
+        "get": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 47.0,
+            "p50_ms": 16.0,
+            "p95_ms": 32.0,
+            "p99_ms": 47.0
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 62.0,
+            "p50_ms": 11.3,
+            "p95_ms": 43.3,
+            "p99_ms": 55.3
+          }
+        }
+      },
+      "dispatch_lag": {
+        "n": 88800,
+        "max_ms": 94.0,
+        "p50_ms": 3.0,
+        "p95_ms": 23.8,
+        "p99_ms": 36.8
+      },
+      "delivered": {
+        "movement": 1920000,
+        "action": 480000,
+        "pose": 480000
+      },
+      "errors": {}
+    },
+    {
+      "end": 600,
+      "sample": {
+        "at_seconds": 601.563,
+        "rss": 232136704,
+        "private_bytes": 220921856,
+        "game_cpu_seconds": 70.188,
+        "driver_cpu_seconds": 100.547,
+        "database_bytes": 17954483,
+        "requests": 888400,
+        "pressure_closes": 0,
+        "admission_rejections": 0,
+        "connections": 200,
+        "queued_bytes": 0,
+        "slow_stages": {
+          "dispatch": 11,
+          "pong_queue": 0,
+          "session_gate": 0,
+          "socket_write": 0
+        }
+      },
+      "requests": {
+        "movement": {
+          "planned": 48000,
+          "sent": 48000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 48000,
+            "max_ms": 109.0,
+            "p50_ms": 16.0,
+            "p95_ms": 32.1,
+            "p99_ms": 47.1
+          },
+          "scheduled": {
+            "n": 48000,
+            "max_ms": 185.75,
+            "p50_ms": 18.3,
+            "p95_ms": 60.5,
+            "p99_ms": 88.3
+          }
+        },
+        "action": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 110.0,
+            "p50_ms": 31.0,
+            "p95_ms": 62.0,
+            "p99_ms": 78.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 182.0,
+            "p50_ms": 29.0,
+            "p95_ms": 81.3,
+            "p99_ms": 112.8
+          }
+        },
+        "pose": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 110.0,
+            "p50_ms": 31.1,
+            "p95_ms": 63.0,
+            "p99_ms": 79.0
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 197.75,
+            "p50_ms": 45.3,
+            "p95_ms": 102.5,
+            "p99_ms": 134.5
+          }
+        },
+        "ping": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 63.0,
+            "p50_ms": 15.0,
+            "p95_ms": 31.1,
+            "p99_ms": 46.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 185.75,
+            "p50_ms": 10.3,
+            "p95_ms": 37.8,
+            "p99_ms": 68.3
+          }
+        },
+        "set": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 93.0,
+            "p50_ms": 47.0,
+            "p95_ms": 78.0,
+            "p99_ms": 78.1
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 125.0,
+            "p50_ms": 59.0,
+            "p95_ms": 104.3,
+            "p99_ms": 118.5
+          }
+        },
+        "get": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 94.0,
+            "p50_ms": 16.1,
+            "p95_ms": 47.1,
+            "p99_ms": 63.0
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 123.5,
+            "p50_ms": 16.5,
+            "p95_ms": 76.5,
+            "p99_ms": 102.8
+          }
+        }
+      },
+      "dispatch_lag": {
+        "n": 88800,
+        "max_ms": 138.75,
+        "p50_ms": 5.8,
+        "p95_ms": 31.5,
+        "p99_ms": 49.8
+      },
+      "delivered": {
+        "movement": 1920000,
+        "action": 480000,
+        "pose": 480000
+      },
+      "errors": {}
+    },
+    {
+      "end": 660,
+      "sample": {
+        "at_seconds": 661.578,
+        "rss": 232247296,
+        "private_bytes": 221048832,
+        "game_cpu_seconds": 78.094,
+        "driver_cpu_seconds": 106.375,
+        "database_bytes": 17954483,
+        "requests": 977200,
+        "pressure_closes": 0,
+        "admission_rejections": 0,
+        "connections": 200,
+        "queued_bytes": 0,
+        "slow_stages": {
+          "dispatch": 11,
+          "pong_queue": 0,
+          "session_gate": 0,
+          "socket_write": 0
+        }
+      },
+      "requests": {
+        "movement": {
+          "planned": 48000,
+          "sent": 48000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 48000,
+            "max_ms": 203.0,
+            "p50_ms": 16.1,
+            "p95_ms": 62.1,
+            "p99_ms": 109.0
+          },
+          "scheduled": {
+            "n": 48000,
+            "max_ms": 325.25,
+            "p50_ms": 30.0,
+            "p95_ms": 130.1,
+            "p99_ms": 202.3
+          }
+        },
+        "action": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 188.0,
+            "p50_ms": 31.1,
+            "p95_ms": 94.0,
+            "p99_ms": 141.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 304.0,
+            "p50_ms": 44.0,
+            "p95_ms": 148.8,
+            "p99_ms": 227.5
+          }
+        },
+        "pose": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 234.0,
+            "p50_ms": 47.0,
+            "p95_ms": 125.0,
+            "p99_ms": 187.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 374.75,
+            "p50_ms": 64.3,
+            "p95_ms": 213.3,
+            "p99_ms": 297.6
+          }
+        },
+        "ping": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 156.0,
+            "p50_ms": 16.1,
+            "p95_ms": 78.0,
+            "p99_ms": 110.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 288.0,
+            "p50_ms": 18.0,
+            "p95_ms": 137.0,
+            "p99_ms": 208.6
+          }
+        },
+        "set": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 156.0,
+            "p50_ms": 47.1,
+            "p95_ms": 109.0,
+            "p99_ms": 140.0
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 247.75,
+            "p50_ms": 80.1,
+            "p95_ms": 171.3,
+            "p99_ms": 207.3
+          }
+        },
+        "get": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 140.0,
+            "p50_ms": 31.1,
+            "p95_ms": 94.0,
+            "p99_ms": 110.1
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 237.0,
+            "p50_ms": 44.5,
+            "p95_ms": 172.0,
+            "p99_ms": 203.6
+          }
+        }
+      },
+      "dispatch_lag": {
+        "n": 88800,
+        "max_ms": 185.75,
+        "p50_ms": 12.5,
+        "p95_ms": 73.3,
+        "p99_ms": 113.3
+      },
+      "delivered": {
+        "movement": 1920000,
+        "action": 480000,
+        "pose": 480000
+      },
+      "errors": {}
+    },
+    {
+      "end": 720,
+      "sample": {
+        "at_seconds": 721.547,
+        "rss": 232300544,
+        "private_bytes": 221093888,
+        "game_cpu_seconds": 87.422,
+        "driver_cpu_seconds": 113.234,
+        "database_bytes": 17954483,
+        "requests": 1066000,
+        "pressure_closes": 0,
+        "admission_rejections": 0,
+        "connections": 200,
+        "queued_bytes": 0,
+        "slow_stages": {
+          "dispatch": 11,
+          "pong_queue": 0,
+          "session_gate": 0,
+          "socket_write": 0
+        }
+      },
+      "requests": {
+        "movement": {
+          "planned": 48000,
+          "sent": 48000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 48000,
+            "max_ms": 641.0,
+            "p50_ms": 16.1,
+            "p95_ms": 79.0,
+            "p99_ms": 359.0
+          },
+          "scheduled": {
+            "n": 48000,
+            "max_ms": 883.25,
+            "p50_ms": 33.0,
+            "p95_ms": 175.3,
+            "p99_ms": 609.0
+          }
+        },
+        "action": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 672.0,
+            "p50_ms": 31.1,
+            "p95_ms": 125.0,
+            "p99_ms": 437.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 1087.0,
+            "p50_ms": 46.3,
+            "p95_ms": 184.5,
+            "p99_ms": 685.3
+          }
+        },
+        "pose": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 657.0,
+            "p50_ms": 47.1,
+            "p95_ms": 172.0,
+            "p99_ms": 484.0
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 1075.0,
+            "p50_ms": 76.3,
+            "p95_ms": 275.0,
+            "p99_ms": 761.3
+          }
+        },
+        "ping": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 594.0,
+            "p50_ms": 16.1,
+            "p95_ms": 79.0,
+            "p99_ms": 391.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 1013.0,
+            "p50_ms": 20.3,
+            "p95_ms": 174.0,
+            "p99_ms": 689.8
+          }
+        },
+        "set": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 344.0,
+            "p50_ms": 47.1,
+            "p95_ms": 235.1,
+            "p99_ms": 297.1
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 575.0,
+            "p50_ms": 81.3,
+            "p95_ms": 387.8,
+            "p99_ms": 492.5
+          }
+        },
+        "get": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 296.0,
+            "p50_ms": 31.1,
+            "p95_ms": 156.1,
+            "p99_ms": 219.0
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 498.75,
+            "p50_ms": 42.8,
+            "p95_ms": 358.3,
+            "p99_ms": 441.6
+          }
+        }
+      },
+      "dispatch_lag": {
+        "n": 88800,
+        "max_ms": 593.25,
+        "p50_ms": 13.6,
+        "p95_ms": 100.8,
+        "p99_ms": 305.3
+      },
+      "delivered": {
+        "movement": 1920000,
+        "action": 480000,
+        "pose": 480000
+      },
+      "errors": {}
+    },
+    {
+      "end": 780,
+      "sample": {
+        "at_seconds": 781.531,
+        "rss": 232366080,
+        "private_bytes": 221147136,
+        "game_cpu_seconds": 94.609,
+        "driver_cpu_seconds": 120.422,
+        "database_bytes": 17954483,
+        "requests": 1154800,
+        "pressure_closes": 0,
+        "admission_rejections": 0,
+        "connections": 200,
+        "queued_bytes": 0,
+        "slow_stages": {
+          "dispatch": 11,
+          "pong_queue": 0,
+          "session_gate": 0,
+          "socket_write": 0
+        }
+      },
+      "requests": {
+        "movement": {
+          "planned": 48000,
+          "sent": 48000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 48000,
+            "max_ms": 125.0,
+            "p50_ms": 16.0,
+            "p95_ms": 47.0,
+            "p99_ms": 63.0
+          },
+          "scheduled": {
+            "n": 48000,
+            "max_ms": 193.0,
+            "p50_ms": 17.8,
+            "p95_ms": 80.8,
+            "p99_ms": 121.5
+          }
+        },
+        "action": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 125.0,
+            "p50_ms": 16.1,
+            "p95_ms": 63.0,
+            "p99_ms": 94.0
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 179.75,
+            "p50_ms": 25.5,
+            "p95_ms": 102.3,
+            "p99_ms": 140.3
+          }
+        },
+        "pose": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 140.0,
+            "p50_ms": 31.1,
+            "p95_ms": 93.1,
+            "p99_ms": 110.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 230.0,
+            "p50_ms": 45.3,
+            "p95_ms": 140.3,
+            "p99_ms": 181.8
+          }
+        },
+        "ping": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 78.0,
+            "p50_ms": 15.0,
+            "p95_ms": 32.0,
+            "p99_ms": 47.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 193.0,
+            "p50_ms": 10.3,
+            "p95_ms": 56.5,
+            "p99_ms": 90.0
+          }
+        },
+        "set": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 140.0,
+            "p50_ms": 47.0,
+            "p95_ms": 109.0,
+            "p99_ms": 125.0
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 230.0,
+            "p50_ms": 62.5,
+            "p95_ms": 170.0,
+            "p99_ms": 195.8
+          }
+        },
+        "get": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 125.0,
+            "p50_ms": 16.1,
+            "p95_ms": 79.0,
+            "p99_ms": 109.0
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 200.5,
+            "p50_ms": 26.5,
+            "p95_ms": 142.6,
+            "p99_ms": 178.3
+          }
+        }
+      },
+      "dispatch_lag": {
+        "n": 88800,
+        "max_ms": 140.0,
+        "p50_ms": 5.8,
+        "p95_ms": 46.1,
+        "p99_ms": 73.3
+      },
+      "delivered": {
+        "movement": 1920000,
+        "action": 480000,
+        "pose": 480000
+      },
+      "errors": {}
+    },
+    {
+      "end": 840,
+      "sample": {
+        "at_seconds": 841.531,
+        "rss": 232378368,
+        "private_bytes": 221147136,
+        "game_cpu_seconds": 100.812,
+        "driver_cpu_seconds": 131.359,
+        "database_bytes": 17954483,
+        "requests": 1243600,
+        "pressure_closes": 0,
+        "admission_rejections": 0,
+        "connections": 200,
+        "queued_bytes": 0,
+        "slow_stages": {
+          "dispatch": 11,
+          "pong_queue": 0,
+          "session_gate": 0,
+          "socket_write": 0
+        }
+      },
+      "requests": {
+        "movement": {
+          "planned": 48000,
+          "sent": 48000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 48000,
+            "max_ms": 266.0,
+            "p50_ms": 16.0,
+            "p95_ms": 62.1,
+            "p99_ms": 94.0
+          },
+          "scheduled": {
+            "n": 48000,
+            "max_ms": 377.5,
+            "p50_ms": 19.3,
+            "p95_ms": 126.3,
+            "p99_ms": 184.5
+          }
+        },
+        "action": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 313.0,
+            "p50_ms": 16.1,
+            "p95_ms": 110.1,
+            "p99_ms": 234.0
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 470.0,
+            "p50_ms": 24.3,
+            "p95_ms": 179.5,
+            "p99_ms": 354.3
+          }
+        },
+        "pose": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 219.0,
+            "p50_ms": 31.1,
+            "p95_ms": 110.1,
+            "p99_ms": 156.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 457.75,
+            "p50_ms": 40.5,
+            "p95_ms": 195.5,
+            "p99_ms": 331.1
+          }
+        },
+        "ping": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 172.0,
+            "p50_ms": 16.0,
+            "p95_ms": 47.1,
+            "p99_ms": 78.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 295.0,
+            "p50_ms": 13.3,
+            "p95_ms": 93.3,
+            "p99_ms": 164.5
+          }
+        },
+        "set": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 141.0,
+            "p50_ms": 31.1,
+            "p95_ms": 110.1,
+            "p99_ms": 125.0
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 264.5,
+            "p50_ms": 43.8,
+            "p95_ms": 200.0,
+            "p99_ms": 228.8
+          }
+        },
+        "get": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 94.0,
+            "p50_ms": 16.1,
+            "p95_ms": 78.0,
+            "p99_ms": 93.0
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 202.75,
+            "p50_ms": 15.3,
+            "p95_ms": 145.3,
+            "p99_ms": 172.0
+          }
+        }
+      },
+      "dispatch_lag": {
+        "n": 88800,
+        "max_ms": 265.0,
+        "p50_ms": 7.0,
+        "p95_ms": 75.3,
+        "p99_ms": 116.6
+      },
+      "delivered": {
+        "movement": 1920000,
+        "action": 480000,
+        "pose": 480000
+      },
+      "errors": {}
+    },
+    {
+      "end": 900,
+      "sample": {
+        "at_seconds": 901.563,
+        "rss": 232398848,
+        "private_bytes": 221175808,
+        "game_cpu_seconds": 107.719,
+        "driver_cpu_seconds": 143.516,
+        "database_bytes": 17962675,
+        "requests": 1332400,
+        "pressure_closes": 0,
+        "admission_rejections": 0,
+        "connections": 200,
+        "queued_bytes": 0,
+        "slow_stages": {
+          "dispatch": 11,
+          "pong_queue": 0,
+          "session_gate": 0,
+          "socket_write": 0
+        }
+      },
+      "requests": {
+        "movement": {
+          "planned": 48000,
+          "sent": 48000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 48000,
+            "max_ms": 47.0,
+            "p50_ms": 15.0,
+            "p95_ms": 16.1,
+            "p99_ms": 31.1
+          },
+          "scheduled": {
+            "n": 48000,
+            "max_ms": 170.75,
+            "p50_ms": 9.5,
+            "p95_ms": 28.8,
+            "p99_ms": 37.3
+          }
+        },
+        "action": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 47.0,
+            "p50_ms": 16.0,
+            "p95_ms": 31.1,
+            "p99_ms": 32.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 60.0,
+            "p50_ms": 12.0,
+            "p95_ms": 31.1,
+            "p99_ms": 43.0
+          }
+        },
+        "pose": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 47.0,
+            "p50_ms": 16.1,
+            "p95_ms": 32.0,
+            "p99_ms": 32.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 62.75,
+            "p50_ms": 26.3,
+            "p95_ms": 44.5,
+            "p99_ms": 46.8
+          }
+        },
+        "ping": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 47.0,
+            "p50_ms": 15.0,
+            "p95_ms": 16.1,
+            "p99_ms": 31.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 170.75,
+            "p50_ms": 6.1,
+            "p95_ms": 27.0,
+            "p99_ms": 41.0
+          }
+        },
+        "set": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 47.0,
+            "p50_ms": 31.1,
+            "p95_ms": 32.1,
+            "p99_ms": 47.1
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 61.5,
+            "p50_ms": 33.8,
+            "p95_ms": 45.8,
+            "p99_ms": 51.3
+          }
+        },
+        "get": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 32.0,
+            "p50_ms": 15.0,
+            "p95_ms": 16.1,
+            "p99_ms": 32.0
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 47.0,
+            "p50_ms": 8.3,
+            "p95_ms": 29.8,
+            "p99_ms": 43.3
+          }
+        }
+      },
+      "dispatch_lag": {
+        "n": 88800,
+        "max_ms": 125.0,
+        "p50_ms": 0.0,
+        "p95_ms": 14.0,
+        "p99_ms": 15.3
+      },
+      "delivered": {
+        "movement": 1920000,
+        "action": 480000,
+        "pose": 480000
+      },
+      "errors": {}
+    },
+    {
+      "end": 960,
+      "sample": {
+        "at_seconds": 961.531,
+        "rss": 232398848,
+        "private_bytes": 221175808,
+        "game_cpu_seconds": 114.234,
+        "driver_cpu_seconds": 156.469,
+        "database_bytes": 17962675,
+        "requests": 1421200,
+        "pressure_closes": 0,
+        "admission_rejections": 0,
+        "connections": 200,
+        "queued_bytes": 0,
+        "slow_stages": {
+          "dispatch": 11,
+          "pong_queue": 0,
+          "session_gate": 0,
+          "socket_write": 0
+        }
+      },
+      "requests": {
+        "movement": {
+          "planned": 48000,
+          "sent": 48000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 48000,
+            "max_ms": 63.0,
+            "p50_ms": 15.0,
+            "p95_ms": 16.1,
+            "p99_ms": 32.0
+          },
+          "scheduled": {
+            "n": 48000,
+            "max_ms": 185.75,
+            "p50_ms": 10.8,
+            "p95_ms": 31.1,
+            "p99_ms": 44.0
+          }
+        },
+        "action": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 47.0,
+            "p50_ms": 16.0,
+            "p95_ms": 31.1,
+            "p99_ms": 32.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 62.75,
+            "p50_ms": 13.8,
+            "p95_ms": 40.0,
+            "p99_ms": 46.3
+          }
+        },
+        "pose": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 62.0,
+            "p50_ms": 31.0,
+            "p95_ms": 32.1,
+            "p99_ms": 47.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 78.25,
+            "p50_ms": 31.3,
+            "p95_ms": 49.5,
+            "p99_ms": 60.3
+          }
+        },
+        "ping": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 63.0,
+            "p50_ms": 15.0,
+            "p95_ms": 16.1,
+            "p99_ms": 31.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 185.75,
+            "p50_ms": 7.0,
+            "p95_ms": 28.3,
+            "p99_ms": 54.1
+          }
+        },
+        "set": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 62.0,
+            "p50_ms": 31.1,
+            "p95_ms": 47.1,
+            "p99_ms": 47.1
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 78.25,
+            "p50_ms": 36.1,
+            "p95_ms": 56.3,
+            "p99_ms": 61.3
+          }
+        },
+        "get": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 47.0,
+            "p50_ms": 15.0,
+            "p95_ms": 31.1,
+            "p99_ms": 32.0
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 62.0,
+            "p50_ms": 10.0,
+            "p95_ms": 34.5,
+            "p99_ms": 45.8
+          }
+        }
+      },
+      "dispatch_lag": {
+        "n": 88800,
+        "max_ms": 140.0,
+        "p50_ms": 1.1,
+        "p95_ms": 14.5,
+        "p99_ms": 20.1
+      },
+      "delivered": {
+        "movement": 1920000,
+        "action": 480000,
+        "pose": 480000
+      },
+      "errors": {}
+    },
+    {
+      "end": 1020,
+      "sample": {
+        "at_seconds": 1021.578,
+        "rss": 232407040,
+        "private_bytes": 221175808,
+        "game_cpu_seconds": 120.047,
+        "driver_cpu_seconds": 172.141,
+        "database_bytes": 17962675,
+        "requests": 1510000,
+        "pressure_closes": 0,
+        "admission_rejections": 0,
+        "connections": 200,
+        "queued_bytes": 0,
+        "slow_stages": {
+          "dispatch": 11,
+          "pong_queue": 0,
+          "session_gate": 0,
+          "socket_write": 0
+        }
+      },
+      "requests": {
+        "movement": {
+          "planned": 48000,
+          "sent": 48000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 48000,
+            "max_ms": 94.0,
+            "p50_ms": 16.0,
+            "p95_ms": 32.0,
+            "p99_ms": 47.1
+          },
+          "scheduled": {
+            "n": 48000,
+            "max_ms": 170.75,
+            "p50_ms": 16.5,
+            "p95_ms": 51.3,
+            "p99_ms": 84.5
+          }
+        },
+        "action": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 109.0,
+            "p50_ms": 16.1,
+            "p95_ms": 47.1,
+            "p99_ms": 78.0
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 151.5,
+            "p50_ms": 25.5,
+            "p95_ms": 64.0,
+            "p99_ms": 106.8
+          }
+        },
+        "pose": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 94.0,
+            "p50_ms": 31.1,
+            "p95_ms": 62.1,
+            "p99_ms": 78.0
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 154.5,
+            "p50_ms": 42.3,
+            "p95_ms": 83.3,
+            "p99_ms": 122.0
+          }
+        },
+        "ping": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 63.0,
+            "p50_ms": 15.0,
+            "p95_ms": 31.1,
+            "p99_ms": 47.0
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 170.75,
+            "p50_ms": 8.3,
+            "p95_ms": 30.3,
+            "p99_ms": 69.1
+          }
+        },
+        "set": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 63.0,
+            "p50_ms": 32.0,
+            "p95_ms": 62.0,
+            "p99_ms": 63.0
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 102.0,
+            "p50_ms": 45.8,
+            "p95_ms": 77.0,
+            "p99_ms": 90.0
+          }
+        },
+        "get": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 63.0,
+            "p50_ms": 16.0,
+            "p95_ms": 32.0,
+            "p99_ms": 47.1
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 91.5,
+            "p50_ms": 15.0,
+            "p95_ms": 55.3,
+            "p99_ms": 73.0
+          }
+        }
+      },
+      "dispatch_lag": {
+        "n": 88800,
+        "max_ms": 125.0,
+        "p50_ms": 4.3,
+        "p95_ms": 26.3,
+        "p99_ms": 42.8
+      },
+      "delivered": {
+        "movement": 1920000,
+        "action": 480000,
+        "pose": 480000
+      },
+      "errors": {}
+    },
+    {
+      "end": 1080,
+      "sample": {
+        "at_seconds": 1081.563,
+        "rss": 232464384,
+        "private_bytes": 221233152,
+        "game_cpu_seconds": 126.562,
+        "driver_cpu_seconds": 188.75,
+        "database_bytes": 17962675,
+        "requests": 1598800,
+        "pressure_closes": 0,
+        "admission_rejections": 0,
+        "connections": 200,
+        "queued_bytes": 0,
+        "slow_stages": {
+          "dispatch": 11,
+          "pong_queue": 0,
+          "session_gate": 0,
+          "socket_write": 0
+        }
+      },
+      "requests": {
+        "movement": {
+          "planned": 48000,
+          "sent": 48000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 48000,
+            "max_ms": 78.0,
+            "p50_ms": 16.0,
+            "p95_ms": 32.0,
+            "p99_ms": 47.1
+          },
+          "scheduled": {
+            "n": 48000,
+            "max_ms": 232.75,
+            "p50_ms": 17.0,
+            "p95_ms": 46.3,
+            "p99_ms": 63.8
+          }
+        },
+        "action": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 79.0,
+            "p50_ms": 16.1,
+            "p95_ms": 47.0,
+            "p99_ms": 62.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 124.25,
+            "p50_ms": 27.3,
+            "p95_ms": 58.8,
+            "p99_ms": 82.0
+          }
+        },
+        "pose": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 78.0,
+            "p50_ms": 31.1,
+            "p95_ms": 47.1,
+            "p99_ms": 63.0
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 123.75,
+            "p50_ms": 44.0,
+            "p95_ms": 74.5,
+            "p99_ms": 90.3
+          }
+        },
+        "ping": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 78.0,
+            "p50_ms": 15.0,
+            "p95_ms": 16.1,
+            "p99_ms": 32.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 232.75,
+            "p50_ms": 8.3,
+            "p95_ms": 28.3,
+            "p99_ms": 75.5
+          }
+        },
+        "set": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 78.0,
+            "p50_ms": 32.1,
+            "p95_ms": 47.1,
+            "p99_ms": 63.0
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 93.25,
+            "p50_ms": 52.6,
+            "p95_ms": 74.8,
+            "p99_ms": 84.5
+          }
+        },
+        "get": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 62.0,
+            "p50_ms": 16.1,
+            "p95_ms": 32.1,
+            "p99_ms": 47.1
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 78.0,
+            "p50_ms": 14.0,
+            "p95_ms": 54.5,
+            "p99_ms": 69.1
+          }
+        }
+      },
+      "dispatch_lag": {
+        "n": 88800,
+        "max_ms": 185.75,
+        "p50_ms": 4.3,
+        "p95_ms": 24.0,
+        "p99_ms": 31.3
+      },
+      "delivered": {
+        "movement": 1920000,
+        "action": 480000,
+        "pose": 480000
+      },
+      "errors": {}
+    },
+    {
+      "end": 1140,
+      "sample": {
+        "at_seconds": 1141.531,
+        "rss": 232468480,
+        "private_bytes": 221261824,
+        "game_cpu_seconds": 132.625,
+        "driver_cpu_seconds": 205.609,
+        "database_bytes": 17962675,
+        "requests": 1687600,
+        "pressure_closes": 0,
+        "admission_rejections": 0,
+        "connections": 200,
+        "queued_bytes": 0,
+        "slow_stages": {
+          "dispatch": 11,
+          "pong_queue": 0,
+          "session_gate": 0,
+          "socket_write": 0
+        }
+      },
+      "requests": {
+        "movement": {
+          "planned": 48000,
+          "sent": 48000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 48000,
+            "max_ms": 63.0,
+            "p50_ms": 16.0,
+            "p95_ms": 32.0,
+            "p99_ms": 47.0
+          },
+          "scheduled": {
+            "n": 48000,
+            "max_ms": 217.75,
+            "p50_ms": 16.5,
+            "p95_ms": 45.0,
+            "p99_ms": 60.0
+          }
+        },
+        "action": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 79.0,
+            "p50_ms": 16.1,
+            "p95_ms": 47.0,
+            "p99_ms": 47.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 107.75,
+            "p50_ms": 26.0,
+            "p95_ms": 57.0,
+            "p99_ms": 73.3
+          }
+        },
+        "pose": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 63.0,
+            "p50_ms": 31.1,
+            "p95_ms": 47.1,
+            "p99_ms": 62.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 106.75,
+            "p50_ms": 43.5,
+            "p95_ms": 69.1,
+            "p99_ms": 79.0
+          }
+        },
+        "ping": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 63.0,
+            "p50_ms": 15.0,
+            "p95_ms": 16.1,
+            "p99_ms": 32.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 217.75,
+            "p50_ms": 8.0,
+            "p95_ms": 28.8,
+            "p99_ms": 70.8
+          }
+        },
+        "set": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 63.0,
+            "p50_ms": 32.0,
+            "p95_ms": 47.1,
+            "p99_ms": 63.0
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 106.75,
+            "p50_ms": 50.5,
+            "p95_ms": 74.8,
+            "p99_ms": 87.8
+          }
+        },
+        "get": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 63.0,
+            "p50_ms": 16.1,
+            "p95_ms": 32.1,
+            "p99_ms": 47.0
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 76.75,
+            "p50_ms": 13.8,
+            "p95_ms": 47.0,
+            "p99_ms": 59.5
+          }
+        }
+      },
+      "dispatch_lag": {
+        "n": 88800,
+        "max_ms": 156.0,
+        "p50_ms": 4.1,
+        "p95_ms": 22.8,
+        "p99_ms": 30.0
+      },
+      "delivered": {
+        "movement": 1920000,
+        "action": 480000,
+        "pose": 480000
+      },
+      "errors": {}
+    },
+    {
+      "end": 1200,
+      "sample": {
+        "at_seconds": 1201.547,
+        "rss": 232468480,
+        "private_bytes": 221261824,
+        "game_cpu_seconds": 138.781,
+        "driver_cpu_seconds": 220.797,
+        "database_bytes": 17970867,
+        "requests": 1776400,
+        "pressure_closes": 0,
+        "admission_rejections": 0,
+        "connections": 200,
+        "queued_bytes": 0,
+        "slow_stages": {
+          "dispatch": 11,
+          "pong_queue": 0,
+          "session_gate": 0,
+          "socket_write": 0
+        }
+      },
+      "requests": {
+        "movement": {
+          "planned": 48000,
+          "sent": 48000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 48000,
+            "max_ms": 63.0,
+            "p50_ms": 16.0,
+            "p95_ms": 31.1,
+            "p99_ms": 32.1
+          },
+          "scheduled": {
+            "n": 48000,
+            "max_ms": 154.75,
+            "p50_ms": 15.5,
+            "p95_ms": 42.3,
+            "p99_ms": 53.6
+          }
+        },
+        "action": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 78.0,
+            "p50_ms": 16.1,
+            "p95_ms": 32.1,
+            "p99_ms": 47.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 93.0,
+            "p50_ms": 23.3,
+            "p95_ms": 46.3,
+            "p99_ms": 60.0
+          }
+        },
+        "pose": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 78.0,
+            "p50_ms": 31.1,
+            "p95_ms": 47.1,
+            "p99_ms": 62.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 108.5,
+            "p50_ms": 40.3,
+            "p95_ms": 61.8,
+            "p99_ms": 77.0
+          }
+        },
+        "ping": {
+          "planned": 12000,
+          "sent": 12000,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 12000,
+            "max_ms": 47.0,
+            "p50_ms": 15.0,
+            "p95_ms": 16.1,
+            "p99_ms": 31.1
+          },
+          "scheduled": {
+            "n": 12000,
+            "max_ms": 154.75,
+            "p50_ms": 7.8,
+            "p95_ms": 28.3,
+            "p99_ms": 44.5
+          }
+        },
+        "set": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 78.0,
+            "p50_ms": 32.0,
+            "p95_ms": 62.1,
+            "p99_ms": 63.1
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 108.5,
+            "p50_ms": 48.0,
+            "p95_ms": 77.0,
+            "p99_ms": 92.0
+          }
+        },
+        "get": {
+          "planned": 2400,
+          "sent": 2400,
+          "not_sent": 0,
+          "missing_or_failed": 0,
+          "actual": {
+            "n": 2400,
+            "max_ms": 47.0,
+            "p50_ms": 16.0,
+            "p95_ms": 32.0,
+            "p99_ms": 47.0
+          },
+          "scheduled": {
+            "n": 2400,
+            "max_ms": 78.0,
+            "p50_ms": 12.8,
+            "p95_ms": 53.0,
+            "p99_ms": 63.0
+          }
+        }
+      },
+      "dispatch_lag": {
+        "n": 88800,
+        "max_ms": 123.75,
+        "p50_ms": 3.6,
+        "p95_ms": 17.3,
+        "p99_ms": 28.8
+      },
+      "delivered": {
+        "movement": 1920000,
+        "action": 480000,
+        "pose": 480000
+      },
+      "errors": {}
+    }
+  ],
+  "complete": true,
+  "duration_seconds": 1200,
+  "window_seconds": 60,
+  "rates_per_player": {
+    "movement": 4,
+    "action": 1,
+    "pose": 1,
+    "ping": 1,
+    "set": 0.2,
+    "get": 0.2
+  },
+  "after_login": {
+    "at_seconds": 1.422,
+    "rss": 229322752,
+    "private_bytes": 217419776,
+    "game_cpu_seconds": 0.359,
+    "driver_cpu_seconds": 0.141,
+    "database_bytes": 17413811,
+    "requests": 400,
+    "pressure_closes": 0,
+    "admission_rejections": 0,
+    "connections": 200,
+    "queued_bytes": 0,
+    "slow_stages": {
+      "dispatch": 7,
+      "pong_queue": 0,
+      "session_gate": 0,
+      "socket_write": 0
+    }
+  },
+  "elapsed_seconds": 1200.125,
+  "totals": {
+    "requests": {
+      "movement": {
+        "planned": 960000,
+        "sent": 960000,
+        "not_sent": 0,
+        "missing_or_failed": 0,
+        "actual": {
+          "n": 960000,
+          "max_ms": 641.0,
+          "p50_ms": 16.0,
+          "p95_ms": 32.0,
+          "p99_ms": 62.1
+        },
+        "scheduled": {
+          "n": 960000,
+          "max_ms": 883.25,
+          "p50_ms": 14.5,
+          "p95_ms": 60.0,
+          "p99_ms": 126.1
+        }
+      },
+      "action": {
+        "planned": 240000,
+        "sent": 240000,
+        "not_sent": 0,
+        "missing_or_failed": 0,
+        "actual": {
+          "n": 240000,
+          "max_ms": 672.0,
+          "p50_ms": 16.1,
+          "p95_ms": 47.1,
+          "p99_ms": 94.1
+        },
+        "scheduled": {
+          "n": 240000,
+          "max_ms": 1087.0,
+          "p50_ms": 21.3,
+          "p95_ms": 78.3,
+          "p99_ms": 157.3
+        }
+      },
+      "pose": {
+        "planned": 240000,
+        "sent": 240000,
+        "not_sent": 0,
+        "missing_or_failed": 0,
+        "actual": {
+          "n": 240000,
+          "max_ms": 657.0,
+          "p50_ms": 31.1,
+          "p95_ms": 63.1,
+          "p99_ms": 110.1
+        },
+        "scheduled": {
+          "n": 240000,
+          "max_ms": 1075.0,
+          "p50_ms": 38.3,
+          "p95_ms": 108.3,
+          "p99_ms": 193.0
+        }
+      },
+      "ping": {
+        "planned": 240000,
+        "sent": 240000,
+        "not_sent": 0,
+        "missing_or_failed": 0,
+        "actual": {
+          "n": 240000,
+          "max_ms": 594.0,
+          "p50_ms": 15.0,
+          "p95_ms": 31.1,
+          "p99_ms": 62.1
+        },
+        "scheduled": {
+          "n": 240000,
+          "max_ms": 1013.0,
+          "p50_ms": 8.8,
+          "p95_ms": 43.3,
+          "p99_ms": 124.5
+        }
+      },
+      "set": {
+        "planned": 48000,
+        "sent": 48000,
+        "not_sent": 0,
+        "missing_or_failed": 0,
+        "actual": {
+          "n": 48000,
+          "max_ms": 344.0,
+          "p50_ms": 31.1,
+          "p95_ms": 78.0,
+          "p99_ms": 125.0
+        },
+        "scheduled": {
+          "n": 48000,
+          "max_ms": 575.0,
+          "p50_ms": 44.0,
+          "p95_ms": 115.5,
+          "p99_ms": 200.3
+        }
+      },
+      "get": {
+        "planned": 48000,
+        "sent": 48000,
+        "not_sent": 0,
+        "missing_or_failed": 0,
+        "actual": {
+          "n": 48000,
+          "max_ms": 296.0,
+          "p50_ms": 16.0,
+          "p95_ms": 47.1,
+          "p99_ms": 94.0
+        },
+        "scheduled": {
+          "n": 48000,
+          "max_ms": 498.75,
+          "p50_ms": 13.8,
+          "p95_ms": 86.8,
+          "p99_ms": 180.8
+        }
+      }
+    },
+    "dispatch_lag": {
+      "n": 1776000,
+      "max_ms": 593.25,
+      "p50_ms": 3.8,
+      "p95_ms": 30.5,
+      "p99_ms": 74.8
+    },
+    "delivered": {
+      "movement": 38400000,
+      "action": 9600000,
+      "pose": 9600000
+    },
+    "errors": {}
+  },
+  "alive_before_close": 200,
+  "after_close": {
+    "at_seconds": 1204.656,
+    "rss": 232669184,
+    "private_bytes": 221261824,
+    "game_cpu_seconds": 138.797,
+    "driver_cpu_seconds": 220.812,
+    "database_bytes": 17970867,
+    "requests": 1776400,
+    "pressure_closes": 0,
+    "admission_rejections": 0,
+    "connections": 0,
+    "queued_bytes": 0,
+    "slow_stages": {
+      "dispatch": 11,
+      "pong_queue": 0,
+      "session_gate": 0,
+      "socket_write": 0
+    }
+  },
+  "verified_final_settings": 200
+}

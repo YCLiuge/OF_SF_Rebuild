@@ -1,0 +1,1834 @@
+[
+  {
+    "build": "candidate",
+    "players": 400,
+    "room_size": 40,
+    "target_hz": 20,
+    "rounds": 100,
+    "operations_per_round": 3,
+    "workers": 4,
+    "seconds": 11.25,
+    "exit_code": 0,
+    "result": {
+      "actual_rps": 23950.0,
+      "admission_seconds": 2.0377095,
+      "completed_requests": 120000,
+      "latency": {
+        "action": {
+          "actual_ms": {
+            "max": 26.639,
+            "p50": 2.127,
+            "p95": 9.086,
+            "p99": 15.394
+          },
+          "scheduled_ms": {
+            "max": 39.01,
+            "p50": 4.639,
+            "p95": 17.648,
+            "p99": 24.324
+          }
+        },
+        "movement": {
+          "actual_ms": {
+            "max": 38.042,
+            "p50": 3.609,
+            "p95": 11.449,
+            "p99": 18.431
+          },
+          "scheduled_ms": {
+            "max": 38.976,
+            "p50": 4.539,
+            "p95": 14.286,
+            "p99": 23.078
+          }
+        },
+        "pose": {
+          "actual_ms": {
+            "max": 29.366,
+            "p50": 2.082,
+            "p95": 9.283,
+            "p99": 14.985
+          },
+          "scheduled_ms": {
+            "max": 34.644,
+            "p50": 4.506,
+            "p95": 14.88,
+            "p99": 21.966
+          }
+        }
+      },
+      "mode": "scene-actions",
+      "players": 400,
+      "room_size": 40,
+      "rounds": 100,
+      "send_lag_ms": {
+        "max": 18.707,
+        "p50": 0.968,
+        "p95": 10.823,
+        "p99": 14.873
+      },
+      "steady_seconds": 5.0104836,
+      "target_rps": 24000,
+      "verified_action_deliveries": 416000,
+      "verified_movement_deliveries": 1600000,
+      "verified_pose_deliveries": 416000,
+      "network": {
+        "admission_rejections": 0,
+        "charged_input_bytes": 0,
+        "game_connections": 0,
+        "pressure_closes": 0,
+        "shared_queued_output_bytes": 0,
+        "slow_stages": {
+          "dispatch": {
+            "heartbeat": {
+              "activities": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "boss_mail": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "coins": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "consumables": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "fireworks": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "fishing": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "hud": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "jobs": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "life": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "mail": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "prayer": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              }
+            },
+            "last_message_id": 1005,
+            "last_utc_ms": 1797452596040,
+            "over_100ms": 396,
+            "peak_ms": 462
+          },
+          "pong_queue": {
+            "last_message_id": 0,
+            "last_utc_ms": 0,
+            "over_100ms": 0,
+            "peak_ms": 0
+          },
+          "session_gate": {
+            "last_message_id": 0,
+            "last_utc_ms": 0,
+            "over_100ms": 0,
+            "peak_ms": 0
+          },
+          "socket_write": {
+            "last_message_id": 0,
+            "last_utc_ms": 0,
+            "over_100ms": 0,
+            "peak_ms": 0
+          }
+        },
+        "tls_admission_rejections": 0,
+        "tls_connections": 0
+      },
+      "admission_and_load": {
+        "wall_seconds": 7.219,
+        "server_cpu_seconds": 1.562,
+        "driver_cpu_seconds": 0.438,
+        "postgres": {
+          "commits": 9067,
+          "rollbacks": 1,
+          "buffer_hits": 672842,
+          "blocks_read": 130,
+          "rows_inserted": 23317,
+          "rows_updated": 2492,
+          "temp_bytes": 0
+        }
+      },
+      "checked_settings": 0,
+      "checked_positions": 400,
+      "binaries_sha256": {
+        "of-game-server.exe": "aa0844ef8e8c4dd362f2fef3604ba858b3cae2c300ef9271750931d54c072931",
+        "native_load.exe": "8c986337a9bbcde301566498c17394183ba419de1ade912aff130389082363d3"
+      },
+      "settings_preseeded": false,
+      "postgres_settings": {
+        "version": "17.10",
+        "fsync": "off",
+        "synchronous_commit": "on",
+        "full_page_writes": "on"
+      },
+      "scheduler": {
+        "logical_cpus": 20,
+        "worker_threads": 4,
+        "source": "--workers"
+      },
+      "pg_connections": 32,
+      "cold_admission_parallelism": 96,
+      "ticket_issuance": "preseeded in disposable database",
+      "transport": "public TLS loopback"
+    }
+  },
+  {
+    "build": "baseline",
+    "players": 400,
+    "room_size": 40,
+    "target_hz": 20,
+    "rounds": 100,
+    "operations_per_round": 3,
+    "workers": 4,
+    "seconds": 10.52,
+    "exit_code": 0,
+    "result": {
+      "actual_rps": 23982.0,
+      "admission_seconds": 2.0219526,
+      "completed_requests": 120000,
+      "latency": {
+        "action": {
+          "actual_ms": {
+            "max": 26.748,
+            "p50": 2.015,
+            "p95": 8.817,
+            "p99": 13.994
+          },
+          "scheduled_ms": {
+            "max": 36.164,
+            "p50": 4.738,
+            "p95": 17.665,
+            "p99": 22.136
+          }
+        },
+        "movement": {
+          "actual_ms": {
+            "max": 43.333,
+            "p50": 3.237,
+            "p95": 11.792,
+            "p99": 16.806
+          },
+          "scheduled_ms": {
+            "max": 44.172,
+            "p50": 4.082,
+            "p95": 15.752,
+            "p99": 23.754
+          }
+        },
+        "pose": {
+          "actual_ms": {
+            "max": 25.42,
+            "p50": 2.069,
+            "p95": 9.521,
+            "p99": 15.133
+          },
+          "scheduled_ms": {
+            "max": 37.395,
+            "p50": 4.731,
+            "p95": 14.888,
+            "p99": 22.366
+          }
+        }
+      },
+      "mode": "scene-actions",
+      "players": 400,
+      "room_size": 40,
+      "rounds": 100,
+      "send_lag_ms": {
+        "max": 19.37,
+        "p50": 1.029,
+        "p95": 11.263,
+        "p99": 15.148
+      },
+      "steady_seconds": 5.0038134,
+      "target_rps": 24000,
+      "verified_action_deliveries": 416000,
+      "verified_movement_deliveries": 1600000,
+      "verified_pose_deliveries": 416000,
+      "network": {
+        "admission_rejections": 0,
+        "charged_input_bytes": 0,
+        "game_connections": 0,
+        "pressure_closes": 0,
+        "shared_queued_output_bytes": 0,
+        "slow_stages": {
+          "dispatch": {
+            "heartbeat": {
+              "activities": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "boss_mail": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "coins": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "consumables": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "fireworks": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "fishing": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "hud": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "jobs": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "life": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "mail": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "prayer": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              }
+            },
+            "last_message_id": 1005,
+            "last_utc_ms": 1797452606630,
+            "over_100ms": 396,
+            "peak_ms": 436
+          },
+          "pong_queue": {
+            "last_message_id": 0,
+            "last_utc_ms": 0,
+            "over_100ms": 0,
+            "peak_ms": 0
+          },
+          "session_gate": {
+            "last_message_id": 0,
+            "last_utc_ms": 0,
+            "over_100ms": 0,
+            "peak_ms": 0
+          },
+          "socket_write": {
+            "last_message_id": 0,
+            "last_utc_ms": 0,
+            "over_100ms": 0,
+            "peak_ms": 0
+          }
+        },
+        "tls_admission_rejections": 0,
+        "tls_connections": 0
+      },
+      "admission_and_load": {
+        "wall_seconds": 7.203,
+        "server_cpu_seconds": 1.797,
+        "driver_cpu_seconds": 0.578,
+        "postgres": {
+          "commits": 9037,
+          "rollbacks": 0,
+          "buffer_hits": 667689,
+          "blocks_read": 113,
+          "rows_inserted": 23263,
+          "rows_updated": 2483,
+          "temp_bytes": 0
+        }
+      },
+      "checked_settings": 0,
+      "checked_positions": 400,
+      "binaries_sha256": {
+        "of-game-server.exe": "5b5936fc716199bfc17437f993654e1152bfbbe8c86ee463e487ed7a4c58c462",
+        "native_load.exe": "8c986337a9bbcde301566498c17394183ba419de1ade912aff130389082363d3"
+      },
+      "settings_preseeded": false,
+      "postgres_settings": {
+        "version": "17.10",
+        "fsync": "off",
+        "synchronous_commit": "on",
+        "full_page_writes": "on"
+      },
+      "scheduler": {
+        "logical_cpus": 20,
+        "worker_threads": 4,
+        "source": "--workers"
+      },
+      "pg_connections": 32,
+      "cold_admission_parallelism": 96,
+      "ticket_issuance": "preseeded in disposable database",
+      "transport": "public TLS loopback"
+    }
+  },
+  {
+    "build": "candidate",
+    "players": 800,
+    "room_size": 20,
+    "target_hz": 20,
+    "rounds": 100,
+    "operations_per_round": 3,
+    "workers": 4,
+    "seconds": 11.8,
+    "exit_code": 0,
+    "result": {
+      "actual_rps": 47867.0,
+      "admission_seconds": 3.1947284,
+      "completed_requests": 240000,
+      "latency": {
+        "action": {
+          "actual_ms": {
+            "max": 73.47,
+            "p50": 14.023,
+            "p95": 30.957,
+            "p99": 40.264
+          },
+          "scheduled_ms": {
+            "max": 74.59,
+            "p50": 15.056,
+            "p95": 32.145,
+            "p99": 41.16
+          }
+        },
+        "movement": {
+          "actual_ms": {
+            "max": 72.112,
+            "p50": 15.504,
+            "p95": 34.684,
+            "p99": 42.269
+          },
+          "scheduled_ms": {
+            "max": 73.335,
+            "p50": 16.509,
+            "p95": 35.971,
+            "p99": 43.542
+          }
+        },
+        "pose": {
+          "actual_ms": {
+            "max": 72.582,
+            "p50": 10.496,
+            "p95": 33.561,
+            "p99": 43.278
+          },
+          "scheduled_ms": {
+            "max": 73.199,
+            "p50": 11.509,
+            "p95": 34.562,
+            "p99": 44.081
+          }
+        }
+      },
+      "mode": "scene-actions",
+      "players": 800,
+      "room_size": 20,
+      "rounds": 100,
+      "send_lag_ms": {
+        "max": 21.309,
+        "p50": 0.897,
+        "p95": 1.596,
+        "p99": 6.177
+      },
+      "steady_seconds": 5.0138741,
+      "target_rps": 48000,
+      "verified_action_deliveries": 416000,
+      "verified_movement_deliveries": 1600000,
+      "verified_pose_deliveries": 416000,
+      "network": {
+        "admission_rejections": 0,
+        "charged_input_bytes": 0,
+        "game_connections": 0,
+        "pressure_closes": 0,
+        "shared_queued_output_bytes": 0,
+        "slow_stages": {
+          "dispatch": {
+            "heartbeat": {
+              "activities": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "boss_mail": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "coins": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "consumables": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "fireworks": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "fishing": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "hud": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "jobs": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "life": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "mail": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "prayer": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              }
+            },
+            "last_message_id": 1005,
+            "last_utc_ms": 1797452618378,
+            "over_100ms": 800,
+            "peak_ms": 446
+          },
+          "pong_queue": {
+            "last_message_id": 0,
+            "last_utc_ms": 0,
+            "over_100ms": 0,
+            "peak_ms": 0
+          },
+          "session_gate": {
+            "last_message_id": 0,
+            "last_utc_ms": 0,
+            "over_100ms": 0,
+            "peak_ms": 0
+          },
+          "socket_write": {
+            "last_message_id": 0,
+            "last_utc_ms": 0,
+            "over_100ms": 0,
+            "peak_ms": 0
+          }
+        },
+        "tls_admission_rejections": 0,
+        "tls_connections": 0
+      },
+      "admission_and_load": {
+        "wall_seconds": 8.485,
+        "server_cpu_seconds": 2.797,
+        "driver_cpu_seconds": 0.875,
+        "postgres": {
+          "commits": 17548,
+          "rollbacks": 0,
+          "buffer_hits": 1152873,
+          "blocks_read": 135,
+          "rows_inserted": 42063,
+          "rows_updated": 4883,
+          "temp_bytes": 0
+        }
+      },
+      "checked_settings": 0,
+      "checked_positions": 800,
+      "binaries_sha256": {
+        "of-game-server.exe": "aa0844ef8e8c4dd362f2fef3604ba858b3cae2c300ef9271750931d54c072931",
+        "native_load.exe": "8c986337a9bbcde301566498c17394183ba419de1ade912aff130389082363d3"
+      },
+      "settings_preseeded": false,
+      "postgres_settings": {
+        "version": "17.10",
+        "fsync": "off",
+        "synchronous_commit": "on",
+        "full_page_writes": "on"
+      },
+      "scheduler": {
+        "logical_cpus": 20,
+        "worker_threads": 4,
+        "source": "--workers"
+      },
+      "pg_connections": 32,
+      "cold_admission_parallelism": 96,
+      "ticket_issuance": "preseeded in disposable database",
+      "transport": "public TLS loopback"
+    }
+  },
+  {
+    "build": "baseline",
+    "players": 800,
+    "room_size": 20,
+    "target_hz": 20,
+    "rounds": 100,
+    "operations_per_round": 3,
+    "workers": 4,
+    "seconds": 11.61,
+    "exit_code": 0,
+    "result": {
+      "actual_rps": 47866.0,
+      "admission_seconds": 3.012361,
+      "completed_requests": 240000,
+      "latency": {
+        "action": {
+          "actual_ms": {
+            "max": 55.845,
+            "p50": 10.481,
+            "p95": 27.178,
+            "p99": 36.398
+          },
+          "scheduled_ms": {
+            "max": 56.887,
+            "p50": 11.415,
+            "p95": 28.45,
+            "p99": 37.812
+          }
+        },
+        "movement": {
+          "actual_ms": {
+            "max": 56.478,
+            "p50": 11.951,
+            "p95": 29.5,
+            "p99": 37.558
+          },
+          "scheduled_ms": {
+            "max": 57.656,
+            "p50": 13.164,
+            "p95": 31.132,
+            "p99": 39.491
+          }
+        },
+        "pose": {
+          "actual_ms": {
+            "max": 58.937,
+            "p50": 7.413,
+            "p95": 28.552,
+            "p99": 37.494
+          },
+          "scheduled_ms": {
+            "max": 60.043,
+            "p50": 9.0,
+            "p95": 30.354,
+            "p99": 39.674
+          }
+        }
+      },
+      "mode": "scene-actions",
+      "players": 800,
+      "room_size": 20,
+      "rounds": 100,
+      "send_lag_ms": {
+        "max": 23.139,
+        "p50": 0.883,
+        "p95": 2.487,
+        "p99": 10.684
+      },
+      "steady_seconds": 5.0140347,
+      "target_rps": 48000,
+      "verified_action_deliveries": 416000,
+      "verified_movement_deliveries": 1600000,
+      "verified_pose_deliveries": 416000,
+      "network": {
+        "admission_rejections": 0,
+        "charged_input_bytes": 0,
+        "game_connections": 0,
+        "pressure_closes": 0,
+        "shared_queued_output_bytes": 0,
+        "slow_stages": {
+          "dispatch": {
+            "heartbeat": {
+              "activities": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "boss_mail": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "coins": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "consumables": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "fireworks": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "fishing": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "hud": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "jobs": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "life": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "mail": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "prayer": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              }
+            },
+            "last_message_id": 1005,
+            "last_utc_ms": 1797452629947,
+            "over_100ms": 800,
+            "peak_ms": 429
+          },
+          "pong_queue": {
+            "last_message_id": 0,
+            "last_utc_ms": 0,
+            "over_100ms": 0,
+            "peak_ms": 0
+          },
+          "session_gate": {
+            "last_message_id": 0,
+            "last_utc_ms": 0,
+            "over_100ms": 0,
+            "peak_ms": 0
+          },
+          "socket_write": {
+            "last_message_id": 0,
+            "last_utc_ms": 0,
+            "over_100ms": 0,
+            "peak_ms": 0
+          }
+        },
+        "tls_admission_rejections": 0,
+        "tls_connections": 0
+      },
+      "admission_and_load": {
+        "wall_seconds": 8.313,
+        "server_cpu_seconds": 1.562,
+        "driver_cpu_seconds": 0.719,
+        "postgres": {
+          "commits": 17552,
+          "rollbacks": 0,
+          "buffer_hits": 1145700,
+          "blocks_read": 112,
+          "rows_inserted": 42063,
+          "rows_updated": 4883,
+          "temp_bytes": 0
+        }
+      },
+      "checked_settings": 0,
+      "checked_positions": 800,
+      "binaries_sha256": {
+        "of-game-server.exe": "5b5936fc716199bfc17437f993654e1152bfbbe8c86ee463e487ed7a4c58c462",
+        "native_load.exe": "8c986337a9bbcde301566498c17394183ba419de1ade912aff130389082363d3"
+      },
+      "settings_preseeded": false,
+      "postgres_settings": {
+        "version": "17.10",
+        "fsync": "off",
+        "synchronous_commit": "on",
+        "full_page_writes": "on"
+      },
+      "scheduler": {
+        "logical_cpus": 20,
+        "worker_threads": 4,
+        "source": "--workers"
+      },
+      "pg_connections": 32,
+      "cold_admission_parallelism": 96,
+      "ticket_issuance": "preseeded in disposable database",
+      "transport": "public TLS loopback"
+    }
+  },
+  {
+    "build": "candidate",
+    "players": 800,
+    "room_size": 40,
+    "target_hz": 20,
+    "rounds": 100,
+    "operations_per_round": 3,
+    "workers": 4,
+    "seconds": 11.55,
+    "exit_code": 0,
+    "result": {
+      "actual_rps": 47864.0,
+      "admission_seconds": 3.025191,
+      "completed_requests": 240000,
+      "latency": {
+        "action": {
+          "actual_ms": {
+            "max": 110.376,
+            "p50": 18.367,
+            "p95": 42.447,
+            "p99": 57.862
+          },
+          "scheduled_ms": {
+            "max": 111.421,
+            "p50": 19.24,
+            "p95": 43.464,
+            "p99": 59.335
+          }
+        },
+        "movement": {
+          "actual_ms": {
+            "max": 120.65,
+            "p50": 20.088,
+            "p95": 44.392,
+            "p99": 58.356
+          },
+          "scheduled_ms": {
+            "max": 121.181,
+            "p50": 20.898,
+            "p95": 45.188,
+            "p99": 59.114
+          }
+        },
+        "pose": {
+          "actual_ms": {
+            "max": 118.508,
+            "p50": 13.068,
+            "p95": 42.863,
+            "p99": 60.391
+          },
+          "scheduled_ms": {
+            "max": 118.725,
+            "p50": 13.892,
+            "p95": 43.802,
+            "p99": 62.051
+          }
+        }
+      },
+      "mode": "scene-actions",
+      "players": 800,
+      "room_size": 40,
+      "rounds": 100,
+      "send_lag_ms": {
+        "max": 14.586,
+        "p50": 0.854,
+        "p95": 1.458,
+        "p99": 1.819
+      },
+      "steady_seconds": 5.014188,
+      "target_rps": 48000,
+      "verified_action_deliveries": 832000,
+      "verified_movement_deliveries": 3200000,
+      "verified_pose_deliveries": 832000,
+      "network": {
+        "admission_rejections": 0,
+        "charged_input_bytes": 0,
+        "game_connections": 0,
+        "pressure_closes": 0,
+        "shared_queued_output_bytes": 0,
+        "slow_stages": {
+          "dispatch": {
+            "heartbeat": {
+              "activities": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "boss_mail": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "coins": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "consumables": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "fireworks": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "fishing": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "hud": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "jobs": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "life": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "mail": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "prayer": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              }
+            },
+            "last_message_id": 1005,
+            "last_utc_ms": 1797452641507,
+            "over_100ms": 800,
+            "peak_ms": 438
+          },
+          "pong_queue": {
+            "last_message_id": 0,
+            "last_utc_ms": 0,
+            "over_100ms": 0,
+            "peak_ms": 0
+          },
+          "session_gate": {
+            "last_message_id": 0,
+            "last_utc_ms": 0,
+            "over_100ms": 0,
+            "peak_ms": 0
+          },
+          "socket_write": {
+            "last_message_id": 0,
+            "last_utc_ms": 0,
+            "over_100ms": 0,
+            "peak_ms": 0
+          }
+        },
+        "tls_admission_rejections": 0,
+        "tls_connections": 0
+      },
+      "admission_and_load": {
+        "wall_seconds": 8.328,
+        "server_cpu_seconds": 2.281,
+        "driver_cpu_seconds": 1.047,
+        "postgres": {
+          "commits": 17522,
+          "rollbacks": 0,
+          "buffer_hits": 1148363,
+          "blocks_read": 99,
+          "rows_inserted": 42063,
+          "rows_updated": 4883,
+          "temp_bytes": 0
+        }
+      },
+      "checked_settings": 0,
+      "checked_positions": 800,
+      "binaries_sha256": {
+        "of-game-server.exe": "aa0844ef8e8c4dd362f2fef3604ba858b3cae2c300ef9271750931d54c072931",
+        "native_load.exe": "8c986337a9bbcde301566498c17394183ba419de1ade912aff130389082363d3"
+      },
+      "settings_preseeded": false,
+      "postgres_settings": {
+        "version": "17.10",
+        "fsync": "off",
+        "synchronous_commit": "on",
+        "full_page_writes": "on"
+      },
+      "scheduler": {
+        "logical_cpus": 20,
+        "worker_threads": 4,
+        "source": "--workers"
+      },
+      "pg_connections": 32,
+      "cold_admission_parallelism": 96,
+      "ticket_issuance": "preseeded in disposable database",
+      "transport": "public TLS loopback"
+    }
+  },
+  {
+    "build": "baseline",
+    "players": 800,
+    "room_size": 40,
+    "target_hz": 20,
+    "rounds": 100,
+    "operations_per_round": 3,
+    "workers": 4,
+    "seconds": 12.16,
+    "exit_code": 0,
+    "result": {
+      "actual_rps": 47693.0,
+      "admission_seconds": 3.4329345,
+      "completed_requests": 240000,
+      "latency": {
+        "action": {
+          "actual_ms": {
+            "max": 125.318,
+            "p50": 24.469,
+            "p95": 50.155,
+            "p99": 65.154
+          },
+          "scheduled_ms": {
+            "max": 125.893,
+            "p50": 25.391,
+            "p95": 50.96,
+            "p99": 66.07
+          }
+        },
+        "movement": {
+          "actual_ms": {
+            "max": 123.254,
+            "p50": 25.63,
+            "p95": 51.5,
+            "p99": 64.708
+          },
+          "scheduled_ms": {
+            "max": 124.286,
+            "p50": 26.583,
+            "p95": 52.574,
+            "p99": 65.741
+          }
+        },
+        "pose": {
+          "actual_ms": {
+            "max": 120.51,
+            "p50": 19.6,
+            "p95": 50.653,
+            "p99": 67.279
+          },
+          "scheduled_ms": {
+            "max": 122.28,
+            "p50": 20.576,
+            "p95": 51.616,
+            "p99": 68.445
+          }
+        }
+      },
+      "mode": "scene-actions",
+      "players": 800,
+      "room_size": 40,
+      "rounds": 100,
+      "send_lag_ms": {
+        "max": 5.56,
+        "p50": 0.894,
+        "p95": 1.56,
+        "p99": 2.069
+      },
+      "steady_seconds": 5.0321371,
+      "target_rps": 48000,
+      "verified_action_deliveries": 832000,
+      "verified_movement_deliveries": 3200000,
+      "verified_pose_deliveries": 832000,
+      "network": {
+        "admission_rejections": 0,
+        "charged_input_bytes": 0,
+        "game_connections": 139,
+        "pressure_closes": 0,
+        "shared_queued_output_bytes": 0,
+        "slow_stages": {
+          "dispatch": {
+            "heartbeat": {
+              "activities": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "boss_mail": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "coins": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "consumables": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "fireworks": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "fishing": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "hud": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "jobs": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "life": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "mail": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "prayer": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              }
+            },
+            "last_message_id": 1005,
+            "last_utc_ms": 1797452653560,
+            "over_100ms": 800,
+            "peak_ms": 520
+          },
+          "pong_queue": {
+            "last_message_id": 0,
+            "last_utc_ms": 0,
+            "over_100ms": 0,
+            "peak_ms": 0
+          },
+          "session_gate": {
+            "last_message_id": 0,
+            "last_utc_ms": 0,
+            "over_100ms": 0,
+            "peak_ms": 0
+          },
+          "socket_write": {
+            "last_message_id": 0,
+            "last_utc_ms": 0,
+            "over_100ms": 0,
+            "peak_ms": 0
+          }
+        },
+        "tls_admission_rejections": 0,
+        "tls_connections": 139
+      },
+      "admission_and_load": {
+        "wall_seconds": 8.797,
+        "server_cpu_seconds": 3.703,
+        "driver_cpu_seconds": 1.688,
+        "postgres": {
+          "commits": 17533,
+          "rollbacks": 1,
+          "buffer_hits": 1144593,
+          "blocks_read": 112,
+          "rows_inserted": 42073,
+          "rows_updated": 4886,
+          "temp_bytes": 0
+        }
+      },
+      "checked_settings": 0,
+      "checked_positions": 800,
+      "binaries_sha256": {
+        "of-game-server.exe": "5b5936fc716199bfc17437f993654e1152bfbbe8c86ee463e487ed7a4c58c462",
+        "native_load.exe": "8c986337a9bbcde301566498c17394183ba419de1ade912aff130389082363d3"
+      },
+      "settings_preseeded": false,
+      "postgres_settings": {
+        "version": "17.10",
+        "fsync": "off",
+        "synchronous_commit": "on",
+        "full_page_writes": "on"
+      },
+      "scheduler": {
+        "logical_cpus": 20,
+        "worker_threads": 4,
+        "source": "--workers"
+      },
+      "pg_connections": 32,
+      "cold_admission_parallelism": 96,
+      "ticket_issuance": "preseeded in disposable database",
+      "transport": "public TLS loopback"
+    }
+  },
+  {
+    "build": "candidate",
+    "players": 800,
+    "room_size": 80,
+    "target_hz": 10,
+    "rounds": 50,
+    "operations_per_round": 3,
+    "workers": 4,
+    "seconds": 12.16,
+    "exit_code": 0,
+    "result": {
+      "actual_rps": 23955.0,
+      "admission_seconds": 3.4009561,
+      "completed_requests": 120000,
+      "latency": {
+        "action": {
+          "actual_ms": {
+            "max": 111.195,
+            "p50": 9.41,
+            "p95": 31.936,
+            "p99": 67.824
+          },
+          "scheduled_ms": {
+            "max": 112.36,
+            "p50": 10.404,
+            "p95": 33.481,
+            "p99": 68.478
+          }
+        },
+        "movement": {
+          "actual_ms": {
+            "max": 104.523,
+            "p50": 10.56,
+            "p95": 38.442,
+            "p99": 63.689
+          },
+          "scheduled_ms": {
+            "max": 105.511,
+            "p50": 11.458,
+            "p95": 39.172,
+            "p99": 64.61
+          }
+        },
+        "pose": {
+          "actual_ms": {
+            "max": 109.352,
+            "p50": 5.849,
+            "p95": 32.624,
+            "p99": 64.663
+          },
+          "scheduled_ms": {
+            "max": 109.71,
+            "p50": 7.821,
+            "p95": 35.734,
+            "p99": 65.404
+          }
+        }
+      },
+      "mode": "scene-actions",
+      "players": 800,
+      "room_size": 80,
+      "rounds": 50,
+      "send_lag_ms": {
+        "max": 18.242,
+        "p50": 0.732,
+        "p95": 4.141,
+        "p99": 11.862
+      },
+      "steady_seconds": 5.009364,
+      "target_rps": 24000,
+      "verified_action_deliveries": 1664000,
+      "verified_movement_deliveries": 3200000,
+      "verified_pose_deliveries": 1664000,
+      "network": {
+        "admission_rejections": 0,
+        "charged_input_bytes": 0,
+        "game_connections": 469,
+        "pressure_closes": 0,
+        "shared_queued_output_bytes": 0,
+        "slow_stages": {
+          "dispatch": {
+            "heartbeat": {
+              "activities": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "boss_mail": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "coins": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "consumables": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "fireworks": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "fishing": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "hud": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "jobs": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "life": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "mail": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "prayer": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              }
+            },
+            "last_message_id": 1005,
+            "last_utc_ms": 1797452665773,
+            "over_100ms": 800,
+            "peak_ms": 475
+          },
+          "pong_queue": {
+            "last_message_id": 0,
+            "last_utc_ms": 0,
+            "over_100ms": 0,
+            "peak_ms": 0
+          },
+          "session_gate": {
+            "last_message_id": 0,
+            "last_utc_ms": 0,
+            "over_100ms": 0,
+            "peak_ms": 0
+          },
+          "socket_write": {
+            "last_message_id": 0,
+            "last_utc_ms": 0,
+            "over_100ms": 0,
+            "peak_ms": 0
+          }
+        },
+        "tls_admission_rejections": 0,
+        "tls_connections": 469
+      },
+      "admission_and_load": {
+        "wall_seconds": 8.734,
+        "server_cpu_seconds": 3.031,
+        "driver_cpu_seconds": 0.828,
+        "postgres": {
+          "commits": 17554,
+          "rollbacks": 1,
+          "buffer_hits": 1159008,
+          "blocks_read": 117,
+          "rows_inserted": 41920,
+          "rows_updated": 4997,
+          "temp_bytes": 0
+        }
+      },
+      "checked_settings": 0,
+      "checked_positions": 800,
+      "binaries_sha256": {
+        "of-game-server.exe": "aa0844ef8e8c4dd362f2fef3604ba858b3cae2c300ef9271750931d54c072931",
+        "native_load.exe": "8c986337a9bbcde301566498c17394183ba419de1ade912aff130389082363d3"
+      },
+      "settings_preseeded": false,
+      "postgres_settings": {
+        "version": "17.10",
+        "fsync": "off",
+        "synchronous_commit": "on",
+        "full_page_writes": "on"
+      },
+      "scheduler": {
+        "logical_cpus": 20,
+        "worker_threads": 4,
+        "source": "--workers"
+      },
+      "pg_connections": 32,
+      "cold_admission_parallelism": 96,
+      "ticket_issuance": "preseeded in disposable database",
+      "transport": "public TLS loopback"
+    }
+  },
+  {
+    "build": "baseline",
+    "players": 800,
+    "room_size": 80,
+    "target_hz": 10,
+    "rounds": 50,
+    "operations_per_round": 3,
+    "workers": 4,
+    "seconds": 11.53,
+    "exit_code": 0,
+    "result": {
+      "actual_rps": 23950.0,
+      "admission_seconds": 3.0765943,
+      "completed_requests": 120000,
+      "latency": {
+        "action": {
+          "actual_ms": {
+            "max": 120.697,
+            "p50": 7.426,
+            "p95": 27.424,
+            "p99": 65.724
+          },
+          "scheduled_ms": {
+            "max": 120.986,
+            "p50": 9.186,
+            "p95": 29.493,
+            "p99": 66.695
+          }
+        },
+        "movement": {
+          "actual_ms": {
+            "max": 118.37,
+            "p50": 9.182,
+            "p95": 30.624,
+            "p99": 67.506
+          },
+          "scheduled_ms": {
+            "max": 119.38,
+            "p50": 9.977,
+            "p95": 31.817,
+            "p99": 68.302
+          }
+        },
+        "pose": {
+          "actual_ms": {
+            "max": 89.315,
+            "p50": 5.195,
+            "p95": 23.172,
+            "p99": 50.663
+          },
+          "scheduled_ms": {
+            "max": 89.767,
+            "p50": 6.549,
+            "p95": 28.209,
+            "p99": 57.616
+          }
+        }
+      },
+      "mode": "scene-actions",
+      "players": 800,
+      "room_size": 80,
+      "rounds": 50,
+      "send_lag_ms": {
+        "max": 20.009,
+        "p50": 0.752,
+        "p95": 7.512,
+        "p99": 14.783
+      },
+      "steady_seconds": 5.0103717,
+      "target_rps": 24000,
+      "verified_action_deliveries": 1664000,
+      "verified_movement_deliveries": 3200000,
+      "verified_pose_deliveries": 1664000,
+      "network": {
+        "admission_rejections": 0,
+        "charged_input_bytes": 0,
+        "game_connections": 332,
+        "pressure_closes": 0,
+        "shared_queued_output_bytes": 0,
+        "slow_stages": {
+          "dispatch": {
+            "heartbeat": {
+              "activities": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "boss_mail": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "coins": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "consumables": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "fireworks": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "fishing": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "hud": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "jobs": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "life": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "mail": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "prayer": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              }
+            },
+            "last_message_id": 1005,
+            "last_utc_ms": 1797452677370,
+            "over_100ms": 800,
+            "peak_ms": 429
+          },
+          "pong_queue": {
+            "last_message_id": 0,
+            "last_utc_ms": 0,
+            "over_100ms": 0,
+            "peak_ms": 0
+          },
+          "session_gate": {
+            "last_message_id": 0,
+            "last_utc_ms": 0,
+            "over_100ms": 0,
+            "peak_ms": 0
+          },
+          "socket_write": {
+            "last_message_id": 0,
+            "last_utc_ms": 0,
+            "over_100ms": 0,
+            "peak_ms": 0
+          }
+        },
+        "tls_admission_rejections": 0,
+        "tls_connections": 332
+      },
+      "admission_and_load": {
+        "wall_seconds": 8.375,
+        "server_cpu_seconds": 2.234,
+        "driver_cpu_seconds": 0.5,
+        "postgres": {
+          "commits": 17508,
+          "rollbacks": 0,
+          "buffer_hits": 1143210,
+          "blocks_read": 118,
+          "rows_inserted": 42063,
+          "rows_updated": 4883,
+          "temp_bytes": 0
+        }
+      },
+      "checked_settings": 0,
+      "checked_positions": 800,
+      "binaries_sha256": {
+        "of-game-server.exe": "5b5936fc716199bfc17437f993654e1152bfbbe8c86ee463e487ed7a4c58c462",
+        "native_load.exe": "8c986337a9bbcde301566498c17394183ba419de1ade912aff130389082363d3"
+      },
+      "settings_preseeded": false,
+      "postgres_settings": {
+        "version": "17.10",
+        "fsync": "off",
+        "synchronous_commit": "on",
+        "full_page_writes": "on"
+      },
+      "scheduler": {
+        "logical_cpus": 20,
+        "worker_threads": 4,
+        "source": "--workers"
+      },
+      "pg_connections": 32,
+      "cold_admission_parallelism": 96,
+      "ticket_issuance": "preseeded in disposable database",
+      "transport": "public TLS loopback"
+    }
+  },
+  {
+    "build": "candidate",
+    "players": 800,
+    "room_size": 80,
+    "target_hz": 20,
+    "rounds": 100,
+    "operations_per_round": 3,
+    "workers": 4,
+    "seconds": 11.8,
+    "exit_code": 0,
+    "result": {
+      "actual_rps": 47717.0,
+      "admission_seconds": 3.1386816,
+      "completed_requests": 240000,
+      "latency": {
+        "action": {
+          "actual_ms": {
+            "max": 196.724,
+            "p50": 35.546,
+            "p95": 82.51,
+            "p99": 111.554
+          },
+          "scheduled_ms": {
+            "max": 197.547,
+            "p50": 36.52,
+            "p95": 83.534,
+            "p99": 112.689
+          }
+        },
+        "movement": {
+          "actual_ms": {
+            "max": 186.65,
+            "p50": 37.269,
+            "p95": 80.557,
+            "p99": 112.731
+          },
+          "scheduled_ms": {
+            "max": 187.899,
+            "p50": 38.156,
+            "p95": 82.008,
+            "p99": 113.864
+          }
+        },
+        "pose": {
+          "actual_ms": {
+            "max": 203.572,
+            "p50": 34.537,
+            "p95": 80.595,
+            "p99": 112.447
+          },
+          "scheduled_ms": {
+            "max": 204.563,
+            "p50": 35.587,
+            "p95": 81.712,
+            "p99": 113.647
+          }
+        }
+      },
+      "mode": "scene-actions",
+      "players": 800,
+      "room_size": 80,
+      "rounds": 100,
+      "send_lag_ms": {
+        "max": 30.877,
+        "p50": 0.86,
+        "p95": 1.49,
+        "p99": 3.579
+      },
+      "steady_seconds": 5.0296931,
+      "target_rps": 48000,
+      "verified_action_deliveries": 1664000,
+      "verified_movement_deliveries": 6400000,
+      "verified_pose_deliveries": 1664000,
+      "network": {
+        "admission_rejections": 0,
+        "charged_input_bytes": 0,
+        "game_connections": 482,
+        "pressure_closes": 0,
+        "shared_queued_output_bytes": 0,
+        "slow_stages": {
+          "dispatch": {
+            "heartbeat": {
+              "activities": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "boss_mail": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "coins": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "consumables": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "fireworks": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "fishing": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "hud": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "jobs": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "life": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "mail": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "prayer": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              }
+            },
+            "last_message_id": 1005,
+            "last_utc_ms": 1797452689128,
+            "over_100ms": 800,
+            "peak_ms": 498
+          },
+          "pong_queue": {
+            "last_message_id": 0,
+            "last_utc_ms": 0,
+            "over_100ms": 0,
+            "peak_ms": 0
+          },
+          "session_gate": {
+            "last_message_id": 0,
+            "last_utc_ms": 0,
+            "over_100ms": 0,
+            "peak_ms": 0
+          },
+          "socket_write": {
+            "last_message_id": 0,
+            "last_utc_ms": 0,
+            "over_100ms": 0,
+            "peak_ms": 0
+          }
+        },
+        "tls_admission_rejections": 0,
+        "tls_connections": 482
+      },
+      "admission_and_load": {
+        "wall_seconds": 8.437,
+        "server_cpu_seconds": 1.875,
+        "driver_cpu_seconds": 0.766,
+        "postgres": {
+          "commits": 17572,
+          "rollbacks": 1,
+          "buffer_hits": 1157912,
+          "blocks_read": 119,
+          "rows_inserted": 42202,
+          "rows_updated": 5031,
+          "temp_bytes": 0
+        }
+      },
+      "checked_settings": 0,
+      "checked_positions": 800,
+      "binaries_sha256": {
+        "of-game-server.exe": "aa0844ef8e8c4dd362f2fef3604ba858b3cae2c300ef9271750931d54c072931",
+        "native_load.exe": "8c986337a9bbcde301566498c17394183ba419de1ade912aff130389082363d3"
+      },
+      "settings_preseeded": false,
+      "postgres_settings": {
+        "version": "17.10",
+        "fsync": "off",
+        "synchronous_commit": "on",
+        "full_page_writes": "on"
+      },
+      "scheduler": {
+        "logical_cpus": 20,
+        "worker_threads": 4,
+        "source": "--workers"
+      },
+      "pg_connections": 32,
+      "cold_admission_parallelism": 96,
+      "ticket_issuance": "preseeded in disposable database",
+      "transport": "public TLS loopback"
+    }
+  },
+  {
+    "build": "baseline",
+    "players": 800,
+    "room_size": 80,
+    "target_hz": 20,
+    "rounds": 100,
+    "operations_per_round": 3,
+    "workers": 4,
+    "seconds": 7.08,
+    "exit_code": 1,
+    "failure": {
+      "driver_exit_code": 1,
+      "binaries_sha256": {
+        "of-game-server.exe": "5b5936fc716199bfc17437f993654e1152bfbbe8c86ee463e487ed7a4c58c462",
+        "native_load.exe": "8c986337a9bbcde301566498c17394183ba419de1ade912aff130389082363d3"
+      },
+      "scheduler": {
+        "logical_cpus": 20,
+        "worker_threads": 4,
+        "source": "--workers"
+      },
+      "network": {
+        "admission_rejections": 0,
+        "charged_input_bytes": 0,
+        "game_connections": 0,
+        "pressure_closes": 18,
+        "shared_queued_output_bytes": 0,
+        "slow_stages": {
+          "dispatch": {
+            "heartbeat": {
+              "activities": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "boss_mail": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "coins": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "consumables": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "fireworks": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "fishing": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "hud": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "jobs": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "life": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "mail": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              },
+              "prayer": {
+                "over_100ms": 0,
+                "peak_ms": 0
+              }
+            },
+            "last_message_id": 1005,
+            "last_utc_ms": 1797452700838,
+            "over_100ms": 800,
+            "peak_ms": 462
+          },
+          "pong_queue": {
+            "last_message_id": 0,
+            "last_utc_ms": 0,
+            "over_100ms": 0,
+            "peak_ms": 0
+          },
+          "session_gate": {
+            "last_message_id": 0,
+            "last_utc_ms": 0,
+            "over_100ms": 0,
+            "peak_ms": 0
+          },
+          "socket_write": {
+            "last_message_id": 0,
+            "last_utc_ms": 0,
+            "over_100ms": 0,
+            "peak_ms": 0
+          }
+        },
+        "tls_admission_rejections": 0,
+        "tls_connections": 0
+      }
+    }
+  }
+]

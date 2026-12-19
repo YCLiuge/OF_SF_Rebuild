@@ -1,0 +1,3666 @@
+{
+  "date": "2026-12-19",
+  "binary_sha256": "20e58566b50d96bd7b61dc127d57823ab4fc4b3c38a2439e78d309620aec4c94",
+  "pc_zip_sha256": "1de856e4d11c5967d625f9d2d94a60693a124ddc96371631575317b95b4e759d",
+  "scope": "Synthetic isolated data. Default-field requests test routing and wire responses including expected business rejections. No production players, WAN latency or Android device claims.",
+  "contract": {
+    "events": 733,
+    "requests": 303,
+    "responses": 303,
+    "notices": 127,
+    "routed": 297,
+    "pc_handlers": 295,
+    "fallbacks": [
+      2201,
+      2203,
+      2263,
+      2521,
+      2571,
+      2573
+    ],
+    "reachable_messages": 938,
+    "rust_messages": 943,
+    "rust_fields": 2852,
+    "client_messages": 938,
+    "reflected_messages": 1008,
+    "client_fields": 2824,
+    "enumerations": 66,
+    "extra_client_types": 70,
+    "domains": {
+      "Achievements": 4,
+      "Admission": 2,
+      "Chat": 3,
+      "Dungeon": 45,
+      "Economy": 71,
+      "Gear": 12,
+      "Housing": 28,
+      "Life": 19,
+      "Login": 1,
+      "Multiplayer": 18,
+      "Offline": 1,
+      "Operator": 10,
+      "Plaza": 11,
+      "Profile": 21,
+      "Recovery": 6,
+      "Recruit": 6,
+      "Scene": 4,
+      "Social": 12,
+      "Story": 19,
+      "Training": 4,
+      "fallback": 6
+    },
+    "errors": 0
+  },
+  "enum_additions": {
+    "EMissionType": {
+      "EMissionType_SFWDungeon": 14
+    },
+    "EActivityType": {
+      "EActivityType_HomecomingDaySign": 14
+    },
+    "StatusCode": {
+      "StatusCode_INVITE_CODE_IS_SELF": 1515
+    }
+  },
+  "client_aliases": {
+    "MPPlayRoomEvent.1": [
+      "eventtype",
+      "int"
+    ],
+    "MPPlayRoomEvent.5": [
+      "playmode",
+      "int"
+    ],
+    "BlessTreeNotice.2": [
+      "tress",
+      "mapfield<uint,playerblesstreeinfo>"
+    ]
+  },
+  "surface": {
+    "requests": 303,
+    "routes": 297,
+    "observed_fallbacks": [
+      2201,
+      2203,
+      2263,
+      2521,
+      2571,
+      2573
+    ],
+    "routes_by_domain": {
+      "Achievements": 4,
+      "Admission": 2,
+      "Chat": 3,
+      "Dungeon": 45,
+      "Economy": 71,
+      "Gear": 12,
+      "Housing": 28,
+      "Life": 19,
+      "Login": 1,
+      "Multiplayer": 18,
+      "Offline": 1,
+      "Operator": 10,
+      "Plaza": 11,
+      "Profile": 21,
+      "Recovery": 6,
+      "Recruit": 6,
+      "Scene": 4,
+      "Social": 12,
+      "Story": 19,
+      "Training": 4
+    },
+    "replies": {
+      "reply": 302,
+      "movement": 1
+    },
+    "statuses": {
+      "1": 62,
+      "2": 14,
+      "430": 10,
+      "3": 87,
+      "12": 59,
+      "305": 5,
+      "30": 2,
+      "1332": 1,
+      "641": 1,
+      "1360": 1,
+      "1404": 4,
+      "1706": 8,
+      "212": 1,
+      "780": 4,
+      "789": 1,
+      "841": 2,
+      "717": 3,
+      "238": 1,
+      "211": 1,
+      "1708": 1,
+      "11": 1,
+      "310": 1,
+      "302": 1,
+      "890": 2,
+      "1510": 2,
+      "1512": 2,
+      "1608": 10,
+      "1618": 1,
+      "1615": 1,
+      "1628": 3,
+      "13": 2,
+      "1671": 4,
+      "904": 1,
+      "471": 2,
+      "583": 1,
+      "1811": 1
+    }
+  },
+  "checks": [
+    {
+      "name": "native_sewing",
+      "exit_code": 0,
+      "seconds": 8.95
+    },
+    {
+      "name": "game unit tests with PostgreSQL",
+      "exit_code": 0,
+      "seconds": 26.2
+    },
+    {
+      "name": "scene_visibility",
+      "exit_code": 0,
+      "seconds": 5.12
+    },
+    {
+      "name": "scene_outfit",
+      "exit_code": 0,
+      "seconds": 5.55
+    },
+    {
+      "name": "chat_expressions",
+      "exit_code": 0,
+      "seconds": 4.75
+    },
+    {
+      "name": "native_home --stage-only",
+      "exit_code": 0,
+      "seconds": 5.48
+    },
+    {
+      "name": "native_home --public-capacity",
+      "exit_code": 0,
+      "seconds": 20.64
+    },
+    {
+      "name": "native_home",
+      "exit_code": 0,
+      "seconds": 7.94
+    },
+    {
+      "name": "native_fullsave --plaza",
+      "exit_code": 0,
+      "seconds": 5.12
+    },
+    {
+      "name": "scene_federation",
+      "exit_code": 0,
+      "seconds": 82.89
+    },
+    {
+      "name": "public emoji relay",
+      "exit_code": 0,
+      "seconds": 6.62
+    },
+    {
+      "name": "native_social",
+      "exit_code": 0,
+      "seconds": 11.38
+    },
+    {
+      "name": "native_teams",
+      "exit_code": 0,
+      "seconds": 6.69
+    },
+    {
+      "name": "native_dungeon",
+      "exit_code": 0,
+      "seconds": 7.05
+    },
+    {
+      "name": "native_story",
+      "exit_code": 0,
+      "seconds": 33.38
+    },
+    {
+      "name": "native_economy",
+      "exit_code": 0,
+      "seconds": 27.09
+    },
+    {
+      "name": "native_economy --equipment-boxes",
+      "exit_code": 0,
+      "seconds": 7.0
+    },
+    {
+      "name": "native_economy --fishing",
+      "exit_code": 0,
+      "seconds": 10.33
+    },
+    {
+      "name": "native_teams --field",
+      "exit_code": 0,
+      "seconds": 7.52
+    },
+    {
+      "name": "native_teams --courses",
+      "exit_code": 0,
+      "seconds": 20.34
+    },
+    {
+      "name": "native_teams --arena",
+      "exit_code": 0,
+      "seconds": 14.23
+    },
+    {
+      "name": "native_teams --jobs",
+      "exit_code": 0,
+      "seconds": 11.44
+    },
+    {
+      "name": "native_fullsave",
+      "exit_code": 0,
+      "seconds": 15.41
+    },
+    {
+      "name": "native_fullsave --roster",
+      "exit_code": 0,
+      "seconds": 7.92
+    },
+    {
+      "name": "native_fullsave --dye",
+      "exit_code": 0,
+      "seconds": 5.52
+    },
+    {
+      "name": "native_fullsave --world",
+      "exit_code": 0,
+      "seconds": 5.83
+    },
+    {
+      "name": "native_fullsave --pin",
+      "exit_code": 0,
+      "seconds": 6.41
+    },
+    {
+      "name": "native_tls --handoff",
+      "exit_code": 0,
+      "seconds": 28.81
+    },
+    {
+      "name": "paired_actions --slow-reader",
+      "exit_code": 0,
+      "seconds": 18.27,
+      "measurements": {
+        "binary_sha256": "20e58566b50d96bd7b61dc127d57823ab4fc4b3c38a2439e78d309620aec4c94",
+        "direct_loopback": true,
+        "same_room_observers": 6,
+        "other_room_observers": 2,
+        "frames_per_actor": 80,
+        "target_hz_per_actor": 40,
+        "idle_before": {
+          "same_room": {
+            "ping": {
+              "n": 480,
+              "median_ms": 0.489,
+              "p95_ms": 0.934,
+              "p99_ms": 1.415,
+              "max_ms": 4.717
+            },
+            "keeping_notices": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "recorder_frames": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "other_room": {
+            "ping": {
+              "n": 160,
+              "median_ms": 0.444,
+              "p95_ms": 0.941,
+              "p99_ms": 4.423,
+              "max_ms": 4.669
+            },
+            "keeping_notices": [
+              0,
+              0
+            ],
+            "recorder_frames": [
+              0,
+              0
+            ]
+          }
+        },
+        "paired": {
+          "same_room": {
+            "ping": {
+              "n": 480,
+              "median_ms": 0.649,
+              "p95_ms": 1.181,
+              "p99_ms": 1.756,
+              "max_ms": 3.226
+            },
+            "keeping_notices": [
+              2,
+              2,
+              2,
+              2,
+              2,
+              2
+            ],
+            "recorder_frames": [
+              160,
+              160,
+              160,
+              160,
+              160,
+              160
+            ]
+          },
+          "other_room": {
+            "ping": {
+              "n": 160,
+              "median_ms": 0.628,
+              "p95_ms": 1.084,
+              "p99_ms": 1.969,
+              "max_ms": 2.654
+            },
+            "keeping_notices": [
+              0,
+              0
+            ],
+            "recorder_frames": [
+              0,
+              0
+            ]
+          }
+        },
+        "low_throughput": {
+          "same_room": {
+            "ping": {
+              "n": 400,
+              "median_ms": 0.747,
+              "p95_ms": 1.225,
+              "p99_ms": 1.431,
+              "max_ms": 2.039
+            },
+            "keeping_notices": [
+              2,
+              2,
+              2,
+              2,
+              2
+            ],
+            "recorder_frames": [
+              160,
+              160,
+              160,
+              160,
+              160
+            ]
+          },
+          "other_room": {
+            "ping": {
+              "n": 160,
+              "median_ms": 0.614,
+              "p95_ms": 1.158,
+              "p99_ms": 1.221,
+              "max_ms": 1.299
+            },
+            "keeping_notices": [
+              0,
+              0
+            ],
+            "recorder_frames": [
+              0,
+              0
+            ]
+          },
+          "paced_reader": {
+            "ping": {
+              "n": 80,
+              "median_ms": 0.137,
+              "p95_ms": 0.702,
+              "p99_ms": 4654.224,
+              "max_ms": 4654.224
+            },
+            "keeping_notices": [
+              2
+            ],
+            "recorder_frames": [
+              160
+            ]
+          },
+          "payload_bytes": 4096,
+          "reader_cap_bytes_per_second": 98304,
+          "receive_buffer_bytes": 16384
+        },
+        "idle_after": {
+          "same_room": {
+            "ping": {
+              "n": 480,
+              "median_ms": 0.424,
+              "p95_ms": 0.796,
+              "p99_ms": 0.972,
+              "max_ms": 1.415
+            },
+            "keeping_notices": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "recorder_frames": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "other_room": {
+            "ping": {
+              "n": 160,
+              "median_ms": 0.423,
+              "p95_ms": 0.797,
+              "p99_ms": 0.933,
+              "max_ms": 1.002
+            },
+            "keeping_notices": [
+              0,
+              0
+            ],
+            "recorder_frames": [
+              0,
+              0
+            ]
+          }
+        },
+        "pair_stop": {
+          "native_end_notices_per_room_observer": 1,
+          "retained_roles": []
+        },
+        "checked": [
+          "same-room and cross-room delivery",
+          "late join during invitation and playback",
+          "fresh and repeated packet IDs",
+          "partner stop and simultaneous stops",
+          "partner stop echo does not replay to observers",
+          "240 equal-ID recorder retransmissions, packet zero, Mod payload bytes",
+          "stale keeping after stop",
+          "same action in a new group",
+          "unrelated one-shots",
+          "distinct nested Mod fields",
+          "transfer",
+          "logout",
+          "two independent pairs",
+          "stale pose and role clip after replacement"
+        ]
+      }
+    },
+    {
+      "name": "native movement",
+      "exit_code": 0,
+      "seconds": 9.3,
+      "measurements": {
+        "actual_rps": 1197.0,
+        "admission_seconds": 1.4319528,
+        "completed_requests": 3840,
+        "latency": {
+          "movement": {
+            "actual_ms": {
+              "max": 2.345,
+              "p50": 0.87,
+              "p95": 1.623,
+              "p99": 1.932
+            },
+            "scheduled_ms": {
+              "max": 16.982,
+              "p50": 7.443,
+              "p95": 14.659,
+              "p99": 15.751
+            }
+          }
+        },
+        "mode": "paced-movement",
+        "players": 96,
+        "room_size": 32,
+        "rounds": 40,
+        "send_lag_ms": {
+          "max": 15.388,
+          "p50": 6.529,
+          "p95": 13.525,
+          "p99": 14.63
+        },
+        "steady_seconds": 3.2070841,
+        "target_rps": 1200,
+        "verified_movement_deliveries": 122880,
+        "admission_and_load": {
+          "wall_seconds": 4.734,
+          "server_cpu_seconds": 0.344,
+          "driver_cpu_seconds": 0.031,
+          "postgres": {
+            "commits": 2458,
+            "rollbacks": 0,
+            "buffer_hits": 265003,
+            "blocks_read": 131,
+            "rows_inserted": 8097,
+            "rows_updated": 596,
+            "temp_bytes": 0
+          }
+        },
+        "checked_settings": 0,
+        "checked_positions": 96,
+        "binaries_sha256": {
+          "of-game-server.exe": "20e58566b50d96bd7b61dc127d57823ab4fc4b3c38a2439e78d309620aec4c94",
+          "native_load.exe": "6f86db3ed0bd8f53a36739557b4c422e0a10dfde02038ac59f9b1e239d464a11"
+        },
+        "settings_preseeded": false,
+        "postgres_settings": {
+          "version": "17.10",
+          "fsync": "off",
+          "synchronous_commit": "on",
+          "full_page_writes": "on"
+        },
+        "scheduler": {
+          "logical_cpus": 20,
+          "worker_threads": 4,
+          "source": "--workers"
+        },
+        "pg_connections": 32,
+        "cold_admission_parallelism": 96,
+        "ticket_issuance": "preseeded in disposable database",
+        "transport": "native TCP loopback"
+      }
+    }
+  ],
+  "movement": {
+    "transport": "native TCP loopback",
+    "database": "temporary PostgreSQL, fsync off",
+    "workers": 4,
+    "clients": 96,
+    "rooms": 3,
+    "clients_per_room": 32,
+    "completed_requests": 3840,
+    "verified_deliveries": 122880,
+    "persisted_positions": 96,
+    "send_to_receive_p99_ms": 1.932,
+    "schedule_to_receive_p99_ms": 15.751
+  },
+  "pc_smoke": {
+    "runs": 18,
+    "size_bytes": 1892352,
+    "ui_initialization_p95_ms": 166.48,
+    "ui_process_wall_p95_ms": 224.05,
+    "manifest_to_pid_p95_ms": 23.37,
+    "loopback_tls_tests": true,
+    "bundled_gateway_test": true,
+    "account_to_spawn_test": true,
+    "host_test": {
+      "engine": "rust",
+      "storage": "disposable PostgreSQL",
+      "persisted_account": true,
+      "personal_save_roundtrip": true,
+      "rust_game_entry": [
+        "direct",
+        "bridge",
+        "direct-http",
+        "bridge-http"
+      ],
+      "interface": "lan_ipv4",
+      "start_ms": 8364.77
+    }
+  },
+  "requests": [
+    {
+      "id": 1001,
+      "name": "VerifyLoginTokenReq",
+      "domain": "Admission",
+      "result": "reply",
+      "expected_id": 1002,
+      "response": "VerifyLoginTokenRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1003,
+      "name": "PlayerLoginReq",
+      "domain": "Admission",
+      "result": "reply",
+      "expected_id": 1004,
+      "response": "PlayerLoginRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1005,
+      "name": "PlayerMainDataReq",
+      "domain": "Login",
+      "result": "reply",
+      "expected_id": 1006,
+      "response": "PlayerMainDataRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1007,
+      "name": "PlayerPingReq",
+      "domain": "Scene",
+      "result": "reply",
+      "expected_id": 1008,
+      "response": "PlayerPingRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1009,
+      "name": "PlayerOfflineReq",
+      "domain": "Offline",
+      "result": "reply",
+      "expected_id": 1010,
+      "response": "PlayerOfflineRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1013,
+      "name": "GmCodeReq",
+      "domain": "Operator",
+      "result": "reply",
+      "expected_id": 1014,
+      "response": "GmCodeRsp",
+      "status": 2,
+      "status_name": "StatusCode_FAIL"
+    },
+    {
+      "id": 1035,
+      "name": "CharacterSkillLevelUpReq",
+      "domain": "Training",
+      "result": "reply",
+      "expected_id": 1036,
+      "response": "CharacterSkillLevelUpRsp",
+      "status": 430,
+      "status_name": "StatusCode_CharNotExist"
+    },
+    {
+      "id": 1037,
+      "name": "CharacterStarUpReq",
+      "domain": "Training",
+      "result": "reply",
+      "expected_id": 1038,
+      "response": "CharacterStarUpRsp",
+      "status": 430,
+      "status_name": "StatusCode_CharNotExist"
+    },
+    {
+      "id": 1039,
+      "name": "CharacterLevelUpReq",
+      "domain": "Training",
+      "result": "reply",
+      "expected_id": 1040,
+      "response": "CharacterLevelUpRsp",
+      "status": 430,
+      "status_name": "StatusCode_CharNotExist"
+    },
+    {
+      "id": 1041,
+      "name": "CharacterLevelBreakReq",
+      "domain": "Training",
+      "result": "reply",
+      "expected_id": 1042,
+      "response": "CharacterLevelBreakRsp",
+      "status": 430,
+      "status_name": "StatusCode_CharNotExist"
+    },
+    {
+      "id": 1051,
+      "name": "PlayerEnergyInfoReq",
+      "domain": "Recovery",
+      "result": "reply",
+      "expected_id": 1052,
+      "response": "PlayerEnergyInfoRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1053,
+      "name": "PlayerEnergyBuyReq",
+      "domain": "Recovery",
+      "result": "reply",
+      "expected_id": 1054,
+      "response": "PlayerEnergyBuyRsp",
+      "status": 2,
+      "status_name": "StatusCode_FAIL"
+    },
+    {
+      "id": 1121,
+      "name": "GetMailsReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 1122,
+      "response": "GetMailsRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1125,
+      "name": "OperateMailsReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 1126,
+      "response": "OperateMailsRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1201,
+      "name": "ChangeSceneChannelReq",
+      "domain": "Scene",
+      "result": "reply",
+      "expected_id": 1202,
+      "response": "ChangeSceneChannelRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1203,
+      "name": "PlayerSceneRecordReq",
+      "domain": "Scene",
+      "result": "movement",
+      "expected_id": 1206,
+      "response": "PlayerSceneSyncDataNotice",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1211,
+      "name": "SetArchiveInfoReq",
+      "domain": "Profile",
+      "result": "reply",
+      "expected_id": 1212,
+      "response": "SetArchiveInfoRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1213,
+      "name": "GetArchiveInfoReq",
+      "domain": "Profile",
+      "result": "reply",
+      "expected_id": 1214,
+      "response": "GetArchiveInfoRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1301,
+      "name": "ChallengeFriendRankReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 1302,
+      "response": "ChallengeFriendRankRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1321,
+      "name": "ChallengeStateUpdateReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 1322,
+      "response": "ChallengeStateUpdateRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 1323,
+      "name": "RiddleStateUpdateReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 1324,
+      "response": "RiddleStateUpdateRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1325,
+      "name": "FlagBattleStateUpdateReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 1326,
+      "response": "FlagBattleStateUpdateRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1327,
+      "name": "BattleEncounterStateUpdateReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 1328,
+      "response": "BattleEncounterStateUpdateRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1329,
+      "name": "BattleEncounterInfoReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 1330,
+      "response": "BattleEncounterInfoRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1331,
+      "name": "DungeonRepeatEnterReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 1332,
+      "response": "DungeonRepeatEnterRsp",
+      "status": 305,
+      "status_name": "StatusCode_PlayerNotInDungeon"
+    },
+    {
+      "id": 1333,
+      "name": "DungeonViewReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 1334,
+      "response": "DungeonViewRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 1335,
+      "name": "DungeonEnterReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 1336,
+      "response": "DungeonEnterRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 1337,
+      "name": "DungeonExitReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 1338,
+      "response": "DungeonExitRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1339,
+      "name": "DungeonFinishReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 1340,
+      "response": "DungeonFinishRsp",
+      "status": 305,
+      "status_name": "StatusCode_PlayerNotInDungeon"
+    },
+    {
+      "id": 1341,
+      "name": "CollectCoinReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 1342,
+      "response": "CollectCoinRsp",
+      "status": 305,
+      "status_name": "StatusCode_PlayerNotInDungeon"
+    },
+    {
+      "id": 1343,
+      "name": "DungeonTaskFinishRewardReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 1344,
+      "response": "DungeonTaskFinishRewardRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 1345,
+      "name": "DungeonStarRewardReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 1346,
+      "response": "DungeonStarRewardRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 1347,
+      "name": "DungeonOperateReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 1348,
+      "response": "DungeonOperateRsp",
+      "status": 305,
+      "status_name": "StatusCode_PlayerNotInDungeon"
+    },
+    {
+      "id": 1353,
+      "name": "DungeonSweepReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 1354,
+      "response": "DungeonSweepRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1355,
+      "name": "ItemSweepReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 1356,
+      "response": "ItemSweepRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1365,
+      "name": "GetOneTypeLifePictorialBookCountReq",
+      "domain": "Life",
+      "result": "reply",
+      "expected_id": 1366,
+      "response": "GetOneTypeLifePictorialBookCountRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1369,
+      "name": "GetLifeInfoReq",
+      "domain": "Life",
+      "result": "reply",
+      "expected_id": 1370,
+      "response": "GetLifeInfoRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1379,
+      "name": "CookingFoodReq",
+      "domain": "Life",
+      "result": "reply",
+      "expected_id": 1380,
+      "response": "CookingFoodRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 1381,
+      "name": "MakePropReq",
+      "domain": "Life",
+      "result": "reply",
+      "expected_id": 1382,
+      "response": "MakePropRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 1383,
+      "name": "HandicraftReq",
+      "domain": "Life",
+      "result": "reply",
+      "expected_id": 1384,
+      "response": "HandicraftRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 1385,
+      "name": "SewingReq",
+      "domain": "Life",
+      "result": "reply",
+      "expected_id": 1386,
+      "response": "SewingRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 1387,
+      "name": "GetLifeAchievementRewardReq",
+      "domain": "Life",
+      "result": "reply",
+      "expected_id": 1388,
+      "response": "GetLifeAchievementRewardRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 1389,
+      "name": "LifeLeveUpReq",
+      "domain": "Life",
+      "result": "reply",
+      "expected_id": 1390,
+      "response": "LifeLeveUpRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1391,
+      "name": "GetLifeAchieveReq",
+      "domain": "Life",
+      "result": "reply",
+      "expected_id": 1392,
+      "response": "GetLifeAchieveRsp",
+      "status": 30,
+      "status_name": "StatusCode_MODULE_CLOSE"
+    },
+    {
+      "id": 1393,
+      "name": "LifeSkillLevelUpReq",
+      "domain": "Life",
+      "result": "reply",
+      "expected_id": 1394,
+      "response": "LifeSkillLevelUpRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1395,
+      "name": "GetLifeSkillReq",
+      "domain": "Life",
+      "result": "reply",
+      "expected_id": 1396,
+      "response": "GetLifeSkillRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1397,
+      "name": "FishingReq",
+      "domain": "Life",
+      "result": "reply",
+      "expected_id": 1398,
+      "response": "FishingRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1401,
+      "name": "GetWeaponReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 1402,
+      "response": "GetWeaponRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1403,
+      "name": "GetArmorReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 1404,
+      "response": "GetArmorRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1405,
+      "name": "GetPosterReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 1406,
+      "response": "GetPosterRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1407,
+      "name": "TempPackItemDropReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 1408,
+      "response": "TempPackItemDropRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1409,
+      "name": "TempPackItemStoreReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 1410,
+      "response": "TempPackItemStoreRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1411,
+      "name": "TempPackSortReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 1412,
+      "response": "TempPackSortRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1413,
+      "name": "TempPackWearEquipReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 1414,
+      "response": "TempPackWearEquipRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1415,
+      "name": "GetAllCharacterEquipReq",
+      "domain": "Gear",
+      "result": "reply",
+      "expected_id": 1416,
+      "response": "GetAllCharacterEquipRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1417,
+      "name": "CharacterEquipUpdateReq",
+      "domain": "Gear",
+      "result": "reply",
+      "expected_id": 1418,
+      "response": "CharacterEquipUpdateRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1419,
+      "name": "CharacterEquipPresetSwitchReq",
+      "domain": "Gear",
+      "result": "reply",
+      "expected_id": 1420,
+      "response": "CharacterEquipPresetSwitchRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1421,
+      "name": "PosterStarUpReq",
+      "domain": "Gear",
+      "result": "reply",
+      "expected_id": 1422,
+      "response": "PosterStarUpRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1423,
+      "name": "PosterIllustrationListReq",
+      "domain": "Profile",
+      "result": "reply",
+      "expected_id": 1424,
+      "response": "PosterIllustrationListRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1425,
+      "name": "PosterIllustrationRewardReq",
+      "domain": "Gear",
+      "result": "reply",
+      "expected_id": 1426,
+      "response": "PosterIllustrationRewardRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 1427,
+      "name": "LockEquipReq",
+      "domain": "Gear",
+      "result": "reply",
+      "expected_id": 1428,
+      "response": "LockEquipRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1443,
+      "name": "GachaListReq",
+      "domain": "Recruit",
+      "result": "reply",
+      "expected_id": 1444,
+      "response": "GachaListRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1445,
+      "name": "GachaReq",
+      "domain": "Recruit",
+      "result": "reply",
+      "expected_id": 1446,
+      "response": "GachaRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1447,
+      "name": "GachaFullPickReq",
+      "domain": "Recruit",
+      "result": "reply",
+      "expected_id": 1448,
+      "response": "GachaFullPickRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1449,
+      "name": "GachaRecordReq",
+      "domain": "Recruit",
+      "result": "reply",
+      "expected_id": 1450,
+      "response": "GachaRecordRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1451,
+      "name": "GamePlayRewardReq",
+      "domain": "Story",
+      "result": "reply",
+      "expected_id": 1452,
+      "response": "GamePlayRewardRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 1479,
+      "name": "GetCharacterAchievementListReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 1480,
+      "response": "GetCharacterAchievementListRsp",
+      "status": 430,
+      "status_name": "StatusCode_CharNotExist"
+    },
+    {
+      "id": 1481,
+      "name": "GetCharacterAchievementAwardReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 1482,
+      "response": "GetCharacterAchievementAwardRsp",
+      "status": 430,
+      "status_name": "StatusCode_CharNotExist"
+    },
+    {
+      "id": 1483,
+      "name": "GetCharacterAchievementUnlockPaymentReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 1484,
+      "response": "GetCharacterAchievementUnlockPaymentRsp",
+      "status": 430,
+      "status_name": "StatusCode_CharNotExist"
+    },
+    {
+      "id": 1485,
+      "name": "GetCharacterAchievementBadgeAwardReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 1486,
+      "response": "GetCharacterAchievementBadgeAwardRsp",
+      "status": 430,
+      "status_name": "StatusCode_CharNotExist"
+    },
+    {
+      "id": 1511,
+      "name": "ChangeNickNameReq",
+      "domain": "Profile",
+      "result": "reply",
+      "expected_id": 1512,
+      "response": "ChangeNickNameRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1513,
+      "name": "ChangeSignReq",
+      "domain": "Profile",
+      "result": "reply",
+      "expected_id": 1514,
+      "response": "ChangeSignRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1515,
+      "name": "ChangeHeadReq",
+      "domain": "Profile",
+      "result": "reply",
+      "expected_id": 1516,
+      "response": "ChangeHeadRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1517,
+      "name": "ChangePhoneBackgroundReq",
+      "domain": "Profile",
+      "result": "reply",
+      "expected_id": 1518,
+      "response": "ChangePhoneBackgroundRsp",
+      "status": 1332,
+      "status_name": "StatusCode_PHONE_BACKGROUND_NOT_UNLOCK"
+    },
+    {
+      "id": 1521,
+      "name": "ChangePlayerSexReq",
+      "domain": "Social",
+      "result": "reply",
+      "expected_id": 1522,
+      "response": "ChangePlayerSexRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1523,
+      "name": "WorldLevelAchieveListReq",
+      "domain": "Profile",
+      "result": "reply",
+      "expected_id": 1524,
+      "response": "WorldLevelAchieveListRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1525,
+      "name": "UnlockWorldLevelReq",
+      "domain": "Profile",
+      "result": "reply",
+      "expected_id": 1526,
+      "response": "UnlockWorldLevelRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1527,
+      "name": "ChangeWorldLevelReq",
+      "domain": "Profile",
+      "result": "reply",
+      "expected_id": 1528,
+      "response": "ChangeWorldLevelRsp",
+      "status": 641,
+      "status_name": "StatusCode_WORLD_LEVEL_NOW_IN"
+    },
+    {
+      "id": 1529,
+      "name": "UnlockHeadListReq",
+      "domain": "Profile",
+      "result": "reply",
+      "expected_id": 1530,
+      "response": "UnlockHeadListRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1531,
+      "name": "PlayerLevelRewardReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 1532,
+      "response": "PlayerLevelRewardRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 1539,
+      "name": "ChangePhoneCaseReq",
+      "domain": "Profile",
+      "result": "reply",
+      "expected_id": 1540,
+      "response": "ChangePhoneCaseRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1589,
+      "name": "TutorialReq",
+      "domain": "Story",
+      "result": "reply",
+      "expected_id": 1590,
+      "response": "TutorialRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1611,
+      "name": "PlayerAbilityListReq",
+      "domain": "Profile",
+      "result": "reply",
+      "expected_id": 1612,
+      "response": "PlayerAbilityListRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1613,
+      "name": "PlayerAbilityLevelUpReq",
+      "domain": "Story",
+      "result": "reply",
+      "expected_id": 1614,
+      "response": "PlayerAbilityLevelUpRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 1621,
+      "name": "PlayerVitalityReq",
+      "domain": "Recovery",
+      "result": "reply",
+      "expected_id": 1622,
+      "response": "PlayerVitalityRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1623,
+      "name": "PlayerVitalityBuyReq",
+      "domain": "Recovery",
+      "result": "reply",
+      "expected_id": 1624,
+      "response": "PlayerVitalityBuyRsp",
+      "status": 1360,
+      "status_name": "StatusCode_VITALITY_FULL"
+    },
+    {
+      "id": 1631,
+      "name": "AbilityBadgeListReq",
+      "domain": "Story",
+      "result": "reply",
+      "expected_id": 1632,
+      "response": "AbilityBadgeListRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1633,
+      "name": "AbilityBadgePageBoxActiveReq",
+      "domain": "Story",
+      "result": "reply",
+      "expected_id": 1634,
+      "response": "AbilityBadgePageBoxActiveRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 1635,
+      "name": "AbilityBadgePageRewardReq",
+      "domain": "Story",
+      "result": "reply",
+      "expected_id": 1636,
+      "response": "AbilityBadgePageRewardRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 1637,
+      "name": "AbilityBadgeAchieveRewardReq",
+      "domain": "Story",
+      "result": "reply",
+      "expected_id": 1638,
+      "response": "AbilityBadgeAchieveRewardRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1641,
+      "name": "UpdateTeamReq",
+      "domain": "Profile",
+      "result": "reply",
+      "expected_id": 1642,
+      "response": "UpdateTeamRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1645,
+      "name": "OutfitDyeUnlockIndexReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 1646,
+      "response": "OutfitDyeUnlockIndexRsp",
+      "status": 1404,
+      "status_name": "StatusCode_NOT_DYE"
+    },
+    {
+      "id": 1647,
+      "name": "OutfitDyeReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 1648,
+      "response": "OutfitDyeRsp",
+      "status": 1404,
+      "status_name": "StatusCode_NOT_DYE"
+    },
+    {
+      "id": 1651,
+      "name": "OutfitColorantSelectReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 1652,
+      "response": "OutfitColorantSelectRsp",
+      "status": 1404,
+      "status_name": "StatusCode_NOT_DYE"
+    },
+    {
+      "id": 1653,
+      "name": "OutfitRandomColorReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 1654,
+      "response": "OutfitRandomColorRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1655,
+      "name": "OutFitDyeSaveReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 1656,
+      "response": "OutFitDyeSaveRsp",
+      "status": 1404,
+      "status_name": "StatusCode_NOT_DYE"
+    },
+    {
+      "id": 1657,
+      "name": "OutfitPresetUpdateReq",
+      "domain": "Profile",
+      "result": "reply",
+      "expected_id": 1658,
+      "response": "OutfitPresetUpdateRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1659,
+      "name": "OutfitPresetSwitchReq",
+      "domain": "Profile",
+      "result": "reply",
+      "expected_id": 1660,
+      "response": "OutfitPresetSwitchRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1661,
+      "name": "OutfitHideSwitchReq",
+      "domain": "Profile",
+      "result": "reply",
+      "expected_id": 1662,
+      "response": "OutfitHideSwitchRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1671,
+      "name": "UpdateCharacterAppearanceReq",
+      "domain": "Profile",
+      "result": "reply",
+      "expected_id": 1672,
+      "response": "UpdateCharacterAppearanceRsp",
+      "status": 430,
+      "status_name": "StatusCode_CharNotExist"
+    },
+    {
+      "id": 1675,
+      "name": "ShopInfoReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 1676,
+      "response": "ShopInfoRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 1677,
+      "name": "ShopBuyReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 1678,
+      "response": "ShopBuyRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 1681,
+      "name": "PlaceFurnitureReq",
+      "domain": "Housing",
+      "result": "reply",
+      "expected_id": 1682,
+      "response": "PlaceFurnitureRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1683,
+      "name": "TakeOutFurnitureReq",
+      "domain": "Housing",
+      "result": "reply",
+      "expected_id": 1684,
+      "response": "TakeOutFurnitureRsp",
+      "status": 1706,
+      "status_name": "StatusCode_FURNITURE_NOT_EXIST"
+    },
+    {
+      "id": 1685,
+      "name": "GetGardenInfoReq",
+      "domain": "Housing",
+      "result": "reply",
+      "expected_id": 1686,
+      "response": "GetGardenInfoRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1687,
+      "name": "SwitchGardenStatusReq",
+      "domain": "Housing",
+      "result": "reply",
+      "expected_id": 1688,
+      "response": "SwitchGardenStatusRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1693,
+      "name": "DoLikesReq",
+      "domain": "Housing",
+      "result": "reply",
+      "expected_id": 1694,
+      "response": "DoLikesRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1701,
+      "name": "WeaponInscriptionInlaidReq",
+      "domain": "Gear",
+      "result": "reply",
+      "expected_id": 1702,
+      "response": "WeaponInscriptionInlaidRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1703,
+      "name": "WeaponInscriptionRemoveReq",
+      "domain": "Gear",
+      "result": "reply",
+      "expected_id": 1704,
+      "response": "WeaponInscriptionRemoveRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1723,
+      "name": "AcceptQuestReq",
+      "domain": "Story",
+      "result": "reply",
+      "expected_id": 1724,
+      "response": "AcceptQuestRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1725,
+      "name": "ClaimQuestRewardReq",
+      "domain": "Story",
+      "result": "reply",
+      "expected_id": 1726,
+      "response": "ClaimQuestRewardRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1727,
+      "name": "FriendSearchReq",
+      "domain": "Social",
+      "result": "reply",
+      "expected_id": 1728,
+      "response": "FriendSearchRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1729,
+      "name": "FriendAddReq",
+      "domain": "Social",
+      "result": "reply",
+      "expected_id": 1730,
+      "response": "FriendAddRsp",
+      "status": 212,
+      "status_name": "StatusCode_FRIEND_ADD_FAIL"
+    },
+    {
+      "id": 1731,
+      "name": "FriendDelReq",
+      "domain": "Social",
+      "result": "reply",
+      "expected_id": 1732,
+      "response": "FriendDelRsp",
+      "status": 780,
+      "status_name": "StatusCode_FRIEND_NOT_EXIST"
+    },
+    {
+      "id": 1733,
+      "name": "FriendBlackReq",
+      "domain": "Social",
+      "result": "reply",
+      "expected_id": 1734,
+      "response": "FriendBlackRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1735,
+      "name": "FriendHandleReq",
+      "domain": "Social",
+      "result": "reply",
+      "expected_id": 1736,
+      "response": "FriendHandleRsp",
+      "status": 789,
+      "status_name": "StatusCode_FRIEND_NOT_APPLY"
+    },
+    {
+      "id": 1739,
+      "name": "FriendReq",
+      "domain": "Social",
+      "result": "reply",
+      "expected_id": 1740,
+      "response": "FriendRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1741,
+      "name": "CollectingReq",
+      "domain": "Story",
+      "result": "reply",
+      "expected_id": 1742,
+      "response": "CollectingRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1743,
+      "name": "CollectionRewardReq",
+      "domain": "Life",
+      "result": "reply",
+      "expected_id": 1744,
+      "response": "CollectionRewardRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 1745,
+      "name": "TreasureBoxOpenReq",
+      "domain": "Story",
+      "result": "reply",
+      "expected_id": 1746,
+      "response": "TreasureBoxOpenRsp",
+      "status": 841,
+      "status_name": "StatusCode_TREASURE_BOX_NOT_EXIST"
+    },
+    {
+      "id": 1747,
+      "name": "TreasureBoxPickupReq",
+      "domain": "Story",
+      "result": "reply",
+      "expected_id": 1748,
+      "response": "TreasureBoxPickupRsp",
+      "status": 841,
+      "status_name": "StatusCode_TREASURE_BOX_NOT_EXIST"
+    },
+    {
+      "id": 1749,
+      "name": "PickupReq",
+      "domain": "Life",
+      "result": "reply",
+      "expected_id": 1750,
+      "response": "PickupRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1751,
+      "name": "GatherReq",
+      "domain": "Life",
+      "result": "reply",
+      "expected_id": 1752,
+      "response": "GatherRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1755,
+      "name": "GetAchieveGroupAwardReq",
+      "domain": "Achievements",
+      "result": "reply",
+      "expected_id": 1756,
+      "response": "GetAchieveGroupAwardRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 1757,
+      "name": "GetAchieveGroupListReq",
+      "domain": "Achievements",
+      "result": "reply",
+      "expected_id": 1758,
+      "response": "GetAchieveGroupListRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1759,
+      "name": "GetOneAchieveAwardReq",
+      "domain": "Achievements",
+      "result": "reply",
+      "expected_id": 1760,
+      "response": "GetOneAchieveAwardRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 1761,
+      "name": "GetAchieveOneGroupReq",
+      "domain": "Achievements",
+      "result": "reply",
+      "expected_id": 1762,
+      "response": "GetAchieveOneGroupRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 1781,
+      "name": "SetFriendExtInfoReq",
+      "domain": "Social",
+      "result": "reply",
+      "expected_id": 1782,
+      "response": "SetFriendExtInfoRsp",
+      "status": 780,
+      "status_name": "StatusCode_FRIEND_NOT_EXIST"
+    },
+    {
+      "id": 1801,
+      "name": "SceneSitChairReq",
+      "domain": "Housing",
+      "result": "reply",
+      "expected_id": 1802,
+      "response": "SceneSitChairRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1803,
+      "name": "NpcTalkReq",
+      "domain": "Story",
+      "result": "reply",
+      "expected_id": 1804,
+      "response": "NpcTalkRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1819,
+      "name": "ExploreInitReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 1820,
+      "response": "ExploreInitRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1821,
+      "name": "ExploreReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 1822,
+      "response": "ExploreRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 1823,
+      "name": "ExploreQuickFinishReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 1824,
+      "response": "ExploreQuickFinishRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 1825,
+      "name": "ExploreRewardReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 1826,
+      "response": "ExploreRewardRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 1827,
+      "name": "ExploreCancelReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 1828,
+      "response": "ExploreCancelRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 1829,
+      "name": "ExploreCollectRewardReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 1830,
+      "response": "ExploreCollectRewardRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 1833,
+      "name": "IntervalStartReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 1834,
+      "response": "IntervalStartRsp",
+      "status": 717,
+      "status_name": "StatusCode_INTERVAL_NOT_EXISTS"
+    },
+    {
+      "id": 1835,
+      "name": "IntervalJoinReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 1836,
+      "response": "IntervalJoinRsp",
+      "status": 780,
+      "status_name": "StatusCode_FRIEND_NOT_EXIST"
+    },
+    {
+      "id": 1837,
+      "name": "IntervalQuickReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 1838,
+      "response": "IntervalQuickRsp",
+      "status": 717,
+      "status_name": "StatusCode_INTERVAL_NOT_EXISTS"
+    },
+    {
+      "id": 1839,
+      "name": "IntervalRewardReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 1840,
+      "response": "IntervalRewardRsp",
+      "status": 717,
+      "status_name": "StatusCode_INTERVAL_NOT_EXISTS"
+    },
+    {
+      "id": 1841,
+      "name": "FriendIntervalInitReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 1842,
+      "response": "FriendIntervalInitRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1843,
+      "name": "SelfIntervalInitReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 1844,
+      "response": "SelfIntervalInitRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1851,
+      "name": "MonsterDeadReq",
+      "domain": "Story",
+      "result": "reply",
+      "expected_id": 1852,
+      "response": "MonsterDeadRsp",
+      "status": 305,
+      "status_name": "StatusCode_PlayerNotInDungeon"
+    },
+    {
+      "id": 1861,
+      "name": "ManualListReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 1862,
+      "response": "ManualListRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1863,
+      "name": "ManualFlagUnlockReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 1864,
+      "response": "ManualFlagUnlockRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 1865,
+      "name": "ManualFlagRewardReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 1866,
+      "response": "ManualFlagRewardRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 1871,
+      "name": "SceneProcessListReq",
+      "domain": "Story",
+      "result": "reply",
+      "expected_id": 1872,
+      "response": "SceneProcessListRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1891,
+      "name": "SupplyBoxInfoReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 1892,
+      "response": "SupplyBoxInfoRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1893,
+      "name": "SupplyBoxRewardReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 1894,
+      "response": "SupplyBoxRewardRsp",
+      "status": 2,
+      "status_name": "StatusCode_FAIL"
+    },
+    {
+      "id": 1901,
+      "name": "AreaCloseReq",
+      "domain": "Story",
+      "result": "reply",
+      "expected_id": 1902,
+      "response": "AreaCloseRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1903,
+      "name": "AreaUnlockReq",
+      "domain": "Story",
+      "result": "reply",
+      "expected_id": 1904,
+      "response": "AreaUnlockRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1905,
+      "name": "AreaLevelUpReq",
+      "domain": "Story",
+      "result": "reply",
+      "expected_id": 1906,
+      "response": "AreaLevelUpRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1907,
+      "name": "AreaAchieveListReq",
+      "domain": "Story",
+      "result": "reply",
+      "expected_id": 1908,
+      "response": "AreaAchieveListRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1911,
+      "name": "PopEmojiReq",
+      "domain": "Plaza",
+      "result": "reply",
+      "expected_id": 1912,
+      "response": "PopEmojiRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 1913,
+      "name": "PlaceCampFireReq",
+      "domain": "Plaza",
+      "result": "reply",
+      "expected_id": 1914,
+      "response": "PlaceCampFireRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 1919,
+      "name": "SceneInterActionPlayStatusReq",
+      "domain": "Plaza",
+      "result": "reply",
+      "expected_id": 1920,
+      "response": "SceneInterActionPlayStatusRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1923,
+      "name": "RemoveCampFireReq",
+      "domain": "Plaza",
+      "result": "reply",
+      "expected_id": 1924,
+      "response": "RemoveCampFireRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1930,
+      "name": "ChangeChatChannelReq",
+      "domain": "Chat",
+      "result": "reply",
+      "expected_id": 1931,
+      "response": "ChangeChatChannelRsp",
+      "status": 238,
+      "status_name": "StatusCode_CHAT_CHANNEL_NOT_EXIST"
+    },
+    {
+      "id": 1933,
+      "name": "SendChatMsgReq",
+      "domain": "Chat",
+      "result": "reply",
+      "expected_id": 1934,
+      "response": "SendChatMsgRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1951,
+      "name": "CollectVoiceRegionReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 1952,
+      "response": "CollectVoiceRegionRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1953,
+      "name": "CharacterDeadReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 1954,
+      "response": "CharacterDeadRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1955,
+      "name": "CharacterGatherWeaponUpdateReq",
+      "domain": "Gear",
+      "result": "reply",
+      "expected_id": 1956,
+      "response": "CharacterGatherWeaponUpdateRsp",
+      "status": 430,
+      "status_name": "StatusCode_CharNotExist"
+    },
+    {
+      "id": 1957,
+      "name": "EquipDisassembleReq",
+      "domain": "Gear",
+      "result": "reply",
+      "expected_id": 1958,
+      "response": "EquipDisassembleRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1959,
+      "name": "ItemUseReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 1960,
+      "response": "ItemUseRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1961,
+      "name": "WeaponStrengthReq",
+      "domain": "Gear",
+      "result": "reply",
+      "expected_id": 1962,
+      "response": "WeaponStrengthRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1963,
+      "name": "ArmorStrengthReq",
+      "domain": "Gear",
+      "result": "reply",
+      "expected_id": 1964,
+      "response": "ArmorStrengthRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1965,
+      "name": "OtherPlayerInfoReq",
+      "domain": "Social",
+      "result": "reply",
+      "expected_id": 1966,
+      "response": "OtherPlayerInfoRsp",
+      "status": 211,
+      "status_name": "StatusCode_FRIEND_SEARCH_FAIL"
+    },
+    {
+      "id": 1967,
+      "name": "SendActionReq",
+      "domain": "Plaza",
+      "result": "reply",
+      "expected_id": 1968,
+      "response": "SendActionRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1977,
+      "name": "MultipleActionAcceptReq",
+      "domain": "Plaza",
+      "result": "reply",
+      "expected_id": 1978,
+      "response": "MultipleActionAcceptRsp",
+      "status": 1708,
+      "status_name": "StatusCode_MULTIPLE_ACTION_INVALID"
+    },
+    {
+      "id": 1985,
+      "name": "ActivitySignInReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 1986,
+      "response": "ActivitySignInRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 1991,
+      "name": "ActivityQuestRewardReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 1992,
+      "response": "ActivityQuestRewardRsp",
+      "status": 2,
+      "status_name": "StatusCode_FAIL"
+    },
+    {
+      "id": 1995,
+      "name": "ActivityRegularRewardReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 1996,
+      "response": "ActivityRegularRewardRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 1997,
+      "name": "GetCollectItemIdsReq",
+      "domain": "Profile",
+      "result": "reply",
+      "expected_id": 1998,
+      "response": "GetCollectItemIdsRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 1999,
+      "name": "ClapReq",
+      "domain": "Plaza",
+      "result": "reply",
+      "expected_id": 2000,
+      "response": "ClapRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 2003,
+      "name": "ThrowDiceReq",
+      "domain": "Plaza",
+      "result": "reply",
+      "expected_id": 2004,
+      "response": "ThrowDiceRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 2013,
+      "name": "PrivateChatMsgRecordReq",
+      "domain": "Chat",
+      "result": "reply",
+      "expected_id": 2014,
+      "response": "PrivateChatMsgRecordRsp",
+      "status": 11,
+      "status_name": "StatusCode_PLAYER_NOT_FOUND"
+    },
+    {
+      "id": 2101,
+      "name": "CreatePayOrderReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 2102,
+      "response": "CreatePayOrderRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 2111,
+      "name": "AbyssInfoReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 2112,
+      "response": "AbyssInfoRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 2113,
+      "name": "AbyssQuestRewardReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 2114,
+      "response": "AbyssQuestRewardRsp",
+      "status": 310,
+      "status_name": "StatusCode_Activity_Close"
+    },
+    {
+      "id": 2115,
+      "name": "AbyssTeamUpdateReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 2116,
+      "response": "AbyssTeamUpdateRsp",
+      "status": 302,
+      "status_name": "StatusCode_DungeonUnlock"
+    },
+    {
+      "id": 2117,
+      "name": "AbyssTeamSwitchReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 2118,
+      "response": "AbyssTeamSwitchRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 2119,
+      "name": "AbyssFriendRankReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 2120,
+      "response": "AbyssFriendRankRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 2121,
+      "name": "ActivityGiftRewardReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 2122,
+      "response": "ActivityGiftRewardRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 2131,
+      "name": "ActivityBattlePassBuyExpReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 2132,
+      "response": "ActivityBattlePassBuyExpRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 2133,
+      "name": "GetActivityBattlePassLevelRewardReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 2134,
+      "response": "GetActivityBattlePassLevelRewardRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 2135,
+      "name": "GetActivityBattlePassQuestRewardReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 2136,
+      "response": "GetActivityBattlePassQuestRewardRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 2151,
+      "name": "UseRedemptionCodeReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 2152,
+      "response": "UseRedemptionCodeRsp",
+      "status": 890,
+      "status_name": "StatusCode_REDEMPTION_CODE_NOT_EXIST"
+    },
+    {
+      "id": 2170,
+      "name": "ReportReq",
+      "domain": "Operator",
+      "result": "reply",
+      "expected_id": 2171,
+      "response": "ReportRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 2201,
+      "name": "ClientLogAuthReq",
+      "domain": "fallback",
+      "result": "reply",
+      "expected_id": 2202,
+      "response": "ClientLogAuthRsp",
+      "status": 2,
+      "status_name": "StatusCode_FAIL"
+    },
+    {
+      "id": 2203,
+      "name": "ClientLogMessageReq",
+      "domain": "fallback",
+      "result": "reply",
+      "expected_id": 2204,
+      "response": "ClientLogMessageRsp",
+      "status": 2,
+      "status_name": "StatusCode_FAIL"
+    },
+    {
+      "id": 2205,
+      "name": "GardenLikeRecordReq",
+      "domain": "Housing",
+      "result": "reply",
+      "expected_id": 2206,
+      "response": "GardenLikeRecordRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 2207,
+      "name": "OptionalUpPoolItemReq",
+      "domain": "Recruit",
+      "result": "reply",
+      "expected_id": 2208,
+      "response": "OptionalUpPoolItemRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 2209,
+      "name": "ActionStudyReq",
+      "domain": "Plaza",
+      "result": "reply",
+      "expected_id": 2210,
+      "response": "ActionStudyRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 2213,
+      "name": "CharacterReviveReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 2214,
+      "response": "CharacterReviveRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 2252,
+      "name": "ActivityInviteRewardClaimReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 2253,
+      "response": "ActivityInviteRewardClaimRsp",
+      "status": 1510,
+      "status_name": "StatusCode_ACTIVITY_INVITE_NOT_OPEN"
+    },
+    {
+      "id": 2254,
+      "name": "InviteCodeUseReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 2255,
+      "response": "InviteCodeUseRsp",
+      "status": 1512,
+      "status_name": "StatusCode_INVITE_CODE_NOT_EXIST"
+    },
+    {
+      "id": 2263,
+      "name": "AccountNameBindingCancelReq",
+      "domain": "fallback",
+      "result": "reply",
+      "expected_id": 2264,
+      "response": "AccountNameBindingCancelRsp",
+      "status": 2,
+      "status_name": "StatusCode_FAIL"
+    },
+    {
+      "id": 2301,
+      "name": "GenericGameAReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 2302,
+      "response": "GenericGameARsp",
+      "status": 2,
+      "status_name": "StatusCode_FAIL"
+    },
+    {
+      "id": 2303,
+      "name": "GenericGameBReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 2304,
+      "response": "GenericGameBRsp",
+      "status": 2,
+      "status_name": "StatusCode_FAIL"
+    },
+    {
+      "id": 2305,
+      "name": "GenericSceneAReq",
+      "domain": "Multiplayer",
+      "result": "reply",
+      "expected_id": 2306,
+      "response": "GenericSceneARsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 2307,
+      "name": "GenericSceneBReq",
+      "domain": "Scene",
+      "result": "reply",
+      "expected_id": 2308,
+      "response": "GenericSceneBRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 2309,
+      "name": "MonthCardRewardReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 2310,
+      "response": "MonthCardRewardRsp",
+      "status": 2,
+      "status_name": "StatusCode_FAIL"
+    },
+    {
+      "id": 2313,
+      "name": "ChangeIsHideBirthdayReq",
+      "domain": "Social",
+      "result": "reply",
+      "expected_id": 2314,
+      "response": "ChangeIsHideBirthdayRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 2315,
+      "name": "TransmitSceneReq",
+      "domain": "Housing",
+      "result": "reply",
+      "expected_id": 2316,
+      "response": "TransmitSceneRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 2317,
+      "name": "ChangeHideTypeReq",
+      "domain": "Social",
+      "result": "reply",
+      "expected_id": 2318,
+      "response": "ChangeHideTypeRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 2406,
+      "name": "MPTeamCreateReq",
+      "domain": "Multiplayer",
+      "result": "reply",
+      "expected_id": 2407,
+      "response": "MPTeamCreateRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 2412,
+      "name": "MPSwapCharacterReq",
+      "domain": "Multiplayer",
+      "result": "reply",
+      "expected_id": 2413,
+      "response": "MPSwapCharacterRsp",
+      "status": 1608,
+      "status_name": "StatusCode_MP_NOT_IN_TEAM"
+    },
+    {
+      "id": 2414,
+      "name": "MPBeaconActionReq",
+      "domain": "Multiplayer",
+      "result": "reply",
+      "expected_id": 2415,
+      "response": "MPBeaconActionRsp",
+      "status": 1608,
+      "status_name": "StatusCode_MP_NOT_IN_TEAM"
+    },
+    {
+      "id": 2419,
+      "name": "MPTeamGameModeChangeReq",
+      "domain": "Multiplayer",
+      "result": "reply",
+      "expected_id": 2420,
+      "response": "MPTeamGameModeChangeRsp",
+      "status": 1608,
+      "status_name": "StatusCode_MP_NOT_IN_TEAM"
+    },
+    {
+      "id": 2422,
+      "name": "MPTeamInfoReq",
+      "domain": "Multiplayer",
+      "result": "reply",
+      "expected_id": 2423,
+      "response": "MPTeamInfoRsp",
+      "status": 1608,
+      "status_name": "StatusCode_MP_NOT_IN_TEAM"
+    },
+    {
+      "id": 2431,
+      "name": "MPGameStartReq",
+      "domain": "Multiplayer",
+      "result": "reply",
+      "expected_id": 2432,
+      "response": "MPGameStartRsp",
+      "status": 1608,
+      "status_name": "StatusCode_MP_NOT_IN_TEAM"
+    },
+    {
+      "id": 2441,
+      "name": "MPTeamRenameReq",
+      "domain": "Multiplayer",
+      "result": "reply",
+      "expected_id": 2442,
+      "response": "MPTeamRenameRsp",
+      "status": 1608,
+      "status_name": "StatusCode_MP_NOT_IN_TEAM"
+    },
+    {
+      "id": 2443,
+      "name": "MPTeamInviteReq",
+      "domain": "Multiplayer",
+      "result": "reply",
+      "expected_id": 2444,
+      "response": "MPTeamInviteRsp",
+      "status": 1618,
+      "status_name": "StatusCode_MP_INVITER_NOT_IN_TEAM"
+    },
+    {
+      "id": 2445,
+      "name": "MPTeamJoinReq",
+      "domain": "Multiplayer",
+      "result": "reply",
+      "expected_id": 2446,
+      "response": "MPTeamJoinRsp",
+      "status": 1615,
+      "status_name": "StatusCode_MP_TEAM_NOT_EXIST"
+    },
+    {
+      "id": 2447,
+      "name": "MPTeamQuitReq",
+      "domain": "Multiplayer",
+      "result": "reply",
+      "expected_id": 2448,
+      "response": "MPTeamQuitRsp",
+      "status": 1608,
+      "status_name": "StatusCode_MP_NOT_IN_TEAM"
+    },
+    {
+      "id": 2449,
+      "name": "MPTeamKickMemberReq",
+      "domain": "Multiplayer",
+      "result": "reply",
+      "expected_id": 2450,
+      "response": "MPTeamKickMemberRsp",
+      "status": 1608,
+      "status_name": "StatusCode_MP_NOT_IN_TEAM"
+    },
+    {
+      "id": 2451,
+      "name": "MPTeamDismissReq",
+      "domain": "Multiplayer",
+      "result": "reply",
+      "expected_id": 2452,
+      "response": "MPTeamDismissRsp",
+      "status": 1608,
+      "status_name": "StatusCode_MP_NOT_IN_TEAM"
+    },
+    {
+      "id": 2469,
+      "name": "MPBeaconPlayerReadyReq",
+      "domain": "Multiplayer",
+      "result": "reply",
+      "expected_id": 2470,
+      "response": "MPBeaconPlayerReadyRsp",
+      "status": 1608,
+      "status_name": "StatusCode_MP_NOT_IN_TEAM"
+    },
+    {
+      "id": 2501,
+      "name": "MPPlayRoomEventReq",
+      "domain": "Multiplayer",
+      "result": "reply",
+      "expected_id": 2502,
+      "response": "MPPlayRoomEventRsp",
+      "status": 1628,
+      "status_name": "StatusCode_PLAYER_NOT_IN_MP_ROOM"
+    },
+    {
+      "id": 2505,
+      "name": "MPPlayRoomReadyReq",
+      "domain": "Multiplayer",
+      "result": "reply",
+      "expected_id": 2506,
+      "response": "MPPlayRoomReadyRsp",
+      "status": 1628,
+      "status_name": "StatusCode_PLAYER_NOT_IN_MP_ROOM"
+    },
+    {
+      "id": 2507,
+      "name": "HandingFurnitureReq",
+      "domain": "Housing",
+      "result": "reply",
+      "expected_id": 2508,
+      "response": "HandingFurnitureRsp",
+      "status": 13,
+      "status_name": "StatusCode_ITEM_NOT_ENOUGH"
+    },
+    {
+      "id": 2509,
+      "name": "TakeOutHandingFurnitureReq",
+      "domain": "Housing",
+      "result": "reply",
+      "expected_id": 2510,
+      "response": "TakeOutHandingFurnitureRsp",
+      "status": 1706,
+      "status_name": "StatusCode_FURNITURE_NOT_EXIST"
+    },
+    {
+      "id": 2511,
+      "name": "SceneTransmitReq",
+      "domain": "Housing",
+      "result": "reply",
+      "expected_id": 2512,
+      "response": "SceneTransmitRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 2515,
+      "name": "MPPlayRoomRewardInfoReq",
+      "domain": "Housing",
+      "result": "reply",
+      "expected_id": 2516,
+      "response": "MPPlayRoomRewardInfoRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 2517,
+      "name": "MPPlayRoomExitReq",
+      "domain": "Multiplayer",
+      "result": "reply",
+      "expected_id": 2518,
+      "response": "MPPlayRoomExitRsp",
+      "status": 1628,
+      "status_name": "StatusCode_PLAYER_NOT_IN_MP_ROOM"
+    },
+    {
+      "id": 2521,
+      "name": "UploadFGBytesReq",
+      "domain": "fallback",
+      "result": "reply",
+      "expected_id": 2522,
+      "response": "UploadFGBytesRsp",
+      "status": 2,
+      "status_name": "StatusCode_FAIL"
+    },
+    {
+      "id": 2531,
+      "name": "BuyGameCoinReq",
+      "domain": "Recovery",
+      "result": "reply",
+      "expected_id": 2532,
+      "response": "BuyGameCoinRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 2535,
+      "name": "UnfreezePlayerActionReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 2536,
+      "response": "UnfreezePlayerActionRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 2551,
+      "name": "UploadPhotoShareReq",
+      "domain": "Operator",
+      "result": "reply",
+      "expected_id": 2552,
+      "response": "UploadPhotoShareRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 2553,
+      "name": "ChangePhotoShareTitleReq",
+      "domain": "Operator",
+      "result": "reply",
+      "expected_id": 2554,
+      "response": "ChangePhotoShareTitleRsp",
+      "status": 1671,
+      "status_name": "StatusCode_PS_NOT_EXIST"
+    },
+    {
+      "id": 2555,
+      "name": "PhotoShareSearchReq",
+      "domain": "Operator",
+      "result": "reply",
+      "expected_id": 2556,
+      "response": "PhotoShareSearchRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 2557,
+      "name": "PhotoShareDetailReq",
+      "domain": "Operator",
+      "result": "reply",
+      "expected_id": 2558,
+      "response": "PhotoShareDetailRsp",
+      "status": 1671,
+      "status_name": "StatusCode_PS_NOT_EXIST"
+    },
+    {
+      "id": 2559,
+      "name": "OperatePhotoShareReq",
+      "domain": "Operator",
+      "result": "reply",
+      "expected_id": 2560,
+      "response": "OperatePhotoShareRsp",
+      "status": 1671,
+      "status_name": "StatusCode_PS_NOT_EXIST"
+    },
+    {
+      "id": 2561,
+      "name": "PhotoShareCopyFashionDyeReq",
+      "domain": "Operator",
+      "result": "reply",
+      "expected_id": 2562,
+      "response": "PhotoShareCopyFashionDyeRsp",
+      "status": 1671,
+      "status_name": "StatusCode_PS_NOT_EXIST"
+    },
+    {
+      "id": 2563,
+      "name": "PhotoSharePaymentAddUploadGridReq",
+      "domain": "Operator",
+      "result": "reply",
+      "expected_id": 2564,
+      "response": "PhotoSharePaymentAddUploadGridRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 2571,
+      "name": "GetExpressAddressReq",
+      "domain": "fallback",
+      "result": "reply",
+      "expected_id": 2572,
+      "response": "GetExpressAddressRsp",
+      "status": 2,
+      "status_name": "StatusCode_FAIL"
+    },
+    {
+      "id": 2573,
+      "name": "UploadExpressAddressReq",
+      "domain": "fallback",
+      "result": "reply",
+      "expected_id": 2574,
+      "response": "UploadExpressAddressRsp",
+      "status": 2,
+      "status_name": "StatusCode_FAIL"
+    },
+    {
+      "id": 2575,
+      "name": "CollectMoonReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 2576,
+      "response": "CollectMoonRsp",
+      "status": 904,
+      "status_name": "StatusCode_COLLECT_MOON_NOT_MATCH"
+    },
+    {
+      "id": 2577,
+      "name": "GetCollectMoonInfoReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 2578,
+      "response": "GetCollectMoonInfoRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 2581,
+      "name": "EmotionMoonInteractReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 2582,
+      "response": "EmotionMoonInteractRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 2585,
+      "name": "BlessTreeReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 2586,
+      "response": "BlessTreeRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 2587,
+      "name": "BlessTreeUnlockReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 2588,
+      "response": "BlessTreeUnlockRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 2602,
+      "name": "DailyTaskExchangeReq",
+      "domain": "Recovery",
+      "result": "reply",
+      "expected_id": 2603,
+      "response": "DailyTaskExchangeRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 2611,
+      "name": "GardenFurnitureRemoveAllReq",
+      "domain": "Housing",
+      "result": "reply",
+      "expected_id": 2612,
+      "response": "GardenFurnitureRemoveAllRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 2615,
+      "name": "GardenFurnitureSaveReq",
+      "domain": "Housing",
+      "result": "reply",
+      "expected_id": 2616,
+      "response": "GardenFurnitureSaveRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 2617,
+      "name": "GardenFurnitureApplySchemeReq",
+      "domain": "Housing",
+      "result": "reply",
+      "expected_id": 2618,
+      "response": "GardenFurnitureApplySchemeRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 2619,
+      "name": "GardenSchemeFurnitureListReq",
+      "domain": "Housing",
+      "result": "reply",
+      "expected_id": 2620,
+      "response": "GardenSchemeFurnitureListRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 2621,
+      "name": "GardenFurnitureSchemeSetNameReq",
+      "domain": "Housing",
+      "result": "reply",
+      "expected_id": 2622,
+      "response": "GardenFurnitureSchemeSetNameRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 2623,
+      "name": "GardenFurnitureSchemeReq",
+      "domain": "Housing",
+      "result": "reply",
+      "expected_id": 2624,
+      "response": "GardenFurnitureSchemeRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 2625,
+      "name": "GardenPlaceCharacterReq",
+      "domain": "Housing",
+      "result": "reply",
+      "expected_id": 2626,
+      "response": "GardenPlaceCharacterRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 2631,
+      "name": "UpdatePlayerAppearanceReq",
+      "domain": "Profile",
+      "result": "reply",
+      "expected_id": 2632,
+      "response": "UpdatePlayerAppearanceRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 2635,
+      "name": "ActivityTurntableDrawReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 2636,
+      "response": "ActivityTurntableDrawRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 2637,
+      "name": "ActivityTurntableRecordReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 2638,
+      "response": "ActivityTurntableRecordRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 2651,
+      "name": "UseItemFriendIntimacyReq",
+      "domain": "Social",
+      "result": "reply",
+      "expected_id": 2652,
+      "response": "UseItemFriendIntimacyRsp",
+      "status": 780,
+      "status_name": "StatusCode_FRIEND_NOT_EXIST"
+    },
+    {
+      "id": 2661,
+      "name": "AbyssAllServerRankReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 2662,
+      "response": "AbyssAllServerRankRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 2671,
+      "name": "ChangeMusicalItemReq",
+      "domain": "Plaza",
+      "result": "reply",
+      "expected_id": 2672,
+      "response": "ChangeMusicalItemRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 2673,
+      "name": "PlayMusicNoteReq",
+      "domain": "Plaza",
+      "result": "reply",
+      "expected_id": 2674,
+      "response": "PlayMusicNoteRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 2681,
+      "name": "WishListOperateReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 2682,
+      "response": "WishListOperateRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 2683,
+      "name": "WishListByShopIdReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 2684,
+      "response": "WishListByShopIdRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 2685,
+      "name": "WishListByFriendIdReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 2686,
+      "response": "WishListByFriendIdRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 2689,
+      "name": "WishListBuyReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 2690,
+      "response": "WishListBuyRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 2695,
+      "name": "SPOperateReq",
+      "domain": "Profile",
+      "result": "reply",
+      "expected_id": 2696,
+      "response": "SPOperateRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 2701,
+      "name": "BossRushInfoReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 2702,
+      "response": "BossRushInfoRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 2703,
+      "name": "BossRushStartChallengeReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 2704,
+      "response": "BossRushStartChallengeRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 2705,
+      "name": "BossRushEnterStageReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 2706,
+      "response": "BossRushEnterStageRsp",
+      "status": 471,
+      "status_name": "StatusCode_ChallengeNotStart"
+    },
+    {
+      "id": 2707,
+      "name": "BossRushStartBattleReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 2708,
+      "response": "BossRushStartBattleRsp",
+      "status": 471,
+      "status_name": "StatusCode_ChallengeNotStart"
+    },
+    {
+      "id": 2709,
+      "name": "BossRushLeaveStageReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 2710,
+      "response": "BossRushLeaveStageRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 2711,
+      "name": "BossRushFriendRankReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 2712,
+      "response": "BossRushFriendRankRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 2713,
+      "name": "BossRushFriendDetailReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 2714,
+      "response": "BossRushFriendDetailRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 2715,
+      "name": "BossRushTerminateChallengeReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 2716,
+      "response": "BossRushTerminateChallengeRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 2717,
+      "name": "BossRushQuestRewardReq",
+      "domain": "Dungeon",
+      "result": "reply",
+      "expected_id": 2718,
+      "response": "BossRushQuestRewardRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 2731,
+      "name": "RestaurantGameInfoReq",
+      "domain": "Life",
+      "result": "reply",
+      "expected_id": 2732,
+      "response": "RestaurantGameInfoRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 2733,
+      "name": "RestaurantGameOperateReq",
+      "domain": "Life",
+      "result": "reply",
+      "expected_id": 2734,
+      "response": "RestaurantGameOperateRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 2735,
+      "name": "RestaurantGameEatReq",
+      "domain": "Life",
+      "result": "reply",
+      "expected_id": 2736,
+      "response": "RestaurantGameEatRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 2739,
+      "name": "RestaurantGameQuestRewardReq",
+      "domain": "Life",
+      "result": "reply",
+      "expected_id": 2740,
+      "response": "RestaurantGameQuestRewardRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 2743,
+      "name": "PlaceMoonSpotReq",
+      "domain": "Operator",
+      "result": "reply",
+      "expected_id": 2744,
+      "response": "PlaceMoonSpotRsp",
+      "status": 2,
+      "status_name": "StatusCode_FAIL"
+    },
+    {
+      "id": 2747,
+      "name": "SetRoomDecorReq",
+      "domain": "Housing",
+      "result": "reply",
+      "expected_id": 2748,
+      "response": "SetRoomDecorRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 2765,
+      "name": "SceneSitVehicleReq",
+      "domain": "Housing",
+      "result": "reply",
+      "expected_id": 2766,
+      "response": "SceneSitVehicleRsp",
+      "status": 583,
+      "status_name": "StatusCode_PlayerChairRemoved"
+    },
+    {
+      "id": 3001,
+      "name": "InheritCodeUseReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 3002,
+      "response": "InheritCodeUseRsp",
+      "status": 890,
+      "status_name": "StatusCode_REDEMPTION_CODE_NOT_EXIST"
+    },
+    {
+      "id": 4501,
+      "name": "ActivitySandbagRewardReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 4502,
+      "response": "ActivitySandbagRewardRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 4503,
+      "name": "ActivitySandbagHitReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 4504,
+      "response": "ActivitySandbagHitRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 4511,
+      "name": "ActivityRecallRewardClaimReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 4512,
+      "response": "ActivityRecallRewardClaimRsp",
+      "status": 1510,
+      "status_name": "StatusCode_ACTIVITY_INVITE_NOT_OPEN"
+    },
+    {
+      "id": 4513,
+      "name": "RecallCodeUseReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 4514,
+      "response": "RecallCodeUseRsp",
+      "status": 1512,
+      "status_name": "StatusCode_INVITE_CODE_NOT_EXIST"
+    },
+    {
+      "id": 4515,
+      "name": "ActivityUploadWishTxtReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 4516,
+      "response": "ActivityUploadWishTxtRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 4519,
+      "name": "ActivityKoiUseItemReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 4520,
+      "response": "ActivityKoiUseItemRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 4521,
+      "name": "TreasureDigReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 4522,
+      "response": "TreasureDigRsp",
+      "status": 13,
+      "status_name": "StatusCode_ITEM_NOT_ENOUGH"
+    },
+    {
+      "id": 4523,
+      "name": "TreasureIllustrationInfoReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 4524,
+      "response": "TreasureIllustrationInfoRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 4525,
+      "name": "TreasureIllustrationRewardReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 4526,
+      "response": "TreasureIllustrationRewardRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 4527,
+      "name": "GetTreasureAchieveRewardReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 4528,
+      "response": "GetTreasureAchieveRewardRsp",
+      "status": 12,
+      "status_name": "StatusCode_CFG_NOT_FOUND"
+    },
+    {
+      "id": 4531,
+      "name": "PetCaptureReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 4532,
+      "response": "PetCaptureRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 4533,
+      "name": "PetRenameReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 4534,
+      "response": "PetRenameRsp",
+      "status": 1811,
+      "status_name": "StatusCode_PET_NOT_FOUND"
+    },
+    {
+      "id": 4535,
+      "name": "PetDecomposeReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 4536,
+      "response": "PetDecomposeRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 4539,
+      "name": "GetPetReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 4540,
+      "response": "GetPetRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 4541,
+      "name": "ChangePetReq",
+      "domain": "Economy",
+      "result": "reply",
+      "expected_id": 4542,
+      "response": "ChangePetRsp",
+      "status": 1,
+      "status_name": "StatusCode_OK"
+    },
+    {
+      "id": 4543,
+      "name": "ChooseGachaReq",
+      "domain": "Recruit",
+      "result": "reply",
+      "expected_id": 4544,
+      "response": "ChooseGachaRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 4600,
+      "name": "GomokuSinglePlayerRewardReq",
+      "domain": "Housing",
+      "result": "reply",
+      "expected_id": 4601,
+      "response": "GomokuSinglePlayerRewardRsp",
+      "status": 3,
+      "status_name": "StatusCode_BAD_REQ"
+    },
+    {
+      "id": 4602,
+      "name": "GomokuOnlinePlayerReadyReq",
+      "domain": "Housing",
+      "result": "reply",
+      "expected_id": 4603,
+      "response": "GomokuOnlinePlayerReadyRsp",
+      "status": 1706,
+      "status_name": "StatusCode_FURNITURE_NOT_EXIST"
+    },
+    {
+      "id": 4604,
+      "name": "GomokuOnlinePlayerWatchReq",
+      "domain": "Housing",
+      "result": "reply",
+      "expected_id": 4605,
+      "response": "GomokuOnlinePlayerWatchRsp",
+      "status": 1706,
+      "status_name": "StatusCode_FURNITURE_NOT_EXIST"
+    },
+    {
+      "id": 4609,
+      "name": "GetGomokuOnlineChessboardReq",
+      "domain": "Housing",
+      "result": "reply",
+      "expected_id": 4610,
+      "response": "GetGomokuOnlineChessboardRsp",
+      "status": 1706,
+      "status_name": "StatusCode_FURNITURE_NOT_EXIST"
+    },
+    {
+      "id": 4611,
+      "name": "GomokuOnlinePlayerPlaceStoneReq",
+      "domain": "Housing",
+      "result": "reply",
+      "expected_id": 4612,
+      "response": "GomokuOnlinePlayerPlaceStoneRsp",
+      "status": 1706,
+      "status_name": "StatusCode_FURNITURE_NOT_EXIST"
+    },
+    {
+      "id": 4614,
+      "name": "GomokuOnlinePlayerLeaveReq",
+      "domain": "Housing",
+      "result": "reply",
+      "expected_id": 4615,
+      "response": "GomokuOnlinePlayerLeaveRsp",
+      "status": 1706,
+      "status_name": "StatusCode_FURNITURE_NOT_EXIST"
+    },
+    {
+      "id": 4617,
+      "name": "GomokuOnlinePlayerStartPlayReq",
+      "domain": "Housing",
+      "result": "reply",
+      "expected_id": 4618,
+      "response": "GomokuOnlinePlayerStartPlayRsp",
+      "status": 1706,
+      "status_name": "StatusCode_FURNITURE_NOT_EXIST"
+    },
+    {
+      "id": 4700,
+      "name": "CollapseFailReq",
+      "domain": "Multiplayer",
+      "result": "reply",
+      "expected_id": 4701,
+      "response": "CollapseFailRsp",
+      "status": 30,
+      "status_name": "StatusCode_MODULE_CLOSE"
+    }
+  ]
+}

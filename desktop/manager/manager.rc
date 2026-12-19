@@ -1,0 +1,50 @@
+#pragma code_page(65001)
+#include <windows.h>
+#include "resource.h"
+
+1 RT_MANIFEST "manager.manifest"
+ID_ICON ICON "manager.ico"
+
+ID_MANAGER DIALOGEX 0, 0, 340, 235
+STYLE DS_SETFONT | DS_CENTER | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN
+EXSTYLE WS_EX_APPWINDOW
+CAPTION "OF_SF 区服管理器"
+FONT 9, "Microsoft YaHei UI"
+BEGIN
+    LTEXT "连接区服管理台", ID_TITLE, 19, 8, 303, 22, SS_NOPREFIX
+    LTEXT "选择管理入口，连接后使用区服管理账号登录。", ID_SUBTITLE, 20, 35, 301, 12, SS_NOPREFIX
+    LTEXT "连接方式(&M)", ID_MODE_LABEL, 20, 64, 300, 12
+    COMBOBOX ID_MODE, 20, 79, 300, 72, CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL
+    LTEXT "管理地址(&A)", ID_ADDRESS_LABEL, 20, 105, 300, 12
+    EDITTEXT ID_ADDRESS, 20, 121, 300, 18, ES_AUTOHSCROLL
+    LTEXT "主机、SSH 用户名与端口", ID_SSH_DETAIL, 20, 122, 300, 16, SS_NOPREFIX
+    LTEXT "", ID_HINT, 20, 144, 300, 22, SS_NOPREFIX
+    LTEXT "", ID_STATUS, 20, 175, 300, 24, SS_NOPREFIX
+    DEFPUSHBUTTON "连接管理台(&C)", ID_CONNECT, 231, 201, 89, 23
+    PUSHBUTTON "退出(&X)", IDCANCEL, 164, 201, 58, 23
+END
+
+1 VERSIONINFO
+ FILEVERSION 1,1,0,0
+ PRODUCTVERSION 1,1,0,0
+ FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "080404B0"
+    BEGIN
+      VALUE "FileDescription", "OF_SF 区服管理器\0"
+      VALUE "ProductName", "OverField Realm Manager\0"
+      VALUE "FileVersion", "1.1.0\0"
+      VALUE "OriginalFilename", "OF_SF_Manager.exe\0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0804, 1200
+  END
+END
+
+#include "ssh_dialog.rc"

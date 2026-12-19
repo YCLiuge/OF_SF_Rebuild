@@ -1,0 +1,46 @@
+{
+  "author": {
+    "sha256": "7ce52ad2c5bf1008f24d027d27a884ae7adcb96553962fe301a354eaf987db2f",
+    "commands": [
+      "ARCADE",
+      "BOARD",
+      "EMOJI",
+      "EMOJIPRIVATE",
+      "GAME_CREATE",
+      "GAME_JOIN",
+      "GAME_LEAVE",
+      "GAME_SEND",
+      "HELLO",
+      "JOIN",
+      "LEAVE",
+      "LIST",
+      "MSG",
+      "PING",
+      "PONG",
+      "QUIT",
+      "SCREEN"
+    ]
+  },
+  "rust": {
+    "sha256": "baaf8323c9661ba9bf1b0fbdc1ead8394f6da20614f7f386d1787abe352a280b",
+    "commands": [
+      "ARCADE",
+      "BOARD",
+      "EMOJI",
+      "EMOJIPRIVATE",
+      "GAME_CREATE",
+      "GAME_JOIN",
+      "GAME_LEAVE",
+      "GAME_SEND",
+      "HELLO",
+      "JOIN",
+      "LEAVE",
+      "LIST",
+      "MSG",
+      "PING",
+      "PONG",
+      "QUIT",
+      "SCREEN"
+    ]
+  }
+}

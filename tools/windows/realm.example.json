@@ -1,0 +1,15 @@
+{
+  "binary": "releases/native/of-game-server.exe",
+  "resources": "releases/native/resources",
+  "backup_directory": "backups/native",
+  "environment_file": "ops/native-service-environment.json",
+  "realm_task": "OF_SF-Realm",
+  "gateway_tasks": ["OF_SF-PlayerGateway", "OF_SF-PlayerDomainNativeTLS", "OF_SF-PlayerDomesticGateway", "OF_SF-PlayerEntryGateway"],
+  "gateway_ports": [18443, 18445, 18446, 18447],
+  "monitor_tasks": ["OF_SF-EntryHubei", "OF_SF-EntryNingbo", "OF_SF-EntryZaozhuang", "OF_SF-EntryZhenjiang", "OF_SF-PlayerDomainCertificate", "OF_SF-ModServer", "OF_SF-ModHotUpdate"],
+  "http_port": 18881,
+  "game_port": 11033,
+  "admin_port": 18882,
+  "arguments": ["--workers", "28", "--pg-connections", "32", "--connections", "16384"],
+  "timeout_seconds": 90
+}

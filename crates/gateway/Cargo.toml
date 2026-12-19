@@ -1,0 +1,22 @@
+[package]
+name = "rebuild-gateway"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+default = ["legacy-identity"]
+legacy-identity = ["dep:rusqlite"]
+
+[[bin]]
+name = "rebuild-gateway"
+path = "src/main.rs"
+required-features = ["legacy-identity"]
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "signal", "sync", "time"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+rustls-pemfile = "2"
+prost = "0.13"
+rusqlite = { version = "0.32", features = ["bundled"], optional = true }
+hmac = "0.12"
+sha2 = "0.10"

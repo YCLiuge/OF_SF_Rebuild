@@ -1,0 +1,52 @@
+[package]
+name = "of-game-server"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+anyhow = "1"
+rebuild-gateway = { path = "../gateway", default-features = false }
+rebuild-world = { path = "../world" }
+of-mod-protocol = { path = "../mod-protocol" }
+of-delivery-control = { path = "../delivery-control" }
+of-line-control = { path = "../line-control" }
+base64 = "0.22"
+prost = "0.13"
+rusqlite = { version = "0.32", features = ["bundled"] }
+png = "0.17"
+jpeg-decoder = { version = "0.3.2", default-features = false }
+hmac = "0.12"
+md-5 = "0.10"
+crc32fast = "1"
+socket2 = "0.6"
+hex = "0.4"
+rand = "0.8"
+ring = "0.17"
+scrypt = { version = "0.11", default-features = false }
+serde_json = "1"
+serde = { version="1", features=["derive"] }
+sha2 = "0.10"
+subtle = "2"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "postgres"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "signal", "sync", "time", "fs"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring","tls12"] }
+unicode-normalization = "0.1"
+url = "2"
+percent-encoding = "2"
+icu_properties = "2.4"
+zip = { version = "4.6.1", default-features = false, features = ["deflate-flate2"] }
+lz4_flex = { version = "0.13", default-features = false, features = ["safe-decode", "std"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version="0.61.2", features=["Win32_Foundation","Win32_NetworkManagement_IpHelper","Win32_System_Threading","Win32_System_Console","Win32_System_Kernel","Win32_Networking_WinHttp","Wdk_System_Threading","Win32_Security_Authorization","Win32_Storage_FileSystem","Win32_System_Pipes"] }
+
+[target.'cfg(not(windows))'.dependencies]
+rustls-pemfile = "2"
+
+[dev-dependencies]
+rustls-pemfile = "2"
+
+[build-dependencies]
+sha2 = "0.10"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+zip = { version = "4.6.1", default-features = false, features = ["deflate-flate2"] }

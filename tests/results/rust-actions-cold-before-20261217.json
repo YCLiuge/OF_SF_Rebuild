@@ -1,0 +1,799 @@
+{
+  "binary_sha256": "045e3d659351f27a0cc5e1386ae44bcadd4499cfe78fc44fe72d72e358aaf707",
+  "observers": 24,
+  "hz": 50,
+  "rounds": 100,
+  "phases": [
+    {
+      "phase": "idle_first",
+      "preflight_ms": {
+        "n": 26,
+        "median_ms": 0.335,
+        "p95_ms": 0.714,
+        "p99_ms": 0.877,
+        "max_ms": 0.877
+      },
+      "actor": {
+        "n": 100,
+        "median_ms": 0.856,
+        "p95_ms": 12.049,
+        "p99_ms": 17.534,
+        "max_ms": 18.714
+      },
+      "control": {
+        "n": 100,
+        "median_ms": 0.87,
+        "p95_ms": 11.558,
+        "p99_ms": 17.005,
+        "max_ms": 19.115
+      },
+      "same_room": {
+        "n": 2400,
+        "median_ms": 0.703,
+        "p95_ms": 10.556,
+        "p99_ms": 18.358,
+        "max_ms": 367.775
+      },
+      "client_launch_lag": {
+        "n": 2600,
+        "median_ms": 0.492,
+        "p95_ms": 1.318,
+        "p99_ms": 199.541,
+        "max_ms": 347.789
+      },
+      "timer_gap": {
+        "n": 128,
+        "median_ms": 15.524,
+        "p95_ms": 16.112,
+        "p99_ms": 16.207,
+        "max_ms": 16.21
+      },
+      "gc_max_ms": 0.036,
+      "server": {
+        "dispatch": {
+          "over_100ms": 8,
+          "last_message_id": 1007,
+          "cumulative_peak_ms": 375,
+          "heartbeat": {
+            "activities": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "boss_mail": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "coins": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "consumables": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "fireworks": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "fishing": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "hud": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "jobs": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "life": {
+              "over_100ms": 8,
+              "peak_ms": 375
+            },
+            "mail": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "prayer": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            }
+          }
+        },
+        "pong_queue": {
+          "over_100ms": 0,
+          "last_message_id": 0,
+          "cumulative_peak_ms": 0
+        },
+        "session_gate": {
+          "over_100ms": 0,
+          "last_message_id": 0,
+          "cumulative_peak_ms": 0
+        },
+        "socket_write": {
+          "over_100ms": 0,
+          "last_message_id": 0,
+          "cumulative_peak_ms": 0
+        }
+      },
+      "pg_probe": {
+        "n": 64,
+        "median_ms": 1.08,
+        "p95_ms": 1.707,
+        "p99_ms": 1.843,
+        "max_ms": 1.843
+      },
+      "pg_peak_active": 1,
+      "pg_peak_lock_waiters": 0,
+      "pg_peak_connections": 17,
+      "over_100ms": [
+        {
+          "peer": 5,
+          "turn": 0,
+          "ms": 117.941
+        },
+        {
+          "peer": 6,
+          "turn": 0,
+          "ms": 162.457
+        },
+        {
+          "peer": 9,
+          "turn": 0,
+          "ms": 195.451
+        },
+        {
+          "peer": 11,
+          "turn": 0,
+          "ms": 259.114
+        },
+        {
+          "peer": 15,
+          "turn": 0,
+          "ms": 265.316
+        },
+        {
+          "peer": 17,
+          "turn": 0,
+          "ms": 303.535
+        },
+        {
+          "peer": 21,
+          "turn": 0,
+          "ms": 360.928
+        },
+        {
+          "peer": 23,
+          "turn": 0,
+          "ms": 367.775
+        }
+      ]
+    },
+    {
+      "phase": "actions",
+      "preflight_ms": {
+        "n": 26,
+        "median_ms": 0.078,
+        "p95_ms": 0.375,
+        "p99_ms": 0.511,
+        "max_ms": 0.511
+      },
+      "actor": {
+        "n": 100,
+        "median_ms": 1.621,
+        "p95_ms": 2.34,
+        "p99_ms": 2.54,
+        "max_ms": 2.668
+      },
+      "control": {
+        "n": 100,
+        "median_ms": 0.839,
+        "p95_ms": 1.588,
+        "p99_ms": 2.388,
+        "max_ms": 2.436
+      },
+      "same_room": {
+        "n": 2400,
+        "median_ms": 0.906,
+        "p95_ms": 1.712,
+        "p99_ms": 2.091,
+        "max_ms": 5.894
+      },
+      "client_launch_lag": {
+        "n": 2600,
+        "median_ms": 0.595,
+        "p95_ms": 1.32,
+        "p99_ms": 1.72,
+        "max_ms": 2.515
+      },
+      "timer_gap": {
+        "n": 128,
+        "median_ms": 15.429,
+        "p95_ms": 16.146,
+        "p99_ms": 16.575,
+        "max_ms": 16.777
+      },
+      "gc_max_ms": 0.087,
+      "server": {
+        "dispatch": {
+          "over_100ms": 0,
+          "last_message_id": 1007,
+          "cumulative_peak_ms": 375,
+          "heartbeat": {
+            "activities": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "boss_mail": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "coins": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "consumables": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "fireworks": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "fishing": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "hud": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "jobs": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "life": {
+              "over_100ms": 8,
+              "peak_ms": 375
+            },
+            "mail": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "prayer": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            }
+          }
+        },
+        "pong_queue": {
+          "over_100ms": 0,
+          "last_message_id": 0,
+          "cumulative_peak_ms": 0
+        },
+        "session_gate": {
+          "over_100ms": 0,
+          "last_message_id": 0,
+          "cumulative_peak_ms": 0
+        },
+        "socket_write": {
+          "over_100ms": 0,
+          "last_message_id": 0,
+          "cumulative_peak_ms": 0
+        }
+      },
+      "pg_probe": {
+        "n": 64,
+        "median_ms": 0.972,
+        "p95_ms": 1.743,
+        "p99_ms": 2.26,
+        "max_ms": 2.26
+      },
+      "pg_peak_active": 0,
+      "pg_peak_lock_waiters": 0,
+      "pg_peak_connections": 17,
+      "over_100ms": []
+    },
+    {
+      "phase": "idle",
+      "preflight_ms": {
+        "n": 26,
+        "median_ms": 0.127,
+        "p95_ms": 0.377,
+        "p99_ms": 0.409,
+        "max_ms": 0.409
+      },
+      "actor": {
+        "n": 100,
+        "median_ms": 0.85,
+        "p95_ms": 1.557,
+        "p99_ms": 1.823,
+        "max_ms": 2.073
+      },
+      "control": {
+        "n": 100,
+        "median_ms": 0.833,
+        "p95_ms": 1.412,
+        "p99_ms": 1.728,
+        "max_ms": 1.79
+      },
+      "same_room": {
+        "n": 2400,
+        "median_ms": 0.746,
+        "p95_ms": 1.503,
+        "p99_ms": 1.826,
+        "max_ms": 2.535
+      },
+      "client_launch_lag": {
+        "n": 2600,
+        "median_ms": 0.532,
+        "p95_ms": 1.111,
+        "p99_ms": 1.597,
+        "max_ms": 2.097
+      },
+      "timer_gap": {
+        "n": 129,
+        "median_ms": 15.526,
+        "p95_ms": 16.186,
+        "p99_ms": 16.421,
+        "max_ms": 16.965
+      },
+      "gc_max_ms": 0.077,
+      "server": {
+        "dispatch": {
+          "over_100ms": 0,
+          "last_message_id": 1007,
+          "cumulative_peak_ms": 375,
+          "heartbeat": {
+            "activities": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "boss_mail": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "coins": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "consumables": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "fireworks": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "fishing": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "hud": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "jobs": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "life": {
+              "over_100ms": 8,
+              "peak_ms": 375
+            },
+            "mail": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "prayer": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            }
+          }
+        },
+        "pong_queue": {
+          "over_100ms": 0,
+          "last_message_id": 0,
+          "cumulative_peak_ms": 0
+        },
+        "session_gate": {
+          "over_100ms": 0,
+          "last_message_id": 0,
+          "cumulative_peak_ms": 0
+        },
+        "socket_write": {
+          "over_100ms": 0,
+          "last_message_id": 0,
+          "cumulative_peak_ms": 0
+        }
+      },
+      "pg_probe": {
+        "n": 64,
+        "median_ms": 0.969,
+        "p95_ms": 1.702,
+        "p99_ms": 2.065,
+        "max_ms": 2.065
+      },
+      "pg_peak_active": 0,
+      "pg_peak_lock_waiters": 0,
+      "pg_peak_connections": 17,
+      "over_100ms": []
+    },
+    {
+      "phase": "actions_again",
+      "preflight_ms": {
+        "n": 26,
+        "median_ms": 0.158,
+        "p95_ms": 0.275,
+        "p99_ms": 0.281,
+        "max_ms": 0.281
+      },
+      "actor": {
+        "n": 100,
+        "median_ms": 1.146,
+        "p95_ms": 1.693,
+        "p99_ms": 2.016,
+        "max_ms": 2.049
+      },
+      "control": {
+        "n": 100,
+        "median_ms": 0.797,
+        "p95_ms": 1.564,
+        "p99_ms": 1.889,
+        "max_ms": 2.101
+      },
+      "same_room": {
+        "n": 2400,
+        "median_ms": 0.862,
+        "p95_ms": 1.638,
+        "p99_ms": 1.96,
+        "max_ms": 2.772
+      },
+      "client_launch_lag": {
+        "n": 2600,
+        "median_ms": 0.531,
+        "p95_ms": 1.144,
+        "p99_ms": 1.537,
+        "max_ms": 3.083
+      },
+      "timer_gap": {
+        "n": 129,
+        "median_ms": 15.447,
+        "p95_ms": 16.083,
+        "p99_ms": 16.136,
+        "max_ms": 16.619
+      },
+      "gc_max_ms": 0.62,
+      "server": {
+        "dispatch": {
+          "over_100ms": 0,
+          "last_message_id": 1007,
+          "cumulative_peak_ms": 375,
+          "heartbeat": {
+            "activities": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "boss_mail": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "coins": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "consumables": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "fireworks": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "fishing": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "hud": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "jobs": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "life": {
+              "over_100ms": 8,
+              "peak_ms": 375
+            },
+            "mail": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "prayer": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            }
+          }
+        },
+        "pong_queue": {
+          "over_100ms": 0,
+          "last_message_id": 0,
+          "cumulative_peak_ms": 0
+        },
+        "session_gate": {
+          "over_100ms": 0,
+          "last_message_id": 0,
+          "cumulative_peak_ms": 0
+        },
+        "socket_write": {
+          "over_100ms": 0,
+          "last_message_id": 0,
+          "cumulative_peak_ms": 0
+        }
+      },
+      "pg_probe": {
+        "n": 64,
+        "median_ms": 1.061,
+        "p95_ms": 1.676,
+        "p99_ms": 2.111,
+        "max_ms": 2.111
+      },
+      "pg_peak_active": 0,
+      "pg_peak_lock_waiters": 0,
+      "pg_peak_connections": 17,
+      "over_100ms": []
+    },
+    {
+      "phase": "staggered_actions",
+      "preflight_ms": {
+        "n": 26,
+        "median_ms": 0.087,
+        "p95_ms": 0.246,
+        "p99_ms": 0.433,
+        "max_ms": 0.433
+      },
+      "actor": {
+        "n": 100,
+        "median_ms": 0.46,
+        "p95_ms": 1.186,
+        "p99_ms": 1.826,
+        "max_ms": 1.857
+      },
+      "control": {
+        "n": 100,
+        "median_ms": 0.237,
+        "p95_ms": 0.572,
+        "p99_ms": 0.844,
+        "max_ms": 0.924
+      },
+      "same_room": {
+        "n": 2400,
+        "median_ms": 0.213,
+        "p95_ms": 0.491,
+        "p99_ms": 0.705,
+        "max_ms": 1.359
+      },
+      "client_launch_lag": {
+        "n": 2600,
+        "median_ms": 0.312,
+        "p95_ms": 0.554,
+        "p99_ms": 0.618,
+        "max_ms": 0.753
+      },
+      "timer_gap": {
+        "n": 130,
+        "median_ms": 15.334,
+        "p95_ms": 16.024,
+        "p99_ms": 16.14,
+        "max_ms": 16.155
+      },
+      "gc_max_ms": 0.105,
+      "server": {
+        "dispatch": {
+          "over_100ms": 0,
+          "last_message_id": 1007,
+          "cumulative_peak_ms": 375,
+          "heartbeat": {
+            "activities": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "boss_mail": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "coins": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "consumables": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "fireworks": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "fishing": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "hud": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "jobs": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "life": {
+              "over_100ms": 8,
+              "peak_ms": 375
+            },
+            "mail": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "prayer": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            }
+          }
+        },
+        "pong_queue": {
+          "over_100ms": 0,
+          "last_message_id": 0,
+          "cumulative_peak_ms": 0
+        },
+        "session_gate": {
+          "over_100ms": 0,
+          "last_message_id": 0,
+          "cumulative_peak_ms": 0
+        },
+        "socket_write": {
+          "over_100ms": 0,
+          "last_message_id": 0,
+          "cumulative_peak_ms": 0
+        }
+      },
+      "pg_probe": {
+        "n": 65,
+        "median_ms": 0.948,
+        "p95_ms": 1.457,
+        "p99_ms": 2.006,
+        "max_ms": 2.006
+      },
+      "pg_peak_active": 0,
+      "pg_peak_lock_waiters": 0,
+      "pg_peak_connections": 17,
+      "over_100ms": []
+    },
+    {
+      "phase": "staggered_idle",
+      "preflight_ms": {
+        "n": 26,
+        "median_ms": 0.091,
+        "p95_ms": 0.456,
+        "p99_ms": 0.469,
+        "max_ms": 0.469
+      },
+      "actor": {
+        "n": 100,
+        "median_ms": 0.208,
+        "p95_ms": 0.457,
+        "p99_ms": 0.522,
+        "max_ms": 0.932
+      },
+      "control": {
+        "n": 100,
+        "median_ms": 0.22,
+        "p95_ms": 0.435,
+        "p99_ms": 0.621,
+        "max_ms": 0.637
+      },
+      "same_room": {
+        "n": 2400,
+        "median_ms": 0.239,
+        "p95_ms": 0.521,
+        "p99_ms": 0.749,
+        "max_ms": 1.095
+      },
+      "client_launch_lag": {
+        "n": 2600,
+        "median_ms": 0.317,
+        "p95_ms": 0.564,
+        "p99_ms": 0.632,
+        "max_ms": 0.736
+      },
+      "timer_gap": {
+        "n": 130,
+        "median_ms": 15.33,
+        "p95_ms": 15.9,
+        "p99_ms": 16.226,
+        "max_ms": 16.281
+      },
+      "gc_max_ms": 0.054,
+      "server": {
+        "dispatch": {
+          "over_100ms": 0,
+          "last_message_id": 1007,
+          "cumulative_peak_ms": 375,
+          "heartbeat": {
+            "activities": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "boss_mail": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "coins": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "consumables": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "fireworks": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "fishing": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "hud": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "jobs": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "life": {
+              "over_100ms": 8,
+              "peak_ms": 375
+            },
+            "mail": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            },
+            "prayer": {
+              "over_100ms": 0,
+              "peak_ms": 0
+            }
+          }
+        },
+        "pong_queue": {
+          "over_100ms": 0,
+          "last_message_id": 0,
+          "cumulative_peak_ms": 0
+        },
+        "session_gate": {
+          "over_100ms": 0,
+          "last_message_id": 0,
+          "cumulative_peak_ms": 0
+        },
+        "socket_write": {
+          "over_100ms": 0,
+          "last_message_id": 0,
+          "cumulative_peak_ms": 0
+        }
+      },
+      "pg_probe": {
+        "n": 65,
+        "median_ms": 0.969,
+        "p95_ms": 1.595,
+        "p99_ms": 2.078,
+        "max_ms": 2.078
+      },
+      "pg_peak_active": 0,
+      "pg_peak_lock_waiters": 0,
+      "pg_peak_connections": 17,
+      "over_100ms": []
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "packs": [
+    {"id":"hidden-role-portraits","title":"隐藏角色图鉴与卡面","kind":"unityfs-sprites","version":1,"files":[
+      {"name":"role-portrait-cards.bundle","size":2635198,"unity_crc":1496679987,"sha256":"7092b4525c62cbc36878d7643cefef2d4a6f23fa56e6f65d7a7d1669484ac58f"},
+      {"name":"role-portrait-102003.bundle","size":1628833,"unity_crc":2363929153,"sha256":"90c2ec50123e27066ed4cffa76a88ad1cc4e888344161d84ed7ac0a0404b7a27"},
+      {"name":"role-portrait-102004.bundle","size":737960,"unity_crc":3429968912,"sha256":"20f910e113b74ca467c63336b6f5d201ac0f52a0b5b866005da69749544df6e5"},
+      {"name":"role-portrait-103001.bundle","size":2482367,"unity_crc":3918162309,"sha256":"f59473f6bf5d2b4b739d271a62b3b301f502bf0935c9da7982ac35307e0d6c5a"},
+      {"name":"role-portrait-202003.bundle","size":1977137,"unity_crc":2553540492,"sha256":"e0a02165277c0a9251a83fa5d28ed906bf57e18d1a0e9de83c5e5cffc6cb9936"},
+      {"name":"role-portrait-302001.bundle","size":1845979,"unity_crc":2260239882,"sha256":"4900dbd99f9f9d94a5b608678e25dca500b32c6939b5026650c282c6df34b923"},
+      {"name":"role-portrait-402001.bundle","size":2248026,"unity_crc":2159322955,"sha256":"48503368a3ec3cf71705a95784d56db97a9c2b3bbe0156568677b5718e15b06b"},
+      {"name":"role-portrait-403003.bundle","size":1624998,"unity_crc":605682154,"sha256":"c22b1794569a29cb75b72872423b630b08d663e553b3e9fc2f1533ae05020c85"}
+    ]},
+    {"id":"phone-case-previews","title":"手机壳预览","kind":"unityfs-sprites","version":1,"files":[
+      {"name":"phone-case-previews.bundle","size":321250,"unity_crc":297281459,"sha256":"9508ac9fbe1ff05185bc44112b7da48a2ef537a911033e6f62d6913e039bbe88"}
+    ]},
+    {"id":"zongzi-wheel","title":"粽子转盘","kind":"unityfs-sprites","version":1,"files":[
+      {"name":"zongzi-wheel.bundle","size":1376175,"unity_crc":3449588444,"sha256":"d5be95fee55b6064c60d5205cd0fa3f5151ab2cda496c7d6ebec13b122b2811f"}
+    ]}
+  ]
+}

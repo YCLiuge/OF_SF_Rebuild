@@ -1,0 +1,13 @@
+CREATE TABLE IF NOT EXISTS of_native_life_base(uid bigint REFERENCES of_native_players ON DELETE CASCADE,kind integer NOT NULL,level bigint NOT NULL,proficiency bigint NOT NULL,PRIMARY KEY(uid,kind));
+CREATE TABLE IF NOT EXISTS of_native_life_study(uid bigint REFERENCES of_native_players ON DELETE CASCADE,kind integer NOT NULL,skill bigint NOT NULL,level bigint NOT NULL,start bigint NOT NULL,due bigint NOT NULL,PRIMARY KEY(uid,kind,skill));
+CREATE UNIQUE INDEX IF NOT EXISTS of_native_life_one_training ON of_native_life_study(uid,kind) WHERE due>0;
+CREATE TABLE IF NOT EXISTS of_native_life_book(uid bigint REFERENCES of_native_players ON DELETE CASCADE,kind integer NOT NULL,item bigint NOT NULL,count bigint NOT NULL,PRIMARY KEY(uid,kind,item));
+CREATE TABLE IF NOT EXISTS of_native_life_claims(uid bigint REFERENCES of_native_players ON DELETE CASCADE,goal bigint NOT NULL,PRIMARY KEY(uid,goal));
+CREATE TABLE IF NOT EXISTS of_native_life_daily(uid bigint REFERENCES of_native_players ON DELETE CASCADE,day text NOT NULL,goal bigint NOT NULL,initial bigint NOT NULL,PRIMARY KEY(uid,day,goal));
+CREATE TABLE IF NOT EXISTS of_native_life_rod_wear(uid bigint REFERENCES of_native_players ON DELETE CASCADE,item bigint NOT NULL,wear bigint NOT NULL,PRIMARY KEY(uid,item));
+CREATE TABLE IF NOT EXISTS of_native_restaurant(uid bigint REFERENCES of_native_players ON DELETE CASCADE,activity bigint NOT NULL,state bytea NOT NULL,PRIMARY KEY(uid,activity));
+CREATE TABLE IF NOT EXISTS of_native_collection_origin(uid bigint REFERENCES of_native_players ON DELETE CASCADE,item bigint NOT NULL,scene bigint NOT NULL,PRIMARY KEY(uid,item));
+CREATE TABLE IF NOT EXISTS of_native_gather_counts(uid bigint REFERENCES of_native_players ON DELETE CASCADE,scope integer NOT NULL,place bigint NOT NULL,kind integer NOT NULL,total bigint NOT NULL,day bigint NOT NULL,used bigint NOT NULL,lucky bigint NOT NULL,PRIMARY KEY(uid,scope,place,kind));
+CREATE TABLE IF NOT EXISTS of_native_ground_sequence(uid bigint PRIMARY KEY REFERENCES of_native_players ON DELETE CASCADE,high bigint NOT NULL);
+CREATE TABLE IF NOT EXISTS of_native_ground_items(uid bigint REFERENCES of_native_players ON DELETE CASCADE,scene bigint NOT NULL,channel bigint NOT NULL,idx bigint NOT NULL,payload bytea NOT NULL,PRIMARY KEY(uid,scene,channel,idx));
+CREATE TABLE IF NOT EXISTS of_native_ground_kills(uid bigint REFERENCES of_native_players ON DELETE CASCADE,scene bigint NOT NULL,source bigint NOT NULL,unit bigint NOT NULL,idx bigint NOT NULL,next_roll bigint NOT NULL,PRIMARY KEY(uid,scene,source,unit,idx));

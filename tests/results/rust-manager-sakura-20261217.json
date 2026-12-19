@@ -1,0 +1,28 @@
+{
+  "binary_sha256": "97d2152e3b32ace09b2a2d32e5089ccd12d0a55baa27f2e5825622a97f642d47",
+  "isolated_realms": 2,
+  "synthetic_reports": true,
+  "provider_calls": 0,
+  "invalid_edits_rejected": 15,
+  "concurrent_writers": 2,
+  "queued_winners": 1,
+  "verified_outcomes": [
+    "rejected",
+    "prepared",
+    "stored",
+    "unchanged",
+    "conflict",
+    "unavailable",
+    "invalid",
+    "expired",
+    "unknown"
+  ],
+  "recent_only_completion": true,
+  "direct_grants": true,
+  "view_dependency": true,
+  "view_only": true,
+  "revoked_sessions": true,
+  "cross_line_conflict": true,
+  "same_request_id_isolation": true,
+  "independent_control_directories": true
+}

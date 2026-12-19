@@ -1,0 +1,7 @@
+*.pb binary
+*.bin binary
+*.webp binary
+*.rs text eol=lf
+*.sql text eol=lf
+*.toml text eol=lf
+*.json text eol=lf

@@ -1,0 +1,350 @@
+{
+  "binary_sha256": "f2909d12e08ed437a74904b4397fac32f455a1489ced42ae7c49db7441099407",
+  "checks": [
+    {
+      "name": "scene_visibility",
+      "exit_code": 0,
+      "seconds": 4.52
+    },
+    {
+      "name": "scene_outfit",
+      "exit_code": 0,
+      "seconds": 3.94
+    },
+    {
+      "name": "chat_expressions",
+      "exit_code": 0,
+      "seconds": 3.48
+    },
+    {
+      "name": "native_home --stage-only",
+      "exit_code": 0,
+      "seconds": 4.14
+    },
+    {
+      "name": "native_home --public-capacity",
+      "exit_code": 0,
+      "seconds": 14.95
+    },
+    {
+      "name": "native_home",
+      "exit_code": 0,
+      "seconds": 6.08
+    },
+    {
+      "name": "native_fullsave --plaza",
+      "exit_code": 0,
+      "seconds": 4.61
+    },
+    {
+      "name": "public emoji relay",
+      "exit_code": 0,
+      "seconds": 4.66
+    },
+    {
+      "name": "native_story",
+      "exit_code": 0,
+      "seconds": 26.11
+    },
+    {
+      "name": "paired_actions --slow-reader",
+      "exit_code": 0,
+      "seconds": 17.25,
+      "measurements": {
+        "binary_sha256": "f2909d12e08ed437a74904b4397fac32f455a1489ced42ae7c49db7441099407",
+        "direct_loopback": true,
+        "same_room_observers": 6,
+        "other_room_observers": 2,
+        "frames_per_actor": 80,
+        "target_hz_per_actor": 40,
+        "idle_before": {
+          "same_room": {
+            "ping": {
+              "n": 480,
+              "median_ms": 0.288,
+              "p95_ms": 0.586,
+              "p99_ms": 0.783,
+              "max_ms": 1.147
+            },
+            "keeping_notices": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "recorder_frames": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "other_room": {
+            "ping": {
+              "n": 160,
+              "median_ms": 0.263,
+              "p95_ms": 0.522,
+              "p99_ms": 0.783,
+              "max_ms": 0.814
+            },
+            "keeping_notices": [
+              0,
+              0
+            ],
+            "recorder_frames": [
+              0,
+              0
+            ]
+          }
+        },
+        "paired": {
+          "same_room": {
+            "ping": {
+              "n": 480,
+              "median_ms": 0.423,
+              "p95_ms": 0.854,
+              "p99_ms": 1.049,
+              "max_ms": 1.174
+            },
+            "keeping_notices": [
+              2,
+              2,
+              2,
+              2,
+              2,
+              2
+            ],
+            "recorder_frames": [
+              160,
+              160,
+              160,
+              160,
+              160,
+              160
+            ]
+          },
+          "other_room": {
+            "ping": {
+              "n": 160,
+              "median_ms": 0.43,
+              "p95_ms": 0.823,
+              "p99_ms": 0.982,
+              "max_ms": 1.058
+            },
+            "keeping_notices": [
+              0,
+              0
+            ],
+            "recorder_frames": [
+              0,
+              0
+            ]
+          }
+        },
+        "low_throughput": {
+          "same_room": {
+            "ping": {
+              "n": 400,
+              "median_ms": 0.528,
+              "p95_ms": 0.967,
+              "p99_ms": 1.158,
+              "max_ms": 1.301
+            },
+            "keeping_notices": [
+              2,
+              2,
+              2,
+              2,
+              2
+            ],
+            "recorder_frames": [
+              160,
+              160,
+              160,
+              160,
+              160
+            ]
+          },
+          "other_room": {
+            "ping": {
+              "n": 160,
+              "median_ms": 0.443,
+              "p95_ms": 0.83,
+              "p99_ms": 1.024,
+              "max_ms": 1.215
+            },
+            "keeping_notices": [
+              0,
+              0
+            ],
+            "recorder_frames": [
+              0,
+              0
+            ]
+          },
+          "paced_reader": {
+            "ping": {
+              "n": 80,
+              "median_ms": 0.041,
+              "p95_ms": 42.685,
+              "p99_ms": 4742.789,
+              "max_ms": 4742.789
+            },
+            "keeping_notices": [
+              2
+            ],
+            "recorder_frames": [
+              160
+            ]
+          },
+          "payload_bytes": 4096,
+          "reader_cap_bytes_per_second": 98304,
+          "receive_buffer_bytes": 16384
+        },
+        "idle_after": {
+          "same_room": {
+            "ping": {
+              "n": 480,
+              "median_ms": 0.32,
+              "p95_ms": 0.652,
+              "p99_ms": 0.77,
+              "max_ms": 0.882
+            },
+            "keeping_notices": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ],
+            "recorder_frames": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "other_room": {
+            "ping": {
+              "n": 160,
+              "median_ms": 0.322,
+              "p95_ms": 0.669,
+              "p99_ms": 0.809,
+              "max_ms": 0.925
+            },
+            "keeping_notices": [
+              0,
+              0
+            ],
+            "recorder_frames": [
+              0,
+              0
+            ]
+          }
+        },
+        "pair_stop": {
+          "native_end_notices_per_room_observer": 1,
+          "retained_roles": []
+        },
+        "checked": [
+          "same-room and cross-room delivery",
+          "late join during invitation and playback",
+          "fresh and repeated packet IDs",
+          "partner stop and simultaneous stops",
+          "partner stop echo does not replay to observers",
+          "240 equal-ID recorder retransmissions, packet zero, Mod payload bytes",
+          "stale keeping after stop",
+          "same action in a new group",
+          "unrelated one-shots",
+          "distinct nested Mod fields",
+          "transfer",
+          "logout",
+          "two independent pairs",
+          "stale pose and role clip after replacement"
+        ]
+      }
+    },
+    {
+      "name": "native movement",
+      "exit_code": 0,
+      "seconds": 7.58,
+      "measurements": {
+        "actual_rps": 1199.0,
+        "admission_seconds": 1.1697704,
+        "completed_requests": 3840,
+        "latency": {
+          "movement": {
+            "actual_ms": {
+              "max": 1.968,
+              "p50": 0.717,
+              "p95": 1.235,
+              "p99": 1.542
+            },
+            "scheduled_ms": {
+              "max": 17.421,
+              "p50": 7.834,
+              "p95": 14.904,
+              "p99": 15.9
+            }
+          }
+        },
+        "mode": "paced-movement",
+        "players": 96,
+        "room_size": 32,
+        "rounds": 40,
+        "send_lag_ms": {
+          "max": 16.169,
+          "p50": 7.055,
+          "p95": 14.081,
+          "p99": 15.003
+        },
+        "steady_seconds": 3.2021144,
+        "target_rps": 1200,
+        "verified_movement_deliveries": 122880,
+        "admission_and_load": {
+          "wall_seconds": 4.484,
+          "server_cpu_seconds": 0.219,
+          "driver_cpu_seconds": 0.016,
+          "postgres": {
+            "commits": 2556,
+            "rollbacks": 1,
+            "buffer_hits": 271159,
+            "blocks_read": 105,
+            "rows_inserted": 8693,
+            "rows_updated": 628,
+            "temp_bytes": 0
+          }
+        },
+        "checked_settings": 0,
+        "checked_positions": 96,
+        "binaries_sha256": {
+          "of-game-server.exe": "f2909d12e08ed437a74904b4397fac32f455a1489ced42ae7c49db7441099407",
+          "native_load.exe": "419b262e6253b1099d8faf8af1e2cb57e1c20e782b0e249b1666cdb79ff64c0b"
+        },
+        "settings_preseeded": false,
+        "postgres_settings": {
+          "version": "17.10",
+          "fsync": "off",
+          "synchronous_commit": "on",
+          "full_page_writes": "on"
+        },
+        "scheduler": {
+          "logical_cpus": 20,
+          "worker_threads": 4,
+          "source": "--workers"
+        },
+        "pg_connections": 32,
+        "cold_admission_parallelism": 96,
+        "ticket_issuance": "preseeded in disposable database",
+        "transport": "native TCP loopback"
+      }
+    }
+  ]
+}

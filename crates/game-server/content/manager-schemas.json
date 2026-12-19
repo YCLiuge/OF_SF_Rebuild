@@ -1,0 +1,586 @@
+{
+  "accounts.ban": {
+    "handler": {"write": "actions"},
+    "access": "operator",
+    "availability": "running",
+    "description": "Revoke outstanding tickets, prohibit joining and disconnect the selected account.",
+    "inputSchema": {"type": "object", "required": ["account_ref", "reason"], "additionalProperties": false, "properties": {"account_ref": {"type": "string"}, "reason": {"type": "string"}, "expires_at": {"type": "integer", "minimum": 1}}}
+  },
+  "accounts.bans": {
+    "handler": {"read": "actions"},
+    "access": "operator",
+    "availability": "running",
+    "description": "List active account bans.",
+    "inputSchema": {"type": "object", "required": [], "additionalProperties": false, "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 200}}}
+  },
+  "accounts.delete": {
+    "handler": {"write": "account"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Delete the explicitly confirmed account and its owned game records.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"account_ref": {"minLength": 1, "type": "string"}, "confirm_username": {"minLength": 1, "type": "string"}, "username": {"minLength": 1, "type": "string"}}, "required": ["username", "account_ref", "confirm_username"], "type": "object"}
+  },
+  "accounts.detail": {
+    "handler": {"read": "actions"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Inspect the selected player, currencies, bag, equipment instances and characters.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"account_ref": {"minLength": 1, "type": "string"}}, "required": ["account_ref"], "type": "object"}
+  },
+  "accounts.find": {
+    "handler": {"read": "actions"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Find an account by exact username, nickname or UID.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"field": {"enum": ["username", "nickname", "uid"], "type": "string"}, "value": {"minLength": 1, "type": "string"}}, "required": ["field", "value"], "type": "object"}
+  },
+  "accounts.items.mutate": {
+    "handler": {"write": "items"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Grant, set or remove durable inventory, including equipped instances.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"account_ref": {"minLength": 1, "type": "string"}, "action": {"enum": ["grant", "set_count", "remove_item", "remove_instance"], "type": "string"}, "count": {"maximum": 2000000000, "minimum": 0, "type": "integer"}, "instance_id": {"minimum": 1, "type": "integer"}, "item_id": {"minimum": 1, "type": "integer"}, "items": {"items": {"additionalProperties": false, "properties": {"item": {"minimum": 1, "type": "integer"}, "quantity": {"maximum": 1000000, "minimum": 1, "type": "integer"}}, "required": ["item", "quantity"], "type": "object"}, "maxItems": 16, "type": "array"}}, "required": ["account_ref", "action"], "type": "object"}
+  },
+  "accounts.kick": {
+    "handler": {"write": "actions"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Disconnect the selected account's current game session.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"account_ref": {"minLength": 1, "type": "string"}}, "required": ["account_ref"], "type": "object"}
+  },
+  "accounts.life.max": {
+    "handler": {"write": "life_levels"},
+    "access": "operator",
+    "availability": "running",
+    "description": "Raise the selected player's life professions to their configured level caps.",
+    "inputSchema": {"type": "object", "required": ["account_ref"], "additionalProperties": false, "properties": {"account_ref": {"type": "string", "minLength": 1, "maxLength": 64}}}
+  },
+  "accounts.list": {
+    "handler": {"read": "snapshot"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Page the registered player directory.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"limit": {"maximum": 100, "minimum": 1, "type": "integer"}, "offset": {"maximum": 1000000, "minimum": 0, "type": "integer"}, "query": {"minLength": 0, "type": "string"}}, "required": [], "type": "object"}
+  },
+  "accounts.profile.update": {
+    "handler": {"write": "account"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Update an account's nickname, role level or world level.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 2, "properties": {"account_ref": {"minLength": 1, "type": "string"}, "level": {"maximum": 100, "minimum": 1, "type": "integer"}, "nickname": {"minLength": 1, "type": "string"}, "world_level": {"maximum": 5, "minimum": 0, "type": "integer"}}, "required": ["account_ref"], "type": "object"}
+  },
+  "accounts.reset": {
+    "handler": {"write": "reset"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Set a new password for the selected account and revoke login and resume tickets.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"account_ref": {"minLength": 1, "type": "string"}, "new_password": {"format": "password", "maxLength": 128, "minLength": 8, "type": "string", "writeOnly": true}, "password_version": {"minimum": 0, "type": "integer"}, "username": {"minLength": 1, "type": "string"}}, "required": ["username", "account_ref", "password_version", "new_password"], "type": "object"}
+  },
+  "accounts.unban": {
+    "handler": {"write": "actions"},
+    "access": "operator",
+    "availability": "running",
+    "description": "Restore this account's admission to the realm.",
+    "inputSchema": {"type": "object", "required": ["account_ref"], "additionalProperties": false, "properties": {"account_ref": {"type": "string"}}}
+  },
+  "audit.list": {
+    "handler": {"read": "actions"},
+    "access": "operator",
+    "availability": "running",
+    "description": "Read the owner operation log.",
+    "inputSchema": {"type": "object", "required": [], "additionalProperties": false, "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 200}}}
+  },
+  "blessings.catalog": {
+    "handler": {"read": "configuration"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Available native blessing trees, currencies and rewards.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {}, "required": [], "type": "object"}
+  },
+  "blessings.get": {
+    "handler": {"read": "configuration"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Read blessing-tree overrides.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {}, "required": [], "type": "object"},
+    "versioned": true
+  },
+  "blessings.set": {
+    "handler": {"write": "configuration"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Publish blessing-tree availability and redemption windows.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"trees": {"items": {"additionalProperties": false, "properties": {"closes_at": {"type": ["string", "null"]}, "enabled": {"type": "boolean"}, "id": {"minimum": 1, "type": "integer"}, "opens_at": {"type": ["string", "null"]}}, "required": ["id", "enabled", "opens_at", "closes_at"], "type": "object"}, "maxItems": 63, "type": "array"}}, "required": ["trees"], "type": "object"},
+    "versioned": true
+  },
+  "capacity.get": {
+    "handler": {"read": "snapshot"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Read live TCP admissions and capacity.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {}, "required": [], "type": "object"}
+  },
+  "capacity.set": {
+    "handler": {"write": "resize"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Adjust the live admission limit and persist it for subsequent starts.",
+    "inputSchema": {"type": "object", "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 1000000}}, "required": ["limit"], "minProperties": 0, "additionalProperties": false}
+  },
+  "codes.issue": {
+    "handler": {"write": "codes"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Issue a realm code with per-account and optional global redemption limits.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"code": {"minLength": 1, "type": "string"}, "expires_at": {"type": ["string", "null"]}, "kind": {"enum": ["redemption", "inherit"], "type": "string"}, "quota": {"maximum": 10000000, "minimum": 0, "type": "integer"}, "rewards": {"items": {"additionalProperties": false, "properties": {"item": {"minimum": 1, "type": "integer"}, "quantity": {"maximum": 1000000, "minimum": 1, "type": "integer"}}, "required": ["item", "quantity"], "type": "object"}, "maxItems": 16, "type": "array"}}, "required": ["code", "quota", "rewards"], "type": "object"}
+  },
+  "codes.list": {
+    "handler": {"read": "codes"},
+    "access": "operator",
+    "availability": "any",
+    "description": "List issued redemption and inheritance codes with validity and quota.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"include_names": {"type": "boolean"}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}, "after": {"type": "string", "maxLength": 48}, "query": {"type": "string", "maxLength": 48}}, "required": [], "type": "object"}
+  },
+  "codes.withdraw": {
+    "handler": {"write": "codes"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Stop subsequent use of an issued realm code.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"code": {"minLength": 1, "type": "string"}}, "required": ["code"], "type": "object"}
+  },
+  "events.catalog": {
+    "handler": {"read": "configuration"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Native activity calendars and rewards.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {}, "required": [], "type": "object"}
+  },
+  "events.get": {
+    "handler": {"read": "configuration"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Read this realm's activity overrides.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {}, "required": [], "type": "object"},
+    "versioned": true
+  },
+  "events.set": {
+    "handler": {"write": "configuration"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Apply event availability and reward schedules.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"events": {"items": {"additionalProperties": false, "properties": {"closes_at": {"type": ["string", "null"]}, "enabled": {"type": "boolean"}, "id": {"minimum": 1, "type": "integer"}, "opens_at": {"type": ["string", "null"]}, "staged_gifts": {"type": "boolean"}}, "required": ["id", "enabled", "opens_at", "closes_at"], "type": "object"}, "maxItems": 1000, "type": "array"}, "mode": {"enum": ["calendar", "permanent"], "type": "string"}}, "required": ["events"], "type": "object"},
+    "versioned": true
+  },
+  "fireworks.get": {
+    "handler": {"read": "configuration"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Read the public plaza fireworks schedule.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {}, "required": [], "type": "object"},
+    "versioned": true
+  },
+  "fireworks.set": {
+    "handler": {"write": "configuration"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Schedule or disable the live public plaza fireworks show.",
+    "inputSchema": {"additionalProperties": false, "properties": {"minutes": {"maximum": 10, "minimum": 1, "type": "integer"}, "mode": {"enum": ["daily", "disabled"], "type": "string"}, "start": {"type": "string"}, "windows": {"type": "array", "minItems": 1, "maxItems": 1440, "items": {"type": "object", "additionalProperties": false, "required": ["start", "minutes"], "properties": {"start": {"type": "string"}, "minutes": {"type": "integer", "minimum": 1, "maximum": 10}}}}}, "required": [], "type": "object"},
+    "versioned": true
+  },
+  "gacha.catalog": {
+    "handler": {"read": "configuration"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Native recruitment banners, rewards and presets.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {}, "required": [], "type": "object"}
+  },
+  "gacha.enable": {
+    "handler": {"write": "configuration"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Enable one native banner and retain its existing odds.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"id": {"minimum": 1, "type": "integer"}}, "required": ["id"], "type": "object"}
+  },
+  "gacha.get": {
+    "handler": {"read": "configuration"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Read the configured recruitment rules.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {}, "required": [], "type": "object"},
+    "versioned": true
+  },
+  "gacha.set": {
+    "handler": {"write": "configuration"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Apply native banner rules to subsequent recruitment requests.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"pools": {"items": {"additionalProperties": false, "properties": {"enabled": {"type": "boolean"}, "id": {"minimum": 1, "type": "integer"}, "pity": {"minimum": 1, "type": "integer"}, "sr_pity": {"maximum": 1000, "minimum": 0, "type": "integer"}, "weights": {"additionalProperties": {"minimum": 0, "type": "integer"}, "type": "object"}}, "required": ["id", "enabled", "pity", "weights"], "type": "object"}, "maxItems": 1000, "type": "array"}}, "required": ["pools"], "type": "object"},
+    "versioned": true
+  },
+  "gm.grant": {
+    "handler": {"write": "actions"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Grant in-game GM permission to one existing account.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 1, "properties": {"uid": {"minimum": 1, "type": "integer"}, "username": {"minLength": 1, "type": "string"}}, "required": [], "type": "object"}
+  },
+  "gm.list": {
+    "handler": {"read": "actions"},
+    "access": "operator",
+    "availability": "any",
+    "description": "List in-game GM grants, recent actions and denials.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"limit": {"maximum": 200, "minimum": 1, "type": "integer"}}, "required": [], "type": "object"}
+  },
+  "gm.revoke": {
+    "handler": {"write": "actions"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Revoke in-game GM permission from one existing account.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 1, "properties": {"uid": {"minimum": 1, "type": "integer"}, "username": {"minLength": 1, "type": "string"}}, "required": [], "type": "object"}
+  },
+  "mail.list": {
+    "handler": {"read": "mail"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Read issued mail batches and their audience sizes.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"before": {"minimum": 1, "type": "integer"}, "include_names": {"type": "boolean"}, "limit": {"maximum": 100, "minimum": 1, "type": "integer"}}, "required": [], "type": "object"}
+  },
+  "mail.send": {
+    "handler": {"write": "mail"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Publish one immutable mail batch to the selected audience.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"body": {"minLength": 1, "type": "string"}, "days": {"maximum": 365, "minimum": 1, "type": "integer"}, "request_id": {"minLength": 1, "type": "string"}, "rewards": {"items": {"additionalProperties": false, "properties": {"item": {"minimum": 1, "type": "integer"}, "quantity": {"maximum": 1000000, "minimum": 1, "type": "integer"}}, "required": ["item", "quantity"], "type": "object"}, "maxItems": 16, "type": "array"}, "scope": {"enum": ["account", "existing", "ongoing"], "type": "string"}, "sender": {"minLength": 1, "type": "string"}, "title": {"minLength": 1, "type": "string"}, "username": {"minLength": 1, "type": "string"}}, "required": ["request_id", "scope", "title", "body"], "type": "object"}
+  },
+  "maintenance.get": {
+    "handler": {"read": "actions"},
+    "access": "operator",
+    "availability": "running",
+    "description": "Read the realm admission mode.",
+    "inputSchema": {"type": "object", "required": [], "additionalProperties": false, "properties": {}}
+  },
+  "maintenance.list": {
+    "handler": {"read": "actions"},
+    "access": "operator",
+    "availability": "any",
+    "description": "List active launcher announcements and their verified images.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"before": {"minimum": 1, "type": "integer"}, "limit": {"maximum": 100, "minimum": 1, "type": "integer"}}, "required": [], "type": "object"}
+  },
+  "maintenance.set": {
+    "handler": {"write": "actions"},
+    "access": "operator",
+    "availability": "running",
+    "description": "Enable or disable new game admission with an operator reason.",
+    "inputSchema": {"type": "object", "required": ["enabled"], "additionalProperties": false, "properties": {"enabled": {"type": "boolean"}, "reason": {"type": "string"}, "revision": {"type": "integer", "minimum": 1}}}
+  },
+  "notice.edit": {
+    "handler": {"write": "notice"},
+    "access": "owner_images",
+    "availability": "any",
+    "description": "Edit an active announcement and optionally replace its images.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 2, "properties": {"body": {"minLength": 1, "type": "string"}, "id": {"minimum": 1, "type": "integer"}, "images": {"items": {"minLength": 1, "type": "string"}, "maxItems": 4, "type": "array"}, "title": {"minLength": 1, "type": "string"}}, "required": ["id"], "type": "object"}
+  },
+  "notice.publish": {
+    "handler": {"write": "notice"},
+    "access": "owner_images",
+    "availability": "any",
+    "description": "Publish a launcher announcement with optional local images.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"body": {"minLength": 1, "type": "string"}, "images": {"items": {"minLength": 1, "type": "string"}, "maxItems": 4, "type": "array"}, "title": {"minLength": 1, "type": "string"}}, "required": ["title", "body"], "type": "object"}
+  },
+  "notice.withdraw": {
+    "handler": {"write": "notice"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Withdraw an announcement and its attached images.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"id": {"minimum": 1, "type": "integer"}}, "required": ["id"], "type": "object"}
+  },
+  "photos.list": {
+    "handler": {"read": "photos"},
+    "access": "operator",
+    "availability": "any",
+    "description": "List published photo metadata.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"before": {"maximum": 9223372036854775807, "minimum": 1, "type": "integer"}, "limit": {"maximum": 100, "minimum": 1, "type": "integer"}}, "required": [], "type": "object"}
+  },
+  "photos.withdraw": {
+    "handler": {"write": "withdraw_photo"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Remove a published photo, its media and interactions.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"code": {"maximum": 9223372036854775807, "minimum": 1, "type": "integer"}}, "required": ["code"], "type": "object"}
+  },
+  "plaza.catalog": {
+    "handler": {"read": "configuration"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Available native plaza themes, stages and entrances.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {}, "required": [], "type": "object"}
+  },
+  "plaza.get": {
+    "handler": {"read": "configuration"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Read the plaza stage, entrances and arcade schedule.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {}, "required": [], "type": "object"},
+    "versioned": true
+  },
+  "plaza.set": {
+    "handler": {"write": "configuration"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Publish a validated plaza schedule and associated native activity selection.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"activities": {"items": {"minimum": 1, "type": "integer"}, "maxItems": 64, "type": "array"}, "arcade": {"minimum": 0, "type": "integer"}, "closes_at": {"minLength": 1, "type": "string"}, "opens_at": {"minLength": 1, "type": "string"}, "theme": {"minimum": 1, "type": "integer"}}, "required": [], "type": "object"},
+    "versioned": true
+  },
+  "scenery.get": {
+    "handler": {"read": "configuration"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Read the seasonal decoration in public plaza channels.",
+    "inputSchema": {"type": "object", "properties": {}, "required": [], "additionalProperties": false},
+    "versioned": true
+  },
+  "scenery.set": {
+    "handler": {"write": "configuration"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Change public plaza decoration without changing the stage or homes.",
+    "inputSchema": {"type": "object", "properties": {"halloween": {"type": "boolean"}}, "required": ["halloween"], "additionalProperties": false},
+    "versioned": true
+  },
+  "realm.online": {
+    "handler": {"read": "snapshot"},
+    "access": "operator",
+    "availability": "running",
+    "description": "Page in-world players.",
+    "inputSchema": {"type": "object", "required": [], "additionalProperties": false, "properties": {"query": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}, "offset": {"type": "integer", "minimum": 0, "maximum": 1000000}}}
+  },
+  "realm.status": {
+    "handler": {"read": "snapshot"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Read lifecycle and durable player counts.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {}, "required": [], "type": "object"}
+  },
+  "banner.list": {
+    "handler": {"read": "banners"}, "access": "operator", "availability": "running",
+    "description": "Read pending, sent and cancelled in-game scrolling notices and their delivery counts.",
+    "inputSchema": {"type":"object","additionalProperties":false,"properties":{"before":{"type":"string","pattern":"^[1-9][0-9]*$"},"limit":{"type":"integer","minimum":1,"maximum":100}},"required":[]}
+  },
+  "banner.publish": {
+    "handler": {"write": "banner"}, "access": "operator", "availability": "running",
+    "description": "Send an in-game scrolling notice now or schedule one. Reuse operation_id when retrying.",
+    "inputSchema": {"type":"object","additionalProperties":false,"properties":{"operation_id":{"type":"string","pattern":"^[0-9a-f]{32}$"},"message":{"type":"string","minLength":1,"maxLength":240},"scheduled_for":{"type":"integer","minimum":1,"maximum":253402300799}},"required":["operation_id","message"]}
+  },
+  "banner.cancel": {
+    "handler":{"write":"banner"},"access":"operator","availability":"running",
+    "description":"Cancel a pending in-game scrolling notice.",
+    "inputSchema":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string","pattern":"^[1-9][0-9]*$"}},"required":["id"]}
+  },
+  "realm.stop": {
+    "handler": {"write": "stop"},
+    "access": "operator",
+    "availability": "running",
+    "description": "Request graceful shutdown. Online players receive a two-minute in-game warning before drain.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {}, "required": [], "type": "object"}
+  },
+  "realm.telemetry": {
+    "handler": {"read": "snapshot"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Read native runtime, persistence, network and SQL metrics.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {}, "required": [], "type": "object"}
+  },
+  "sakura.lines": {
+    "handler": {"read": "sakura"},
+    "access": "operator",
+    "availability": "running",
+    "description": "查看已接入的游戏线路、单线流量和 Sakura 账号总流量。仅限站长授权。",
+    "inputSchema": {"additionalProperties":false,"properties":{},"required":[],"type":"object"}
+  },
+  "sakura.manage": {
+    "handler": {"write": "sakura"},
+    "access": "operator",
+    "availability": "running",
+    "description": "编辑游戏线路备注或标记维护。需要查看线路权限，仅限站长授权。",
+    "inputSchema": {
+      "type":"object","additionalProperties":false,"required":["id","expected_revision","action"],
+      "properties":{
+        "id":{"type":"integer","minimum":1,"maximum":4294967295},
+        "expected_revision":{"type":"string","pattern":"^[0-9a-f]{64}$"},
+        "action":{"type":"string","enum":["note","maintenance"]},
+        "note":{"type":"string","maxLength":64},
+        "maintenance":{"type":"boolean"}
+      }
+    }
+  },
+  "delivery.manage": {
+    "handler": {"write": "delivery"},
+    "access": "operator",
+    "availability": "running",
+    "description": "查看和调整安卓与 PC 游戏文件的共享带宽及下载并发。",
+    "inputSchema": {
+      "type":"object","additionalProperties":false,"required":["action"],
+      "properties":{
+        "action":{"type":"string","enum":["status","set"]},
+        "expected_revision":{"type":"integer","minimum":1,"maximum":9007199254740990},
+        "bytes_per_second":{"type":"integer","minimum":262144,"maximum":1073741824},
+        "parallel":{"type":"integer","minimum":1,"maximum":12}
+      }
+    }
+  },
+  "mod.publish": {
+    "handler": {"write": "mod_publish"},
+    "access": "operator",
+    "availability": "running",
+    "description": "Inspect, upload and sign managed Mod releases including executable DLLs. Only the owner may grant this permission.",
+    "inputSchema": {
+      "type":"object","additionalProperties":false,"required":["action"],
+      "properties":{
+        "action":{"type":"string","enum":["status","chunk","publish"]},
+        "sequence":{"type":"integer","minimum":1,"maximum":9007199254740991},
+        "base_sequence":{"type":"integer","minimum":1,"maximum":9007199254740991},
+        "sha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},
+        "size":{"type":"integer","minimum":1,"maximum":67108864},
+        "offset":{"type":"integer","minimum":0,"maximum":67108863},
+        "data":{"type":"string","minLength":4,"maxLength":43692,"contentEncoding":"base64"},
+        "files":{"type":"array","minItems":3,"maxItems":256,"items":{
+          "type":"object","additionalProperties":false,"required":["path","type","sha256","size"],
+          "properties":{
+            "path":{"type":"string","minLength":1,"maxLength":250},
+            "type":{"type":"string","enum":["host","module","media","data"]},
+            "sha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},
+            "size":{"type":"integer","minimum":1,"maximum":67108864},
+            "module_id":{"type":"string","pattern":"^[A-Za-z0-9_.-]{1,96}$"},
+            "priority":{"type":"integer","minimum":-2147483648,"maximum":2147483647}
+          }
+        }}
+      },
+      "oneOf":[
+        {"properties":{"action":{"const":"status"},"sequence":{}},"additionalProperties":false},
+        {"properties":{"action":{"const":"chunk"}},"required":["sha256","size","offset","data"],"maxProperties":5},
+        {"properties":{"action":{"const":"publish"}},"required":["base_sequence","files"],"maxProperties":3}
+      ]
+    }
+  },
+  "release.publish": {
+    "handler": {"write": "release"},
+    "access": "owner",
+    "availability": "any",
+    "description": "Verify and publish the selected client package by its SHA-256.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"file": {"minLength": 1, "type": "string"}, "notes": {"minLength": 1, "type": "string"}, "sha256": {"minLength": 1, "type": "string"}, "version": {"minLength": 1, "type": "string"}}, "required": ["file", "version", "sha256", "notes"], "type": "object"}
+  },
+  "release.withdraw": {
+    "handler": {"write": "release"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Withdraw the launcher release. Supply its displayed version to reject stale requests.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"version": {"minLength": 1, "maxLength": 24, "type": "string"}}, "required": [], "type": "object"}
+  },
+  "reports.list": {
+    "handler": {"read": "reports"},
+    "access": "operator",
+    "availability": "any",
+    "description": "List player-submitted reports and their review status.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"before": {"minimum": 1, "type": "integer"}, "limit": {"maximum": 100, "minimum": 1, "type": "integer"}, "resolved": {"type": "boolean"}}, "required": [], "type": "object"}
+  },
+  "reports.resolve": {
+    "handler": {"write": "resolve_report"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Mark an existing player report as reviewed.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"id": {"minimum": 1, "type": "integer"}}, "required": ["id"], "type": "object"}
+  },
+  "resources.catalog": {
+    "handler": {"read": "configuration"},
+    "access": "operator",
+    "availability": "any",
+    "description": "List stock national client releases and whether their required deltas are installed.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {}, "required": [], "type": "object"}
+  },
+  "resources.get": {
+    "handler": {"read": "configuration"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Read the configured client resource version.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {}, "required": [], "type": "object"},
+    "versioned": true
+  },
+  "resources.features.reload": {
+    "handler":{"write":"configuration"},"access":"owner","availability":"running",
+    "description":"Validate the configured server artwork catalog and atomically publish its next generation.",
+    "inputSchema":{"type":"object","additionalProperties":false,"properties":{},"required":[]}
+  },
+  "resources.import": {
+    "handler": {"write": "configuration"},
+    "access": "owner",
+    "availability": "any",
+    "description": "Verify the contents of a local resource archive against the original files and import it.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"file": {"minLength": 1, "type": "string"}, "release": {"enum": ["2026-11-07-22-39-35", "2026-11-25-10-44-03", "2026-11-25-19-54-41"], "type": "string"}}, "required": ["release", "file"], "type": "object"}
+  },
+  "resources.set": {
+    "handler": {"write": "configuration"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Select an available verified client resource version.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"release": {"enum": ["auto", "2026-11-07-22-39-35", "2026-11-25-10-44-03", "2026-11-25-19-54-41"], "type": "string"}}, "required": ["release"], "type": "object"},
+    "versioned": true
+  },
+  "rewards.catalog": {
+    "handler": {"read": "rewards"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Search the supported mail or redemption reward catalogue.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"channel": {"enum": ["mail", "codes"], "type": "string"}, "group": {"minLength": 1, "type": "string"}, "offset": {"maximum": 1000000, "minimum": 0, "type": "integer"}, "query": {"minLength": 1, "type": "string"}}, "required": ["channel"], "type": "object"}
+  },
+  "rules.catalog": {
+    "handler": {"read": "configuration"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Available native dungeon star reward templates.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {}, "required": [], "type": "object"}
+  },
+  "rules.get": {
+    "handler": {"read": "actions"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Read the configured rules for the next realm startup.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {}, "required": [], "type": "object"},
+    "versioned": true
+  },
+  "rules.schedule": {
+    "handler": {"write": "rules"},
+    "access": "operator",
+    "availability": "any",
+    "description": "Record validated non-range gameplay rules for the next realm startup.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 1, "properties": {"activity_fragment_percent": {"type": "integer"}, "activity_fragment_quantity": {"type": "integer"}, "dungeon_star_reward_id": {"type": "integer"}, "enable_collapse_rooms": {"type": "integer"}, "fishing_min_level": {"type": "integer"}, "home_furniture_limit": {"type": "integer"}, "home_furniture_point_limit": {"type": "integer", "minimum": 0, "maximum": 2147483647}, "monster_gift_percent": {"type": "integer"}, "mp_team_limit": {"type": "integer"}, "mp_team_members": {"type": "integer"}, "mp_team_name_length": {"type": "integer"}, "ordinary_ground_drop_percent": {"type": "integer"}, "public_furniture_limit": {"type": "integer"}, "public_furniture_point_limit": {"type": "integer", "minimum": 0, "maximum": 2147483647}, "public_furniture_point_overrides": {"type": "object", "properties": {"1000": {"type": "object", "patternProperties": {"^[1-9][0-9]*$": {"type": "integer", "minimum": 0, "maximum": 2147483647}}, "additionalProperties": false}, "9999": {"type": "object", "patternProperties": {"^[1-9][0-9]*$": {"type": "integer", "minimum": 0, "maximum": 2147483647}}, "additionalProperties": false}}, "additionalProperties": false}, "public_furniture_scope": {"enum": ["channel", "realm"], "type": "string"}, "starter_teachable_actions": {"type": "integer"}, "visitor_furniture_limit": {"type": "integer"}}, "required": [], "type": "object"},
+    "versioned": true
+  },
+  "rules.set": {
+    "handler": {"offline": "rules"},
+    "access": "owner",
+    "availability": "stopped",
+    "description": "Change range, identity and gameplay rules while the realm is stopped.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 1, "properties": {"activity_fragment_percent": {"type": "integer"}, "activity_fragment_quantity": {"type": "integer"}, "dungeon_star_reward_id": {"type": "integer"}, "enable_collapse_rooms": {"type": "integer"}, "fishing_min_level": {"type": "integer"}, "game_connections": {"type": "integer"}, "home_furniture_limit": {"type": "integer"}, "home_furniture_point_limit": {"type": "integer", "minimum": 0, "maximum": 2147483647}, "monster_gift_percent": {"type": "integer"}, "mp_team_limit": {"type": "integer"}, "mp_team_members": {"type": "integer"}, "mp_team_name_length": {"type": "integer"}, "ordinary_ground_drop_percent": {"type": "integer"}, "public_furniture_limit": {"type": "integer"}, "public_furniture_point_limit": {"type": "integer", "minimum": 0, "maximum": 2147483647}, "public_furniture_point_overrides": {"type": "object", "properties": {"1000": {"type": "object", "patternProperties": {"^[1-9][0-9]*$": {"type": "integer", "minimum": 0, "maximum": 2147483647}}, "additionalProperties": false}, "9999": {"type": "object", "patternProperties": {"^[1-9][0-9]*$": {"type": "integer", "minimum": 0, "maximum": 2147483647}}, "additionalProperties": false}}, "additionalProperties": false}, "public_furniture_scope": {"enum": ["channel", "realm"], "type": "string"}, "public_max": {"type": "integer"}, "public_min": {"type": "integer"}, "starter_teachable_actions": {"type": "integer"}, "uid_start": {"type": "integer"}, "visitor_furniture_limit": {"type": "integer"}, "world_max": {"type": "integer"}, "world_min": {"type": "integer"}}, "required": [], "type": "object"}
+  },
+  "state.backup": {
+    "handler": {"offline": "backup"},
+    "access": "owner",
+    "availability": "stopped",
+    "description": "Back up the stopped realm database to a new custom-format PostgreSQL archive.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"archive": {"minLength": 1, "type": "string"}}, "required": ["archive"], "type": "object"}
+  },
+  "state.restore": {
+    "handler": {"offline": "restore"},
+    "access": "owner",
+    "availability": "stopped",
+    "description": "Restore a trusted realm archive into an empty stopped PostgreSQL database.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"archive": {"minLength": 1, "type": "string"}}, "required": ["archive"], "type": "object"}
+  },
+  "update-warning": {
+    "handler": {"write": "warn"},
+    "access": "owner",
+    "availability": "running",
+    "description": "Warn all currently online players of a realm update in two minutes.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"operation_id": {"pattern": "^[a-f0-9]{32}$", "type": "string"}}, "required": ["operation_id"], "type": "object"}
+  }
+}

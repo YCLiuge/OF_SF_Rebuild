@@ -1,0 +1,19 @@
+{
+  "binary_sha256": "5b5936fc716199bfc17437f993654e1152bfbbe8c86ee463e487ed7a4c58c462",
+  "checks": [
+    {
+      "name": "public emoji relay",
+      "exit_code": 0,
+      "seconds": 6.02
+    },
+    {
+      "name": "native_story",
+      "exit_code": 0,
+      "seconds": 31.34
+    }
+  ],
+  "relay_sha256": {
+    "of-mod-service.exe": "baaf8323c9661ba9bf1b0fbdc1ead8394f6da20614f7f386d1787abe352a280b",
+    "rebuild-mod-ingress.exe": "3645695b84a4b8d7ffc54d160c637be1a33fce5ff3f591fde34e7968321a1b3b"
+  }
+}

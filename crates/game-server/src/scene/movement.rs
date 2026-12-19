@@ -1,0 +1,124 @@
+use super::*;
+use messages::{ActorRecord, MotionFrame, MovementActor, MovementNotice, Record, RecordReq};
+
+impl Scene {
+    pub(super) fn record(&self, peer: &Peer, packet: &Packet) -> io::Result<()> {
+        let entry = self.entry(peer)?;
+        let cursor = entry.cursor.lock().unwrap();
+        let (key, room) = cursor.location.as_ref().ok_or_else(gone)?;
+        let uid = peer.player.uid;
+        let team = peer.room_team();
+        let (lead_id, projection) = {
+            let mut room = room.lock().unwrap();
+            let member = room.members.get_mut(&uid).ok_or_else(gone)?;
+            if packet.packet_id != 0
+                && member.last_record.as_ref().is_some_and(|(id, body)| {
+                    *id == packet.packet_id && *body == packet.body
+                })
+            {
+                crate::telemetry::action_repeat(uid, 1203);
+                return Ok(());
+            }
+            let party = member.view.team.as_ref();
+            let lead_id = party.and_then(|team| team.char1.as_ref()).ok_or_else(gone)?.char_id;
+            (lead_id, crate::profile::roster::LegacyTeam::new(party))
+        };
+        // The cursor pins this sender's room. Decode outside the room lock so
+        // unrelated players can update their movement in parallel.
+        let raw = RecordReq::decode(packet.body.clone()).map_err(bad)?.data;
+        let record = Record::decode(raw.clone()).map_err(bad)?;
+        let mut has_lead = false;
+        let (mut new_position, mut new_rotation) = (None, None);
+        let mut may_need_projection = projection.changes() || record.actors.len() > 1;
+        // A single recorder can contain more than one sample for the same
+        // character. Resolve each axis of the pose from its latest sample.
+        for actor in record.actors.into_iter().rev() {
+            let actor = ActorRecord::decode(actor).map_err(bad)?;
+            may_need_projection |= crate::profile::roster::hidden(actor.char_id);
+            if actor.char_id != lead_id {
+                continue;
+            }
+            has_lead = true;
+            let (mut position, mut rotation) = (actor.pos, actor.rot);
+            // Batches can report the last genuine movement in an inner sample.
+            for frame in actor.frames.into_iter().rev() {
+                if position.is_some() && rotation.is_some() {
+                    break;
+                }
+                let frame = MotionFrame::decode(frame).map_err(bad)?;
+                if frame.kind == 1 && !frame.stationary {
+                    if position.is_none() {
+                        position = frame.pos;
+                    }
+                    if rotation.is_none() {
+                        rotation = frame.rot;
+                    }
+                }
+            }
+            if new_position.is_none() {
+                new_position = position.map(pb::Vector3::decode).transpose().map_err(bad)?;
+            }
+            if new_rotation.is_none() {
+                new_rotation = rotation.map(pb::Vector3::decode).transpose().map_err(bad)?;
+            }
+            if new_position.is_some() && new_rotation.is_some() {
+                break;
+            }
+        }
+        // Keep the entire recorder body, including unfamiliar fields and tag order;
+        // the outer actor ID is supplied exclusively by this authenticated socket.
+        let wire_uid = crate::identities::wire_id(uid);
+        let make_notice = |raw| {
+            crate::network::Broadcast::from_wire_ids(
+                1206,
+                wire(MovementNotice {
+                    status: 1,
+                    data: Some(MovementActor {
+                        player_id: wire_uid,
+                        data: raw,
+                    }),
+                }),
+            )
+        };
+        let notice = make_notice(raw.clone());
+        if !notice.fits_wire() {
+            crate::telemetry::oversized_recorder(uid);
+            return Ok(());
+        }
+        let projected = if may_need_projection {
+            crate::profile::roster::movement(&raw, &projection).map(|data| data.map(make_notice))
+        } else {
+            Ok(None)
+        };
+        let mut room = room.lock().unwrap();
+        // A Mod recorder that is opaque to legacy projection can still be
+        // delivered untouched to a room containing only restored clients.
+        let legacy = match projected {
+            Ok(notice) => notice,
+            Err(error) if room.audience(team, None).any(|member| !member.restored) => {
+                return Err(bad(error))
+            }
+            Err(_) => None,
+        };
+        let member = room.members.get_mut(&uid).ok_or_else(gone)?;
+        let lead = member.view.team.as_mut().and_then(|t| t.char1.as_mut()).ok_or_else(gone)?;
+        lead.pos = new_position.or(lead.pos);
+        lead.rot = new_rotation.or(lead.rot);
+        // Packet zero and different sequence IDs can carry legitimate new
+        // animation events, even when the current position is identical.
+        member.last_record = (packet.packet_id != 0 && packet.body.len() <= 4096)
+            .then(|| (packet.packet_id, packet.body.clone()));
+        if has_lead {
+            cursor.ready(&room, *key, peer)?;
+        }
+        let recipients = room.offer_views(team, None, &notice, legacy.as_ref());
+        drop(room);
+        if key.0 == 1 && cursor.instance.is_none() {
+            if let Some(pos) = new_position {
+                peer.story_battle.moved(peer, pos)?;
+            }
+        }
+        crate::telemetry::room_fanout(uid, 1206, recipients);
+        Ok(())
+    }
+}

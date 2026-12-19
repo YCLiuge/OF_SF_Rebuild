@@ -1,0 +1,447 @@
+[
+  {
+    "build": "candidate",
+    "players": 160,
+    "room_size": 40,
+    "target_hz": 20,
+    "rounds": 100,
+    "seconds": 10.06,
+    "exit_code": 0,
+    "result": {
+      "actual_rps": 9592.0,
+      "admission_seconds": 1.6849509999999999,
+      "completed_requests": 48000,
+      "latency": {
+        "action": {
+          "actual_ms": {
+            "max": 7.682,
+            "p50": 1.024,
+            "p95": 3.918,
+            "p99": 5.466
+          },
+          "scheduled_ms": {
+            "max": 22.598,
+            "p50": 5.882,
+            "p95": 15.199,
+            "p99": 16.992
+          }
+        },
+        "movement": {
+          "actual_ms": {
+            "max": 9.994,
+            "p50": 2.202,
+            "p95": 5.208,
+            "p99": 6.709
+          },
+          "scheduled_ms": {
+            "max": 22.524,
+            "p50": 4.956,
+            "p95": 13.556,
+            "p99": 17.019
+          }
+        },
+        "pose": {
+          "actual_ms": {
+            "max": 10.353,
+            "p50": 1.341,
+            "p95": 4.216,
+            "p99": 5.651
+          },
+          "scheduled_ms": {
+            "max": 21.553,
+            "p50": 6.519,
+            "p95": 14.781,
+            "p99": 16.786
+          }
+        }
+      },
+      "mode": "scene-actions",
+      "players": 160,
+      "room_size": 40,
+      "rounds": 100,
+      "send_lag_ms": {
+        "max": 15.89,
+        "p50": 3.576,
+        "p95": 12.518,
+        "p99": 14.127
+      },
+      "steady_seconds": 5.0042172,
+      "target_rps": 9600,
+      "verified_action_deliveries": 166400,
+      "verified_movement_deliveries": 640000,
+      "verified_pose_deliveries": 166400,
+      "admission_and_load": {
+        "wall_seconds": 6.812,
+        "server_cpu_seconds": 0.641,
+        "driver_cpu_seconds": 0.344,
+        "postgres": {
+          "commits": 3876,
+          "rollbacks": 1,
+          "buffer_hits": 348703,
+          "blocks_read": 114,
+          "rows_inserted": 12037,
+          "rows_updated": 1052,
+          "temp_bytes": 0
+        }
+      },
+      "checked_settings": 0,
+      "checked_positions": 160,
+      "binaries_sha256": {
+        "of-game-server.exe": "5b5936fc716199bfc17437f993654e1152bfbbe8c86ee463e487ed7a4c58c462",
+        "native_load.exe": "8c986337a9bbcde301566498c17394183ba419de1ade912aff130389082363d3"
+      },
+      "settings_preseeded": false,
+      "postgres_settings": {
+        "version": "17.10",
+        "fsync": "off",
+        "synchronous_commit": "on",
+        "full_page_writes": "on"
+      },
+      "scheduler": {
+        "logical_cpus": 20,
+        "worker_threads": 4,
+        "source": "--workers"
+      },
+      "pg_connections": 32,
+      "cold_admission_parallelism": 96,
+      "ticket_issuance": "preseeded in disposable database",
+      "transport": "public TLS loopback"
+    }
+  },
+  {
+    "build": "candidate",
+    "players": 400,
+    "room_size": 40,
+    "target_hz": 20,
+    "rounds": 100,
+    "seconds": 10.66,
+    "exit_code": 0,
+    "result": {
+      "actual_rps": 23973.0,
+      "admission_seconds": 2.0550728,
+      "completed_requests": 120000,
+      "latency": {
+        "action": {
+          "actual_ms": {
+            "max": 28.141,
+            "p50": 2.079,
+            "p95": 9.732,
+            "p99": 14.583
+          },
+          "scheduled_ms": {
+            "max": 39.379,
+            "p50": 5.303,
+            "p95": 19.266,
+            "p99": 24.768
+          }
+        },
+        "movement": {
+          "actual_ms": {
+            "max": 25.308,
+            "p50": 3.652,
+            "p95": 11.26,
+            "p99": 16.282
+          },
+          "scheduled_ms": {
+            "max": 34.907,
+            "p50": 4.646,
+            "p95": 15.005,
+            "p99": 22.047
+          }
+        },
+        "pose": {
+          "actual_ms": {
+            "max": 29.39,
+            "p50": 2.382,
+            "p95": 11.076,
+            "p99": 18.601
+          },
+          "scheduled_ms": {
+            "max": 41.99,
+            "p50": 6.436,
+            "p95": 16.862,
+            "p99": 23.875
+          }
+        }
+      },
+      "mode": "scene-actions",
+      "players": 400,
+      "room_size": 40,
+      "rounds": 100,
+      "send_lag_ms": {
+        "max": 19.274,
+        "p50": 1.099,
+        "p95": 12.551,
+        "p99": 15.447
+      },
+      "steady_seconds": 5.0055624,
+      "target_rps": 24000,
+      "verified_action_deliveries": 416000,
+      "verified_movement_deliveries": 1600000,
+      "verified_pose_deliveries": 416000,
+      "admission_and_load": {
+        "wall_seconds": 7.188,
+        "server_cpu_seconds": 1.594,
+        "driver_cpu_seconds": 0.391,
+        "postgres": {
+          "commits": 9041,
+          "rollbacks": 0,
+          "buffer_hits": 665946,
+          "blocks_read": 107,
+          "rows_inserted": 23263,
+          "rows_updated": 2483,
+          "temp_bytes": 0
+        }
+      },
+      "checked_settings": 0,
+      "checked_positions": 400,
+      "binaries_sha256": {
+        "of-game-server.exe": "5b5936fc716199bfc17437f993654e1152bfbbe8c86ee463e487ed7a4c58c462",
+        "native_load.exe": "8c986337a9bbcde301566498c17394183ba419de1ade912aff130389082363d3"
+      },
+      "settings_preseeded": false,
+      "postgres_settings": {
+        "version": "17.10",
+        "fsync": "off",
+        "synchronous_commit": "on",
+        "full_page_writes": "on"
+      },
+      "scheduler": {
+        "logical_cpus": 20,
+        "worker_threads": 4,
+        "source": "--workers"
+      },
+      "pg_connections": 32,
+      "cold_admission_parallelism": 96,
+      "ticket_issuance": "preseeded in disposable database",
+      "transport": "public TLS loopback"
+    }
+  },
+  {
+    "build": "candidate",
+    "players": 800,
+    "room_size": 20,
+    "target_hz": 20,
+    "rounds": 100,
+    "seconds": 11.69,
+    "exit_code": 0,
+    "result": {
+      "actual_rps": 47876.0,
+      "admission_seconds": 2.97213,
+      "completed_requests": 240000,
+      "latency": {
+        "action": {
+          "actual_ms": {
+            "max": 76.646,
+            "p50": 16.281,
+            "p95": 36.185,
+            "p99": 47.401
+          },
+          "scheduled_ms": {
+            "max": 77.795,
+            "p50": 17.191,
+            "p95": 37.097,
+            "p99": 48.317
+          }
+        },
+        "movement": {
+          "actual_ms": {
+            "max": 72.913,
+            "p50": 18.344,
+            "p95": 38.921,
+            "p99": 47.18
+          },
+          "scheduled_ms": {
+            "max": 74.21,
+            "p50": 19.312,
+            "p95": 39.917,
+            "p99": 48.525
+          }
+        },
+        "pose": {
+          "actual_ms": {
+            "max": 67.589,
+            "p50": 12.719,
+            "p95": 38.318,
+            "p99": 46.944
+          },
+          "scheduled_ms": {
+            "max": 68.421,
+            "p50": 13.716,
+            "p95": 39.391,
+            "p99": 48.319
+          }
+        }
+      },
+      "mode": "scene-actions",
+      "players": 800,
+      "room_size": 20,
+      "rounds": 100,
+      "send_lag_ms": {
+        "max": 12.086,
+        "p50": 0.894,
+        "p95": 1.596,
+        "p99": 3.407
+      },
+      "steady_seconds": 5.0129254,
+      "target_rps": 48000,
+      "verified_action_deliveries": 416000,
+      "verified_movement_deliveries": 1600000,
+      "verified_pose_deliveries": 416000,
+      "admission_and_load": {
+        "wall_seconds": 8.203,
+        "server_cpu_seconds": 2.984,
+        "driver_cpu_seconds": 1.25,
+        "postgres": {
+          "commits": 17547,
+          "rollbacks": 0,
+          "buffer_hits": 1143640,
+          "blocks_read": 114,
+          "rows_inserted": 42063,
+          "rows_updated": 4883,
+          "temp_bytes": 0
+        }
+      },
+      "checked_settings": 0,
+      "checked_positions": 800,
+      "binaries_sha256": {
+        "of-game-server.exe": "5b5936fc716199bfc17437f993654e1152bfbbe8c86ee463e487ed7a4c58c462",
+        "native_load.exe": "8c986337a9bbcde301566498c17394183ba419de1ade912aff130389082363d3"
+      },
+      "settings_preseeded": false,
+      "postgres_settings": {
+        "version": "17.10",
+        "fsync": "off",
+        "synchronous_commit": "on",
+        "full_page_writes": "on"
+      },
+      "scheduler": {
+        "logical_cpus": 20,
+        "worker_threads": 4,
+        "source": "--workers"
+      },
+      "pg_connections": 32,
+      "cold_admission_parallelism": 96,
+      "ticket_issuance": "preseeded in disposable database",
+      "transport": "public TLS loopback"
+    }
+  },
+  {
+    "build": "candidate",
+    "players": 800,
+    "room_size": 40,
+    "target_hz": 20,
+    "rounds": 100,
+    "seconds": 12.08,
+    "exit_code": 0,
+    "result": {
+      "actual_rps": 47784.0,
+      "admission_seconds": 3.1678268,
+      "completed_requests": 240000,
+      "latency": {
+        "action": {
+          "actual_ms": {
+            "max": 124.109,
+            "p50": 23.664,
+            "p95": 51.102,
+            "p99": 66.84
+          },
+          "scheduled_ms": {
+            "max": 124.704,
+            "p50": 24.586,
+            "p95": 52.049,
+            "p99": 67.792
+          }
+        },
+        "movement": {
+          "actual_ms": {
+            "max": 106.88,
+            "p50": 24.433,
+            "p95": 49.777,
+            "p99": 66.079
+          },
+          "scheduled_ms": {
+            "max": 107.49,
+            "p50": 25.326,
+            "p95": 50.705,
+            "p99": 66.992
+          }
+        },
+        "pose": {
+          "actual_ms": {
+            "max": 123.11,
+            "p50": 17.488,
+            "p95": 51.299,
+            "p99": 67.311
+          },
+          "scheduled_ms": {
+            "max": 123.899,
+            "p50": 18.403,
+            "p95": 52.258,
+            "p99": 68.298
+          }
+        }
+      },
+      "mode": "scene-actions",
+      "players": 800,
+      "room_size": 40,
+      "rounds": 100,
+      "send_lag_ms": {
+        "max": 7.695,
+        "p50": 0.902,
+        "p95": 1.599,
+        "p99": 2.284
+      },
+      "steady_seconds": 5.0225596,
+      "target_rps": 48000,
+      "verified_action_deliveries": 832000,
+      "verified_movement_deliveries": 3200000,
+      "verified_pose_deliveries": 832000,
+      "admission_and_load": {
+        "wall_seconds": 8.437,
+        "server_cpu_seconds": 2.359,
+        "driver_cpu_seconds": 0.703,
+        "postgres": {
+          "commits": 17535,
+          "rollbacks": 1,
+          "buffer_hits": 1145614,
+          "blocks_read": 121,
+          "rows_inserted": 42114,
+          "rows_updated": 4889,
+          "temp_bytes": 0
+        }
+      },
+      "checked_settings": 0,
+      "checked_positions": 800,
+      "binaries_sha256": {
+        "of-game-server.exe": "5b5936fc716199bfc17437f993654e1152bfbbe8c86ee463e487ed7a4c58c462",
+        "native_load.exe": "8c986337a9bbcde301566498c17394183ba419de1ade912aff130389082363d3"
+      },
+      "settings_preseeded": false,
+      "postgres_settings": {
+        "version": "17.10",
+        "fsync": "off",
+        "synchronous_commit": "on",
+        "full_page_writes": "on"
+      },
+      "scheduler": {
+        "logical_cpus": 20,
+        "worker_threads": 4,
+        "source": "--workers"
+      },
+      "pg_connections": 32,
+      "cold_admission_parallelism": 96,
+      "ticket_issuance": "preseeded in disposable database",
+      "transport": "public TLS loopback"
+    }
+  },
+  {
+    "build": "candidate",
+    "players": 800,
+    "room_size": 80,
+    "target_hz": 20,
+    "rounds": 100,
+    "seconds": 7.36,
+    "exit_code": 1
+  }
+]
