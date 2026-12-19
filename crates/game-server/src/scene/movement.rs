@@ -12,15 +12,19 @@ impl Scene {
             let mut room = room.lock().unwrap();
             let member = room.members.get_mut(&uid).ok_or_else(gone)?;
             if packet.packet_id != 0
-                && member.last_record.as_ref().is_some_and(|(id, body)| {
-                    *id == packet.packet_id && *body == packet.body
-                })
+                && member
+                    .last_record
+                    .as_ref()
+                    .is_some_and(|(id, body)| *id == packet.packet_id && *body == packet.body)
             {
                 crate::telemetry::action_repeat(uid, 1203);
                 return Ok(());
             }
             let party = member.view.team.as_ref();
-            let lead_id = party.and_then(|team| team.char1.as_ref()).ok_or_else(gone)?.char_id;
+            let lead_id = party
+                .and_then(|team| team.char1.as_ref())
+                .ok_or_else(gone)?
+                .char_id;
             (lead_id, crate::profile::roster::LegacyTeam::new(party))
         };
         // The cursor pins this sender's room. Decode outside the room lock so
@@ -28,6 +32,7 @@ impl Scene {
         let raw = RecordReq::decode(packet.body.clone()).map_err(bad)?.data;
         let record = Record::decode(raw.clone()).map_err(bad)?;
         let mut has_lead = false;
+        let mut casts = 0u32;
         let (mut new_position, mut new_rotation) = (None, None);
         let mut may_need_projection = projection.changes() || record.actors.len() > 1;
         // A single recorder can contain more than one sample for the same
@@ -38,6 +43,9 @@ impl Scene {
             if actor.char_id != lead_id {
                 continue;
             }
+            // Count the controlled character only. Other party members can
+            // act autonomously while the player is moving.
+            casts = casts.saturating_add(skill_casts(&actor.frames));
             has_lead = true;
             let (mut position, mut rotation) = (actor.pos, actor.rot);
             // Batches can report the last genuine movement in an inner sample.
@@ -61,12 +69,12 @@ impl Scene {
             if new_rotation.is_none() {
                 new_rotation = rotation.map(pb::Vector3::decode).transpose().map_err(bad)?;
             }
-            if new_position.is_some() && new_rotation.is_some() {
-                break;
-            }
         }
         // Keep the entire recorder body, including unfamiliar fields and tag order;
         // the outer actor ID is supplied exclusively by this authenticated socket.
+        if !peer.moderation.cast(peer, casts) {
+            return Ok(());
+        }
         let wire_uid = crate::identities::wire_id(uid);
         let make_notice = |raw| {
             crate::network::Broadcast::from_wire_ids(
@@ -101,7 +109,12 @@ impl Scene {
             Err(_) => None,
         };
         let member = room.members.get_mut(&uid).ok_or_else(gone)?;
-        let lead = member.view.team.as_mut().and_then(|t| t.char1.as_mut()).ok_or_else(gone)?;
+        let lead = member
+            .view
+            .team
+            .as_mut()
+            .and_then(|t| t.char1.as_mut())
+            .ok_or_else(gone)?;
         lead.pos = new_position.or(lead.pos);
         lead.rot = new_rotation.or(lead.rot);
         // Packet zero and different sequence IDs can carry legitimate new
@@ -121,4 +134,28 @@ impl Scene {
         crate::telemetry::room_fanout(uid, 1206, recipients);
         Ok(())
     }
+}
+
+// eUnitSyncRecorderType.操作 = 2, eUnitSyncCommandType.释放技能 = 1.
+// Skip normal frames without a command tag. A custom recorder remains opaque
+// if this optional observation cannot be decoded.
+fn skill_casts(frames: &[Bytes]) -> u32 {
+    let mut count = 0u32;
+    let mut last = None;
+    for raw in frames {
+        if !raw.contains(&0x70) {
+            continue;
+        }
+        let Ok(frame) = MotionFrame::decode(raw.clone()) else {
+            continue;
+        };
+        if frame.kind == 2
+            && frame.command_type == 1
+            && (frame.frame_stamp == 0 || last != Some(frame.frame_stamp))
+        {
+            count = count.saturating_add(1);
+            last = Some(frame.frame_stamp);
+        }
+    }
+    count
 }

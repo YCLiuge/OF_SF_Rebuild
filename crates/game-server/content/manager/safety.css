@@ -1,0 +1,73 @@
+/* Adapt to the workbench width as well as to the collapsible navigation. */
+.safety-panel { container-type:inline-size; }
+.safety-form {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:20px; margin-top:14px;
+  --safety-grid:minmax(110px,1.1fr) minmax(202px,1.4fr) repeat(2,minmax(95px,.8fr)) minmax(150px,1.25fr);
+}
+.safety-intro {
+  display:flex; align-items:flex-start; gap:9px; padding:12px 14px;
+  background:var(--accent-soft); color:var(--accent-fg); border-radius:var(--radius-sm); font-size:13px;
+}
+.safety-intro svg { flex:none; margin-top:1px; }
+.safety-intro p { color:var(--ink-secondary); margin-top:3px; }
+.safety-section h3 { font-size:15px; font-weight:650; }
+.safety-section > .muted-note { margin-top:4px; }
+.safety-chat {
+  display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:14px 16px;
+  padding:14px; background:var(--soft); border:1px solid var(--line);
+  border-radius:var(--radius-sm); margin-top:10px;
+}
+.safety-chat-field, .safety-type, .safety-limit {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:4px; font-size:13px;
+}
+.safety-unit { display:flex; align-items:center; gap:6px; }
+.safety-unit > span { flex:none; color:var(--muted); font-size:12px; }
+.safety-chat-field.edited > span:first-child, .safety-row.edited strong { color:var(--accent-fg); font-weight:650; }
+.safety-form input, .safety-form select { font-size:13px; padding:7px 9px; min-height:36px; }
+.safety-form input { font-variant-numeric:tabular-nums; }
+.safety-form :is(input,select):disabled { opacity:1; color:var(--ink-secondary); }
+.safety-form input[aria-invalid=true] { border-color:var(--danger); background:var(--danger-soft); }
+.safety-form .safety-hint { font-size:12px; color:var(--danger); grid-column:1/-1; }
+.safety-columns, .safety-row {
+  display:grid; align-items:center; grid-template-columns:var(--safety-grid); gap:8px 14px;
+  border-bottom:1px solid var(--line); padding:10px 12px;
+}
+.safety-columns { font-size:12px; color:var(--muted); background:var(--soft); margin-top:10px; }
+.safety-row.edited { box-shadow:inset 3px 0 var(--accent); background:var(--accent-soft); }
+.safety-row .safety-type { gap:1px; }
+.safety-row[data-mode=off] select { color:var(--warn); background:var(--warn-soft); border-color:var(--warn-border); }
+.safety-slot:has(.safety-limit:not([hidden])) > span, .safety-limit > span { display:none; }
+.safety-default { font-size:12px; color:var(--muted); }
+.safety-notes { font-size:13px; color:var(--muted); margin-top:10px; }
+.safety-notes summary { color:var(--accent-fg); padding:5px 0; width:fit-content; }
+.safety-notes ul { margin:2px 0 0; padding-inline-start:22px; line-height:1.8; }
+.safety-controls { display:flex; flex-wrap:wrap; justify-content:space-between; gap:10px; align-items:center; }
+.safety-diff > div { display:grid; grid-template-columns:minmax(0,1fr); padding:10px 0; border-top:1px solid var(--line); font-size:13px; }
+.safety-next { color:var(--accent-fg); font-weight:550; }
+@container (max-width:790px) {
+  .safety-chat { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .safety-columns { display:none; }
+  .safety-row { grid-template-columns:minmax(90px,1fr) minmax(190px,1.8fr) repeat(2,minmax(80px,1fr)); gap:5px 10px; padding:12px 6px; }
+  .safety-limit > span { display:block; font-size:12px; color:var(--muted); }
+  .safety-default { grid-column:1/-1; }
+  .safety-default::before { content:'推荐值　'; }
+  .safety-form input, .safety-form select, .safety-form button { min-height:40px; }
+}
+@container (max-width:545px) {
+  .safety-chat { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; padding:12px 10px; }
+  .safety-row { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px 12px; }
+  .safety-row.edited { padding-inline:10px; }
+  .safety-type { grid-column:1/-1; display:flex; align-items:center; gap:8px; justify-content:space-between; }
+  .safety-row select { grid-column:1/-1; }
+  .safety-slot:has(.safety-limit[hidden]) { align-self:end; min-height:40px; display:flex; align-items:center; }
+  .safety-form .row-actions { justify-content:flex-start; }
+  .safety-chat-field, .safety-form input { font-size:13px; }
+}
+@media (min-width:681px) and (max-width:960px) {
+  .duty-tabs:has(.seg-tab:nth-child(7)) .seg-tab { padding-inline:7px; }
+}
+@media (max-width:680px) {
+  .duty-tabs:has(.seg-tab:nth-child(7)) { display:flex; }
+  .duty-tabs:has(.seg-tab:nth-child(7)) .seg-tab { flex:1 1 21%; }
+  .duty-tabs:has(.seg-tab:nth-child(7)) .seg-tab:has(.tag:not([hidden])) { flex-basis:30%; }
+}

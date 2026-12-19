@@ -59,7 +59,8 @@ def run(game_exe, mod_exe, legacy, protoc, tls=False, service_fixture_root=None,
     fixture = "mod_bridge_" + uuid4().hex
     dsn = urlunsplit(urlsplit(base)._replace(path="/" + fixture))
     pipe = rf"\\.\pipe\{fixture}"
-    game, http, ws_port, public, realtime_port, content_port, restored_rt, restored_content, old_gateway = test_ports(9)
+    (game, http, ws_port, public, realtime_port, content_port, restored_rt,
+     restored_content, old_gateway, manager) = test_ports(10)
     sequence = count(10001)
     of_rebuild.load_legacy(legacy)
     sys.path.insert(0, str(legacy / "tests"))
@@ -187,7 +188,11 @@ def run(game_exe, mod_exe, legacy, protoc, tls=False, service_fixture_root=None,
                 (realtime_port, content_port, restored_rt, restored_content),
             )
         else:
-            start("game", game_args, public if tls else http)
+            game_env = env.copy()
+            if relay_ingress:
+                owner = secrets.token_urlsafe(32)
+                game_env.update(OF_ADMIN_PORT=str(manager), OF_ADMIN_TOKEN=owner)
+            start("game", game_args, public if tls else http, game_env)
             tcp_relay = restored_rt if relay_ingress else 0
             stop_mod = start("mod", [mod_exe, "realtime", "--listen", f"127.0.0.1:{tcp_relay}",
                                      "--ws-listen", f"127.0.0.1:{ws_port}"], ws_port)
@@ -344,6 +349,19 @@ asyncio.run(main())
             from rust_mod_relay import check_role_binding_compatibility, exercise
             check_role_binding_compatibility(ipc)
 
+            def mute(active):
+                body = {"account_ref": control["slot"]}
+                if active:
+                    body.update(reason="isolated relay fixture", duration_seconds=300)
+                operation = "accounts.mute" if active else "accounts.unmute"
+                with closing(HTTPConnection("127.0.0.1", manager, timeout=8)) as client:
+                    client.request("POST", "/admin/v1/operations/" + operation, json.dumps(body),
+                                   {"Content-Type": "application/json", "Authorization": "Bearer " + owner})
+                    response = client.getresponse()
+                    assert response.status == 200, (operation, response.status)
+                    reply = json.loads(response.read())
+                    assert reply["ok"] and reply["result"]["muted"] == active
+
             def move(label, scene=9999, stream=b):
                 changed = game_call(stream, MsgId.ChangeSceneChannelReq,
                                     pb.ChangeSceneChannelReq(scene_id=scene, channel_label=label),
@@ -389,7 +407,7 @@ asyncio.run(main())
             assert names == ("模组Alice", "模组Bob")
             assert channels[author][0] == channels[bob][0] > 0
             exercise(player, session, post, bind, public, old_gateway, control, other, channels[bob],
-                     move, social, names, tcp_relay, (author, bob))
+                     move, social, names, tcp_relay, (author, bob), mute)
             if android_relay:
                 from hashlib import sha256
                 cert = ssl.PEM_cert_to_DER_cert((certs / "server.pem").read_text(encoding="ascii"))
@@ -453,13 +471,19 @@ asyncio.run(main())
             assert result.request_id == id
             return result
 
-        # The service can exit before the game has finished draining its old pipe instance.
-        # Retry only the credential-free Hello. No bind ticket or command is ever replayed.
-        deadline = monotonic() + 5
+        # The old instance can still drain during the process handoff. Allow
+        # one listener retry interval (10 s). Never replay tickets or commands.
+        deadline = monotonic() + 15
         while True:
-            win32pipe.WaitNamedPipe(pipe, max(1, int(1000 * (deadline - monotonic()))))
-            handle = win32file.CreateFile(pipe, 0xC0000000, 0, None, win32file.OPEN_EXISTING,
-                                          0x00110000, None)
+            try:
+                win32pipe.WaitNamedPipe(pipe, max(1, int(1000 * (deadline - monotonic()))))
+                handle = win32file.CreateFile(pipe, 0xC0000000, 0, None, win32file.OPEN_EXISTING,
+                                              0x00110000, None)
+            except win32file.error as error:
+                if error.winerror not in (2, 231) or monotonic() >= deadline:
+                    raise
+                sleep(.05)
+                continue
             ipc_ids = count(1)
             try:
                 welcome = pipe_call(hello=ipc.Hello(major_version=1, expected_realm_id=fixture))
@@ -480,6 +504,11 @@ asyncio.run(main())
         second = pipe_call(bind_role=ipc.BindRole(ticket=ticket(b, read_caps))).role_binding
         assert not first.public_chat_send_scopes and not second.public_chat_send_scopes
         assert (first.role_uid, second.role_uid) == (author, bob)
+        check = ipc.CheckRelaySpeech(binding_id=first.binding_id, channel_id=channels[author][0],
+                                     access_generation=1, fingerprint=bytes(32))
+        assert pipe_call(check_relay_speech=check).failure.code == ipc.ERROR_CODE_PERMISSION_DENIED
+        check.fingerprint = bytes(31)
+        assert pipe_call(check_relay_speech=check).failure.code == ipc.ERROR_CODE_INVALID_ARGUMENT
         snapshot = pipe_call(watch_room=ipc.WatchRoom(binding_id=first.binding_id)).room_watch_started
         assert {m.role_uid for m in snapshot.snapshot.members} == {author, bob}
         shared = pipe_call(watch_room=ipc.WatchRoom(binding_id=second.binding_id)).room_watch_started
@@ -495,9 +524,23 @@ asyncio.run(main())
         assert receive_ipc().binding_scope_update.HasField("ended")
         ended = receive_ipc().event
         assert ended.watch_id == snapshot.watch_id and ended.HasField("ended")
-        _, new_member = native(grant_for("Carol"))
+        carol, new_member = native(grant_for("Carol"))
         joined = receive_ipc().event
         assert joined.feed_id == shared.feed_id and joined.member_changed.member.role_uid == new_member
+        sender = pipe_call(bind_role=ipc.BindRole(ticket=ticket(carol))).role_binding
+        nearby = next(s for s in sender.public_chat_send_scopes
+                      if s.stream.kind == ipc.PUBLIC_CHAT_KIND_NEARBY)
+        # Neither a different physical room nor a stale access generation may
+        # spend the sender's quota. The matching grant must still work.
+        for room, generation in ((0, nearby.access_generation), (nearby.stream.channel_id, 0),
+                                 (nearby.stream.channel_id, nearby.access_generation)):
+            check = ipc.CheckRelaySpeech(binding_id=sender.binding_id, channel_id=room,
+                                         access_generation=generation, fingerprint=bytes(32))
+            reply = pipe_call(check_relay_speech=check)
+            if room and generation:
+                assert reply.HasField("relay_speech_allowed")
+            else:
+                assert reply.failure.code == ipc.ERROR_CODE_SCOPE_CHANGED
         native_text = "原生公聊投影核验"
         assert game_call(b, 1933, pb.SendChatMsgReq(type=1, text=native_text),
                          1934, pb.SendChatMsgRsp).status == 1

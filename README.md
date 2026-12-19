@@ -2,10 +2,14 @@
 
 这里维护 OverField 的 Rust 主服、管理台、Mod 实时与内容服务，以及独立的线路插件。准备部署前，请先阅读 [验收清单](HANDOFF.md) 并核对目标区服版本。
 
+`main` 维护可部署的单服版本。集群方案和离线验收模型单独维护在 [distributed](https://github.com/YCLiuge/OF_SF_Rebuild/tree/distributed) 分支。
+
 ## 从任务开始
 
 | 要做什么 | 先读 | 实现与验收 |
 | --- | --- | --- |
+| 查处刷屏、临时禁言、设置封禁时长 | [在线值班](crates/game-server/MODERATION.md) | [调整阈值](crates/game-server/MODERATION.md#调整阈值) · [权限](crates/game-server/MODERATION.md#授权) |
+| 樱庭探索已达标、聊天插字报错 | [游戏回归](crates/game-server/GAME_RUNTIME_REVIEW.md#樱庭世界完成度) | [主线重启用例](tests/rust_story_exploration.py) · [光标用例](tests/rust_chat_expressions.py) |
 | 已有原生发行包，准备开服 | [原生主服运行](RUST_SERVER.md) | [启动参数](crates/game-server/src/settings.rs) · [停服与恢复](OPERATIONS.md) |
 | 排查掉线、进场看不见人、换频 | [故障分流](OPERATIONS.md) | [加载补发](crates/game-server/src/scene/loading.rs) · [可见性测试](tests/rust_scene_visibility.py) |
 | 改玩法、经济或存档 | [架构和状态](ARCHITECTURE.md) · [经济](crates/game-server/ECONOMY.md) | [原生请求](crates/game-server/src/routes.rs) · [实际分派](crates/game-server/src/runtime/dispatch.rs) |

@@ -115,16 +115,9 @@ pub(super) async fn read(db: &PgPool, op: &str, data: &Value) -> Result<Value, F
             only(data, &["limit"])?;
             Ok(json!({"records":history(db,limit(data,50)?,false).await?}))
         }
-        "accounts.bans" => {
-            only(data, &["limit"])?;
-            let rows=sqlx::query("SELECT coalesce(p.public_label,p.uid) AS uid,p.slot,p.username,b.reason,extract(epoch FROM b.expires)::bigint AS expiry
-                FROM of_native_bans b JOIN of_native_players p USING(uid) WHERE expires IS NULL OR expires>now()
-                ORDER BY b.created DESC,p.uid LIMIT $1").bind(limit(data,40)?).fetch_all(db).await?;
-            Ok(
-                json!({"bans":rows.iter().map(|r|json!({"uid":r.get::<i64,_>("uid"),"account_ref":r.get::<String,_>("slot"),
-                "username":r.get::<String,_>("username"),"reason":r.get::<String,_>("reason"),"expires_at":r.get::<Option<i64>,_>("expiry")})).collect::<Vec<_>>() }),
-            )
-        }
+        "accounts.bans" | "accounts.mutes" => super::restrictions::list(db,op,data).await,
+        "safety.get" => super::safety::get(db,data).await,
+        "incidents.list" => super::restrictions::incidents(db,data).await,
         "maintenance.get" => {
             only(data, &[])?;
             let r: (bool, String, i64) = sqlx::query_as(
@@ -139,6 +132,14 @@ pub(super) async fn read(db: &PgPool, op: &str, data: &Value) -> Result<Value, F
 }
 
 pub(super) async fn write(db: &PgPool, actor: &str, op: &str, v: &Value) -> Result<Value, Fault> {
+    match op {
+        "accounts.ban" | "accounts.kick" | "accounts.unban" | "accounts.mute" | "accounts.unmute" => {
+            return super::restrictions::change(db,actor,op,v).await;
+        }
+        "safety.set" => return super::safety::set(db,actor,v).await,
+        "incidents.review" => return super::restrictions::review(db,actor,v).await,
+        _ => {}
+    }
     if op == "realm.stop" {
         only(v, &[])?;
         let mut tx = db.begin().await?;
@@ -184,106 +185,41 @@ pub(super) async fn write(db: &PgPool, actor: &str, op: &str, v: &Value) -> Resu
         tx.commit().await?;
         return Ok(json!({"enabled":enabled,"reason":reason,"revision":current}));
     }
-    let row=if matches!(op,"gm.grant"|"gm.revoke"){
-        only(v,&["username","uid"])?;
-        match (v.get("username"),v.get("uid")){
-            (Some(_),None)=>sqlx::query("SELECT uid,epoch,slot,username FROM of_native_players WHERE lower(username)=lower($1) FOR UPDATE")
+    if !matches!(op,"gm.grant"|"gm.revoke"){return Err(Fault::unknown());}
+    only(v,&["username","uid"])?;
+    let row = match (v.get("username"),v.get("uid")){
+            (Some(_),None)=>sqlx::query("SELECT uid,username FROM of_native_players WHERE lower(username)=lower($1) FOR UPDATE")
                 .bind(text(v,"username",40)?).fetch_optional(&mut *tx).await?,
-            (None,Some(i))=>sqlx::query("SELECT uid,epoch,slot,username FROM of_native_players WHERE coalesce(public_label,uid)=$1 FOR UPDATE")
+            (None,Some(i))=>sqlx::query("SELECT uid,username FROM of_native_players WHERE coalesce(public_label,uid)=$1 FOR UPDATE")
                 .bind(i.as_i64().filter(|n|(1..=4294967294).contains(n)).ok_or(Fault::bad())?).fetch_optional(&mut *tx).await?,
             _=>return Err(Fault::bad())
-        }
-    }else{
-        only(v,if op=="accounts.ban"{&["account_ref","reason","expires_at"]}else{&["account_ref"]})?;
-        sqlx::query("SELECT uid,epoch,slot,username FROM of_native_players WHERE slot=$1 FOR UPDATE")
-            .bind(text(v,"account_ref",64)?).fetch_optional(&mut *tx).await?
-    }.ok_or(Fault(404,"not_found"))?;
-    let uid: i64 = row.get("uid");
-    let epoch: i64 = row.get("epoch");
-    let user: String = row.get("username");
-    let slot: String = row.get("slot");
+        }.ok_or(Fault(404,"not_found"))?;
+    let uid:i64=row.get("uid");
+    let user:String=row.get("username");
     let public_uid=crate::identities::public(uid as u32);
-    let mut result = json!({"username":user,"account_ref":slot,"uid":public_uid});
-    let effect = match op {
-        "accounts.kick" | "accounts.ban" => {
-            let reason = if op == "accounts.ban" {
-                let reason = text(v, "reason", 300)?;
-                let expiry = v
-                    .get("expires_at")
-                    .map(|x| x.as_i64().ok_or(Fault::bad()))
-                    .transpose()?;
-                let wrote=sqlx::query("INSERT INTO of_native_bans(uid,reason,expires) SELECT $1,$2,to_timestamp($3::double precision)
-                    WHERE $3::double precision IS NULL OR (to_timestamp($3::double precision)>now() AND $3::double precision<=253402300799)
-                    ON CONFLICT(uid) DO UPDATE SET reason=excluded.reason,expires=excluded.expires,created=now()")
-                    .bind(uid).bind(reason).bind(expiry.map(|n|n as f64)).execute(&mut *tx).await?.rows_affected();
-                if wrote == 0 {
-                    return Err(Fault::bad());
-                }
-                result["banned"] = json!(true);
-                reason
-            } else {
-                ""
-            };
-            sqlx::query("UPDATE of_native_players SET reservation_epoch=greatest(epoch,reservation_epoch)+1 WHERE uid=$1")
-                .bind(uid).execute(&mut *tx).await?;
-            sqlx::query("DELETE FROM of_native_tickets WHERE uid=$1")
-                .bind(uid)
-                .execute(&mut *tx)
-                .await?;
-            audit(&mut tx, actor, op, Some(uid), "revoked", reason).await?;
-            true
-        }
-        "accounts.unban" => {
-            let changed = sqlx::query("DELETE FROM of_native_bans WHERE uid=$1")
-                .bind(uid)
-                .execute(&mut *tx)
-                .await?
-                .rows_affected()
-                > 0;
-            result["banned"] = json!(false);
-            result["changed"] = json!(changed);
-            audit(
-                &mut tx,
-                actor,
-                op,
-                Some(uid),
-                if changed { "changed" } else { "unchanged" },
-                "",
-            )
-            .await?;
-            false
-        }
-        "gm.grant" | "gm.revoke" => {
-            let grant = op == "gm.grant";
-            let q = if grant {
-                "INSERT INTO of_native_gm(uid) VALUES($1) ON CONFLICT DO NOTHING"
-            } else {
-                "DELETE FROM of_native_gm WHERE uid=$1"
-            };
-            let changed = sqlx::query(q)
-                .bind(uid)
-                .execute(&mut *tx)
-                .await?
-                .rows_affected()
-                > 0;
-            result = json!({"account":user,"uid":public_uid,"changed":changed,"granted":grant});
-            audit(
-                &mut tx,
-                actor,
-                op,
-                Some(uid),
-                if changed { "changed" } else { "unchanged" },
-                "",
-            )
-            .await?;
-            false
-        }
-        _ => return Err(Fault::unknown()),
+    let grant = op == "gm.grant";
+    let q = if grant {
+        "INSERT INTO of_native_gm(uid) VALUES($1) ON CONFLICT DO NOTHING"
+    } else {
+        "DELETE FROM of_native_gm WHERE uid=$1"
     };
+    let changed = sqlx::query(q)
+        .bind(uid)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected()
+        > 0;
+    let result = json!({"account":user,"uid":public_uid,"changed":changed,"granted":grant});
+    audit(
+        &mut tx,
+        actor,
+        op,
+        Some(uid),
+        if changed { "changed" } else { "unchanged" },
+        "",
+    )
+    .await?;
     tx.commit().await?;
-    if effect {
-        result["kicked"] = json!(network::kick_through(uid as u32, epoch));
-    }
     Ok(result)
 }
 

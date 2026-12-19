@@ -131,6 +131,10 @@ pub(crate) async fn handle(db: &PgPool, s: &Scene, p: &Peer, q: &Packet) -> Resu
             if p.gesture_receipts.replay(p, q, digest)? {
                 return Ok(());
             }
+            if !p.moderation.action(p,q.msg_id,false) {return Ok(());}
+            if crate::moderation::muted(uid) {
+                return reply(p, q, status(pb::StatusCode::MutedPlayerChatFail as i32));
+            }
             let id = pb::PopEmojiReq::decode(q.body.clone())?.emoji_id;
             if !rules().emojis.contains(&id) {
                 return reply(p, q, status(12));

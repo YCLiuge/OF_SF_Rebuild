@@ -150,6 +150,7 @@ pub(super) async fn handle(db: &PgPool, p: &Peer, q: &Packet, h: &Here) -> Resul
         return Ok(());
     }
     let cfg = rules();
+    if !p.moderation.action(p,q.msg_id,cfg.fireworks.contains(&a)) {return Ok(());}
     if a != 0 && !cfg.menus.contains(&a) && !cfg.clips.contains(&a) {
         return reply(p, q, status(12));
     }

@@ -95,6 +95,21 @@ impl Game {
         RelayBinding::new(bridge, &binding, (channel, 1), updates)
     }
 
+    pub(crate) async fn speech(&mut self, sender: u64, channel: u32) -> (u64, [u8; 32]) {
+        let req = self.read().await;
+        let Some(Body::CheckRelaySpeech(check)) = req.body else {
+            panic!("expected relay authorization")
+        };
+        assert_eq!(check.binding_id, sender);
+        assert_eq!((check.channel_id, check.access_generation), (channel, 1));
+        (req.request_id, check.fingerprint.try_into().unwrap())
+    }
+
+    pub(crate) async fn allow_speech(&mut self, id: u64) {
+        self.reply(id, Reply::RelaySpeechAllowed(ipc::RelaySpeechAllowed {}))
+            .await;
+    }
+
     pub(crate) async fn check(&mut self, sender: (u64, &str), target: (u64, &str)) -> u64 {
         let req = self.read().await;
         let Some(Body::CheckPrivateEmoji(check)) = req.body else {
@@ -115,10 +130,20 @@ impl Game {
         self.reply(
             id,
             if permit {
-                Reply::PrivateEmojiAllowed(ipc::PrivateEmojiAllowed {})
+                Reply::PrivateEmojiAllowed(ipc::PrivateEmojiAllowed {
+                    sender_checked: true,
+                })
             } else {
                 Reply::Failure(ipc::Failure::default())
             },
+        )
+        .await;
+    }
+
+    pub(crate) async fn legacy_approval(&mut self, id: u64) {
+        self.reply(
+            id,
+            Reply::PrivateEmojiAllowed(ipc::PrivateEmojiAllowed::default()),
         )
         .await;
     }
@@ -149,19 +174,23 @@ impl Game {
 }
 
 #[test]
-fn queued_private_calls_cannot_cross_pipe_generations() {
+fn queued_relay_calls_cannot_cross_pipe_generations() {
     let (sender, from) = watch::channel(None);
     let (target, to) = watch::channel(None);
+    let public = BindingUse::RelaySpeech((1, from.clone()));
     let pending = BindingUse::PrivateEmoji([(1, from), (2, to)]);
     let mut live = HashMap::from([(1, sender), (2, target)]);
     assert!(pending.current(&live));
+    assert!(public.current(&live));
     // The new pipe happens to allocate the same two IDs. Keep old publishers
     // alive to ensure this test checks channel identity, not just liveness.
     let (replacement, _watch) = watch::channel(None);
     let old = live.insert(1, replacement).unwrap();
     assert!(!pending.current(&live));
+    assert!(!public.current(&live));
     live.insert(1, old);
     let (replacement, _watch) = watch::channel(None);
     let _old = live.insert(2, replacement);
     assert!(!pending.current(&live));
+    assert!(public.current(&live));
 }

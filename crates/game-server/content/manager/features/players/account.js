@@ -1,6 +1,7 @@
 import { api, state, h, fmtPlayerActivity, copyText, notify } from '../../api.js';
 import { createInventoryView } from './inventory.js';
 import { renderProfile, renderDeletion } from './profile.js';
+import { playerActions, restrictionTags } from '../duty/restrictions.js';
 
 export function buildAccountManager(ctx, accountRef, onRefreshList, onClose) {
   const wrap = h('section', 'panel acct-workbench',
@@ -54,7 +55,8 @@ export function buildAccountManager(ctx, accountRef, onRefreshList, onClose) {
             : h('span', 'tag warn', '尚未进图建角'),
           acct.is_online ? h('span', 'tag ok', '● 当前在线') : h('span', 'tag', '离线'),
           acct.is_gm && h('span', 'tag accent', '游戏内 GM'),
-          acct.import_state === 'applied' && h('span', 'tag violet', '已继承存档')
+          acct.import_state === 'applied' && h('span', 'tag violet', '已继承存档'),
+          ...restrictionTags(acct, true)
         ),
         h('div', 'acct-hero-meta',
           h('span', 'mono', `登录账号：${acct.username}`),
@@ -64,6 +66,11 @@ export function buildAccountManager(ctx, accountRef, onRefreshList, onClose) {
         )
       ),
       h('div', 'row-actions',
+        ...playerActions(ctx, acct, () => {
+          reloadDetail(true);
+          onRefreshList();
+          ctx.refreshTelemetrySilent?.();
+        }, { size:'sm' }),
         acct.has_character && state.operations['accounts.life.max'] && h('button', {
           type:'button', class:'ghost-btn sm',
           onClick:async event => {

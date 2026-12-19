@@ -298,6 +298,7 @@ impl<W: AsyncWrite + Unpin> State<'_, W> {
                 Ok(()) => return Ok(()),
                 Err(e) => Err(e),
             },
+            Some(Request::CheckRelaySpeech(req)) => self.check_relay_speech(req),
             Some(Request::WatchRoom(req)) => {
                 return self
                     .watch(id, req.binding_id, WatchKind::Room, req.resume)

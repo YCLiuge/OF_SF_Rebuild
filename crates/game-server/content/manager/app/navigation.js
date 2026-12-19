@@ -1,13 +1,16 @@
 import { el, h, state, svgIcon, LIFECYCLE_LABELS } from '../api.js';
 import { ICONS } from './routes.js';
 import { installCommands } from './commands.js';
+import { trackIncidents } from './incident-count.js';
 
 function matchingTab(id, search) {
   const terms = {
     world: [['烟花','fireworks'],['firework','fireworks'],['祈愿','blessings']],
     rewards: [['兑换','codes'],['礼包码','codes'],['图鉴','catalog'],['物品','catalog'],['历史','history']],
     moderation: [['照片','photos'],['举报','reports']], players: [['gm','gm']],
-    duty: [['封禁','bans'],['解封','bans'],['维护','maintenance'],['审计','audit'],['日志','audit']],
+    duty: [['检测','safety'],['阈值','safety'],['频率','safety'],['限速','safety'],['safety','safety'],
+      ['禁言','mutes'],['解禁','mutes'],['mute','mutes'],['异常','incidents'],['告警','incidents'],['判决','incidents'],
+      ['incident','incidents'],['封禁','bans'],['解封','bans'],['维护','maintenance'],['审计','audit'],['日志','audit']],
   };
   return terms[id]?.find(([keyword]) => search.includes(keyword))?.[1];
 }
@@ -18,7 +21,7 @@ export function installNavigation(router) {
   const menu = el('nav-toggle');
   const narrow = matchMedia('(max-width:820px)');
   const nav = el('operations');
-  let lastRoutes, lastSearch, activeId;
+  let lastRoutes, lastSearch, activeId, counter;
   let items = [];
   function toggleRail(open, focus = false) {
     el('workspace').classList.toggle('nav-open', open);
@@ -34,6 +37,10 @@ export function installNavigation(router) {
     if (activeId !== router.current() || !state.identity) toggleRail(false);
     activeId = router.current();
     if (lastRoutes === routes && lastSearch === search) { updateItems(); return; }
+    if (lastRoutes !== routes) {
+      counter?.abort();
+      counter = router.canTab('duty', 'incidents') ? trackIncidents(updateItems) : null;
+    }
     lastSearch = search;
     lastRoutes = routes;
     items = [];
@@ -65,7 +72,8 @@ export function installNavigation(router) {
     for (const {route, button, badge} of items) {
       const selected = String(route.id === router.current());
       if (button.getAttribute('aria-current') !== selected) button.setAttribute('aria-current', selected);
-      const warning = route.warnFn?.(state.telemetry);
+      const warning = route.id === 'duty' ? counter?.count : route.warnFn?.(state.telemetry);
+      if (route.id === 'duty') badge.title = warning ? warning + ' 条异常告警待处理' : '';
       const count = warning || route.countFn?.(state.telemetry);
       const value = count > 0 ? String(count) : '';
       if (badge.textContent !== value) badge.textContent = value;
@@ -95,7 +103,7 @@ export function installNavigation(router) {
   el('live-pill').onclick = () => router.open('overview');
   el('global-refresh').onclick = router.refresh;
   document.addEventListener('keydown', e => {
-    if (!state.identity) return;
+    if (!state.identity || document.querySelector('dialog[open]')) return;
     if (!el('cmd-modal').hidden) {
       if (e.key === 'Escape') { e.preventDefault(); commands.close(); }
       return;

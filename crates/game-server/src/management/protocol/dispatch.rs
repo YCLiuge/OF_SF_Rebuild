@@ -103,7 +103,7 @@ pub(super) async fn execute(
     body: &Value,
 ) -> Result<Reply, Fault> {
     let op = registry::get(name).ok_or(Fault::unknown())?;
-    if !user.can(name) {
+    if !user.can(name) || (name=="safety.set" && !user.can("safety.get")) {
         return Err(Fault(403, "forbidden"));
     }
     if method != op.handler.method() {

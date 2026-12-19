@@ -1,0 +1,106 @@
+/* Online duty, sanctions and review dialogs share the active manager palette. */
+.duty-heading, .duty-tools, .duty-selects, .duty-pager, .duty-target, .incident-heading {
+  display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; min-width:0;
+}
+.duty-heading, .duty-tools, .duty-target { justify-content:space-between; }
+.duty-heading h2 { font-size:17px; font-weight:650; }
+.duty-heading > div { min-width:0; }
+.duty-tools { margin-block:16px 10px; }
+.duty-tools input { flex:1 1 200px; max-width:440px; margin-inline-end:auto; }
+.duty-selects select { width:auto; font-size:13px; }
+.duty-pager { margin-top:14px; justify-content:flex-end; }
+.duty-pager span { margin-inline-end:auto; }
+.duty-tabs .tag { font:600 12px/1.3 var(--sans); }
+.duty-list { border-top:1px solid var(--line); min-width:0; }
+.duty-list > article {
+  display:grid; align-items:center; gap:12px 18px; padding:16px 6px;
+  border-bottom:1px solid var(--line);
+}
+.duty-list > article:hover { background:var(--panel-hover); }
+.duty-list > article > * { min-width:0; }
+.restriction-row { grid-template-columns:minmax(164px,1fr) minmax(180px,2fr) 155px auto; }
+.duty-identity, .duty-reason, .duty-expiry, .incident-data, .incident-time, .incident-kind {
+  display:grid; justify-items:start; gap:4px; font-size:13px;
+}
+.duty-identity strong, .incident-kind strong { font-size:14px; font-weight:650; }
+.duty-identity .mono { color:var(--muted); font-size:12px; }
+.duty-empty { padding:44px 12px; text-align:center; color:var(--muted); }
+.duty-stack, .duty-field, .duty-custom { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; }
+.duty-field { font-weight:600; font-size:13px; gap:6px; }
+.duty-field :is(input,small,textarea,select) { font-weight:400; }
+.duty-custom { grid-template-columns:minmax(0,1.6fr) minmax(0,1fr); gap:8px; }
+.duty-confirm { color:var(--danger); padding:10px; border-radius:var(--radius-sm); background:var(--danger-soft); }
+.duty-dialog {
+  color:var(--ink); background:var(--paper); box-shadow:var(--shadow-lg);
+  width:min(510px,calc(100% - 28px)); max-width:none; max-height:calc(100dvh - 36px);
+  padding:0; border:1px solid var(--border); border-radius:var(--radius);
+  overscroll-behavior:contain; overflow:auto; margin:auto;
+}
+.duty-dialog::backdrop { background:#07132270; }
+body:has(.duty-dialog[open]) { overflow:hidden; }
+.duty-dialog > .panel-body + form { border-top:1px solid var(--line); }
+.duty-dialog .panel-foot { position:sticky; bottom:0; background:var(--soft); }
+.duty-dialog .duty-target, .incident-verdict {
+  padding:12px; border-radius:var(--radius-sm); background:var(--soft); border:1px solid var(--line);
+}
+.duty-dialog .duty-identity { flex:1 1 180px; }
+.duty-dialog .alert-banner { margin:0; }
+.duty-dialog .alert-banner button { margin-inline-start:8px; }
+.duty-dialog textarea { min-height:84px; }
+.incident-heading svg { color:var(--accent); }
+.incident-heading .incident-amount { font:650 21px/1.25 var(--sans); color:var(--warn); }
+.incident-heading .muted-note { margin-inline-start:-6px; }
+.incident-inbox > .muted-note { margin-top:6px; }
+.incident-inbox .filter-pills { margin:0; }
+.incident-row { grid-template-columns:145px 1.2fr 1fr minmax(145px,1fr) auto; }
+.incident-time .pending { color:var(--warn); }
+.incident-facts { margin:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 16px; }
+.incident-facts dt { font-size:12px; color:var(--muted); }
+.incident-facts dd { margin:2px 0 0; font-size:13px; font-weight:550; }
+.incident-verdict { display:grid; gap:6px; }
+.incident-verdict p, .duty-reason { white-space:pre-wrap; }
+.player-directory td .tag + .tag { margin-left:3px; }
+@media (max-width:1120px) {
+  .incident-row { grid-template-columns:minmax(135px,.8fr) 1fr 1fr auto; }
+  .incident-row .incident-data { grid-area:2/2/3/4; display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+  .incident-row > button { grid-area:1/4/3/5; }
+  .incident-row .incident-kind { grid-row:span 2; }
+}
+@media (max-width:930px) {
+  .duty-list > article { grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px; padding:16px 0; }
+  .incident-row .incident-kind, .incident-row .incident-data, .incident-row > button { grid-area:auto; }
+  .incident-row > button { grid-column:1/-1; }
+  .restriction-row .duty-reason { grid-area:2/1/3/3; }
+  .restriction-row .duty-expiry { grid-area:1/2/2/3; }
+  .restriction-row > button { grid-column:1/-1; }
+  .duty-tools :is(button,select), .duty-list button, .duty-dialog button, .duty-online button { min-height:40px; }
+}
+@media (max-width:680px) {
+  .duty-tabs { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); width:100%; }
+  .duty-tabs:has(.seg-tab:nth-child(4):last-child), .duty-tabs:not(:has(.seg-tab:nth-child(3))) {
+    grid-template-columns:repeat(auto-fit,minmax(40%,1fr));
+  }
+  .duty-tabs .seg-tab { padding-inline:3px; }
+  .duty-tools input { flex-basis:44%; }
+  .duty-tools { gap:8px; }
+  .duty-heading .row-actions { justify-content:flex-start; }
+  .duty-selects { width:100%; gap:6px; }
+  .duty-selects select { flex:1 1 auto; }
+  .duty-selects small { flex-basis:100%; }
+  .duty-online table, .duty-online tbody { display:block; }
+  .duty-online thead { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
+  .duty-online tr { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; padding:12px 0; border-top:1px solid var(--line); }
+  .duty-online td { border:none; padding:0; }
+  .duty-online td:nth-child(even) { text-align:right; }
+  .duty-online td:nth-child(2)::before { content:"UID "; }
+  .duty-online td:nth-child(3)::before { content:"场景 "; }
+  .duty-online td:nth-child(4)::before { content:"频道 "; }
+  .duty-online td:nth-child(5) { grid-column:1/-1; }
+  .duty-online .row-actions { justify-content:flex-start; }
+  .duty-online .row-actions button { flex:auto; padding-inline:7px; }
+  .incident-inbox .filter-pills { display:grid; width:100%; grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .incident-inbox .filter-pill { padding-inline:2px; }
+  .incident-kind .tag { font-size:11px; }
+  .duty-dialog .panel-body { padding:14px; }
+  .duty-dialog .duty-field :is(textarea,input,select) { font-size:16px; }
+}

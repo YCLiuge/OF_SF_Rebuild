@@ -6,7 +6,7 @@ from hashlib import sha256
 from itertools import count
 import json
 import socket
-from time import monotonic
+from time import monotonic, sleep
 
 from websockets.exceptions import ConnectionClosed
 
@@ -69,6 +69,11 @@ class Relay:
                 self.pending.extend(block)
                 assert len(self.pending) <= 256 * 1024
             raw, _, self.pending = self.pending.partition(b"\n")
+            # The server sends a bodyless heartbeat. A client-initiated ping
+            # with an id still uses the JSON form handled below.
+            if raw.rstrip(b"\r") == b"PING":
+                self.ws.send(b"PONG\n")
+                continue
             command, body = raw.decode().strip().split(" ", 1)
             message = json.loads(body)
             if command == "PING":
@@ -199,7 +204,7 @@ def arcade_lobby(host, guest, serial):
 
 
 def exercise(player, session, post, bind, rust, python, alice, bob, channel, move_bob, social, names, tcp,
-             login_uids):
+             login_uids, mute):
     physical, label = channel
     # Use the numeric identities from the native 1002 replies. Display names
     # can change in the same session and are not scene-player identifiers.
@@ -233,7 +238,14 @@ def exercise(player, session, post, bind, rust, python, alice, bob, channel, mov
         assert reply.relay_ready.channel_id == expected > 0
         return Relay(ws, expected, nick)
 
-    def private(left, right, allowed):
+    next_private = 0
+
+    def private(left, right, allowed, burst=False):
+        # Give each relationship probe a fresh allowance. A rate rejection
+        # also says target_offline and must not mask a broken friend check.
+        nonlocal next_private
+        if left.nick in names and right.nick in names:
+            sleep(max(0, next_private - monotonic()))
         for sender, recipient in ((left, right), (right, left)):
             number = next(serial)
             digest = sha256(f"private-{number}".encode()).hexdigest()
@@ -243,14 +255,20 @@ def exercise(player, session, post, bind, rust, python, alice, bob, channel, mov
                 assert ack["hash"] == digest
                 assert recipient.read("EMOJIPRIVATEMSG") == {
                     "from": sender.nick, "to": recipient.nick, "hash": digest}
+                if burst:
+                    sender.call("EMOJIPRIVATE", next(serial), to=recipient.nick, hash=digest,
+                                error="target_offline")
             # PONG is queued after any delivery. A leaked or duplicated private
             # notification fails the next read, even if the sender got an ERR.
             fence = next(serial)
             recipient.ws.send(line("PING", id=fence))
             recipient.read("PONG", fence)
+        if left.nick in names and right.nick in names:
+            next_private = monotonic() + 1.05
 
     def partitioned(left, right):
-        for (user, absent), uid in zip(((left, right), (right, left)), login_uids):
+        sleep(1.05)
+        for user, absent in ((left, right), (right, left)):
             user.call("JOIN", next(serial), error="not_in_channel", channel=absent.channel)
             for verb in ("BOARD", "MSG"):
                 user.call(verb, next(serial), error="not_in_channel", channel=absent.channel, text="outside")
@@ -258,6 +276,8 @@ def exercise(player, session, post, bind, rust, python, alice, bob, channel, mov
             listing = user.call("LIST", next(serial))
             assert listing["online"] == 1 and listing["joined"] == [user.channel]
             assert [room["name"] for room in listing["channels"]] == [user.channel]
+        sleep(1.05)
+        for user, uid in zip((left, right), login_uids):
             user.ws.send(line("EMOJI", id=next(serial), channel=user.channel, action="send",
                               name="[mod-emoji:v2:w:]", hash=digest))
             notice = user.read("EMOJIMSG")
@@ -311,7 +331,23 @@ def exercise(player, session, post, bind, rust, python, alice, bob, channel, mov
         verify_board_and_game(a, b, serial)
 
         digest = sha256(b"fixture-emoji").hexdigest()
-        private(a, b, True)
+        # Deny the sender's speech only. Existing connections, incoming private
+        # emoji and gameplay must keep working, as must speech after unmute.
+        mute(True)
+        a.call("EMOJI", next(serial), channel=a.channel, action="send", name="笑脸",
+               hash=digest, error="chat_rejected")
+        a.call("MSG", next(serial), channel=a.channel, text="muted", error="chat_rejected")
+        a.call("MSG", next(serial), channel=a.channel, text="[mod-emoji:v1:]" + digest,
+               error="chat_rejected")
+        a.call("EMOJIPRIVATE", next(serial), to=b.nick, hash=digest, error="target_offline")
+        assert b.call("EMOJIPRIVATE", next(serial), to=a.nick, hash=digest)["hash"] == digest
+        assert a.read("EMOJIPRIVATEMSG")["from"] == b.nick
+        assert a.call("MSG", next(serial), channel=a.channel, text="boat stop")["delivered"] == 1
+        assert b.read("MSG")["text"] == "boat stop"
+        mute(False)
+        next_private = monotonic() + 1.05
+        private(a, b, True, burst=True)
+        print("PASS live mute and unmute, inbound private emoji and gameplay while muted")
         social("block")
         private(a, b, False)
         social("unblock")
@@ -323,6 +359,24 @@ def exercise(player, session, post, bind, rust, python, alice, bob, channel, mov
             assert_sender(notice, login_uids[0])
         assert a.read("OK", 6)["hash"] == digest
         print("PASS EMOJIMSG fromUid matches native login on sender and observer")
+        # Ordinary MSG, new emoji and legacy text stickers share a sender's
+        # allowance. A denied post must never reach the other gateway.
+        a.call("MSG", next(serial), channel=a.channel, text="too fast", error="chat_rejected")
+        sleep(1.05)
+        fallback = "[mod-emoji:v2:w:]" + digest
+        assert a.call("MSG", next(serial), channel=a.channel, text=fallback)["delivered"] == 1
+        assert b.read("MSG")["text"] == fallback
+        sleep(1.05)
+        a.call("EMOJI", next(serial), channel=a.channel, action="send", name="renamed",
+               hash=digest, error="chat_rejected")
+        # A different message succeeds immediately. Its delivery fences the
+        # previous denials, and exercises binary gameplay during cooldown.
+        for text in ("other", "boatB%", "boat stop"):
+            assert a.call("MSG", next(serial), channel=a.channel, text=text)["delivered"] == 1
+            assert b.read("MSG")["text"] == text
+        a.call("MSG", next(serial), channel=a.channel, text="boat stop!", error="chat_rejected")
+        sleep(1.05)
+        print("PASS private/public pacing, legacy sticker repeat checks, boat and home isolation")
         with socket.create_connection(("127.0.0.1", tcp), timeout=5) as raw1, \
                 socket.create_connection(("127.0.0.1", tcp), timeout=5) as raw2:
             guest = Relay(Plain(raw1), None, "来客甲")

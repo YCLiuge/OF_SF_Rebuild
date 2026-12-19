@@ -1,5 +1,6 @@
 // Titles for operators. The server manifest still owns permissions, schemas and parameters.
 export const operationTitles = {
+  'safety.get':'查看检测阈值与聊天限速', 'safety.set':'修改检测阈值与聊天限速',
   'accounts.life.max':'一键满生活等级',
   'operators.create':'创建管理员账号',
   'operators.delete':'删除自己创建的管理员账号',
@@ -10,6 +11,8 @@ export const operationTitles = {
   'sakura.manage':'编辑线路备注和维护标记',
   'banner.list':'查看游戏横幅记录', 'banner.publish':'立即或定时发送游戏横幅', 'banner.cancel':'撤销待发游戏横幅',
   'accounts.ban':'封禁玩家', 'accounts.bans':'查看封禁名单', 'accounts.delete':'删除玩家账号',
+  'accounts.mute':'禁言玩家', 'accounts.mutes':'查看禁言名单', 'accounts.unmute':'解除玩家禁言',
+  'incidents.list':'查看异常操作告警', 'incidents.review':'判决异常操作告警',
   'accounts.detail':'查看玩家详情', 'accounts.find':'查找玩家', 'accounts.items.mutate':'调整玩家背包',
   'accounts.kick':'断开玩家连接', 'accounts.list':'查看玩家名录', 'accounts.profile.update':'修改角色资料',
   'accounts.reset':'重置玩家密码', 'accounts.unban':'解除玩家封禁', 'audit.list':'查询管理审计记录',
@@ -36,6 +39,7 @@ export const operationTitles = {
 export function operationTitle(name) { return operationTitles[name] || name; }
 
 const outcomes = {
+  dismissed:'已忽略', muted:'已禁言', unmuted:'已解除禁言', banned:'已封禁', unbanned:'已解除封禁',
   prepared:'等待确认', unknown:'结果待核实', unavailable:'服务不可用', conflict:'线路有变动', expired:'已过期', invalid:'无效请求',
   enabled:'已开启', disabled:'已关闭', ok:'成功', requested:'已请求', denied:'无权限', granted:'已授权',
   revoked:'已撤销', changed:'已修改', unchanged:'未变更', rejected:'已拒绝', stored:'已保存', published:'已发布',
@@ -45,6 +49,8 @@ export const outcomeTitle = name => outcomes[name] || name || '—';
 export const gmSource = source => ({chat:'游戏聊天', native:'游戏指令'})[source] || source || '—';
 
 const groups = {
+  safety:'检测阈值',
+  incidents:'异常告警',
   sakura:'Sakura FRP 线路', mod:'受管 Mod', scenery:'广场布景',
   accounts:'玩家账号', operators:'管理员账号', audit:'管理审计', banner:'游戏横幅', blessings:'祈愿树', capacity:'连接容量',
   codes:'兑换码', delivery:'游戏下载', events:'活动', fireworks:'广场烟花', gacha:'招募卡池', gm:'游戏管理员',

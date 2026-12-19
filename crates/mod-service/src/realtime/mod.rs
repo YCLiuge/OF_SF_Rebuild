@@ -19,6 +19,7 @@ use tokio::{
 mod arcade;
 mod game;
 mod screen;
+mod speech;
 
 const LINE: usize = 256 * 1024;
 const TEXT: usize = 50_000;
@@ -395,8 +396,8 @@ impl Server {
                                         connection.bye(payload["reason"].as_str().unwrap_or("bye"));
                                         break "quit";
                                     }
-                                    // Keep draining the bounded peer queue while a private
-                                    // message waits on the game authority. Do not reorder reads.
+                                    // Keep draining the bounded peer queue while speech
+                                    // awaits game authorization. Do not reorder reads.
                                     let output = tokio::select! {
                                         _ = &mut writer => return Ok(()),
                                         _ = slow.changed() => break "slow_client",
@@ -487,7 +488,7 @@ impl Server {
             "GAME_CREATE" | "GAME_JOIN" | "GAME_LEAVE" | "GAME_SEND" => {
                 self.game(session, command, payload)
             }
-            _ => self.channel_command(session, command, payload, size),
+            _ => self.channel_command(session, command, payload, size).await,
         })
         .filter(|reply| !matches!(reply, Ok(Value::Null)))
     }
@@ -674,7 +675,7 @@ impl Server {
         json!({ "channels": channels, "online": online, "joined": joined, "truncated": truncated, "membersTruncated": members_truncated })
     }
 
-    fn channel_command(
+    async fn channel_command(
         &self,
         session: &mut Session,
         command: &str,
@@ -689,16 +690,40 @@ impl Server {
             ));
         }
         let key = folded(name);
+        const OUTSIDE: Fault = Fault("not_in_channel", "Join the channel first");
+        if !session.channels.contains(&key) {
+            return Err(OUTSIDE);
+        }
+        let post = match command {
+            "EMOJI" => Some(Post::emoji(session, payload)?),
+            "MSG" => Some(Post::Message(text(payload)?)),
+            _ => None,
+        };
+        // Never await IPC while holding the room shard. A denial (including
+        // an old game without this check) must not trigger legacy MSG fallback.
+        const REFUSED: Fault = Fault("chat_rejected", "Cannot send this message now");
+        if let (Some(post), Some(binding)) = (&post, &session.peer.binding) {
+            if let Some(hash) = post.fingerprint() {
+                if !binding.permits_speech(hash).await {
+                    return Err(REFUSED);
+                }
+            }
+        }
         let rooms = self.shard(&key);
         let mut shard = rooms.lock().unwrap();
         let room = shard
             .get_mut(&key)
             .filter(|room| room.members.contains_key(&session.peer.id))
-            .ok_or(Fault("not_in_channel", "Join the channel first"))?;
+            .ok_or(OUTSIDE)?;
+        if let Some(post) = post {
+            if session.peer.binding.as_ref().is_some_and(|b| !b.current()) {
+                return Err(REFUSED);
+            }
+            return post.publish(room, &session.peer);
+        }
         match command {
             "ARCADE" => room.handle_arcade(session, payload, size, rooms),
             "SCREEN" => room.handle_screen(session, payload, size),
-            "EMOJI" => room.emoji(session, payload),
             "BOARD" => {
                 let text = text(payload)?;
                 if text.len() > 24_000 {
@@ -722,7 +747,7 @@ impl Server {
                 }
                 Ok(json!({ "delivered": room.cast(&line, Some(&session.peer.id)) }))
             }
-            _ => room.message(&session.peer, text(payload)?),
+            _ => unreachable!("channel command checked by dispatch"),
         }
     }
 
@@ -804,8 +829,13 @@ impl Server {
     }
 }
 
-impl Room {
-    fn emoji(&self, session: &mut Session, payload: &Value) -> ServiceResult {
+enum Post<'a> {
+    Message(&'a str),
+    Emoji { hash: &'a str, name: &'a str },
+}
+
+impl<'a> Post<'a> {
+    fn emoji(session: &mut Session, payload: &'a Value) -> Result<Self, Fault> {
         if payload["action"] != "send"
             || !only_fields(payload, &["id", "action", "channel", "hash", "name"])
         {
@@ -834,13 +864,21 @@ impl Room {
                 "Channel emoji minute budget exceeded",
             ));
         }
+        Ok(Self::Emoji { hash, name })
+    }
+
+    fn publish(self, room: &mut Room, sender: &Peer) -> ServiceResult {
+        let (hash, name) = match self {
+            Self::Message(text) => return room.message(sender, text),
+            Self::Emoji { hash, name } => (hash, name),
+        };
         let mut notice =
-            json!({ "channel": self.name, "from": session.peer.nick, "hash": hash, "name": name });
-        if let Some(uid) = session.peer.binding.as_ref().and_then(RelayBinding::scene_actor) {
+            json!({ "channel": room.name, "from": sender.nick, "hash": hash, "name": name });
+        if let Some(uid) = sender.binding.as_ref().and_then(RelayBinding::scene_actor) {
             notice["fromUid"] = uid.into();
         }
         let line = frame("EMOJIMSG", &notice);
-        self.cast(&line, None);
+        room.cast(&line, None);
         Ok(json!({ "hash": hash }))
     }
 }

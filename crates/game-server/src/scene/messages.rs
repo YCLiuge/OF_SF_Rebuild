@@ -29,6 +29,10 @@ pub(super) struct ActorRecord {
 pub(super) struct MotionFrame {
     #[prost(int32, tag = "1")]
     pub kind: i32,
+    #[prost(int32, tag = "2")]
+    pub frame_stamp: i32,
+    #[prost(int32, tag = "14")]
+    pub command_type: i32,
     #[prost(bool, tag = "3")]
     pub stationary: bool,
     #[prost(bytes = "bytes", optional, tag = "5")]

@@ -1,5 +1,5 @@
-//! Per-delivery authorization. Room IDs, login generations and relationships
-//! never come from the relay. No private message content enters the game.
+//! Per-delivery relay authorization. The game owns identity, current channel,
+//! login generation and relationships. No message content enters the game.
 use super::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,7 +30,7 @@ fn permitted(same_channel: bool, forward: i32, reverse: i32) -> bool {
 }
 
 impl<W: AsyncWrite + Unpin> State<'_, W> {
-    fn emoji_role(&self, id: u64, nick: &str) -> Result<Role, Failure> {
+    fn relay_role(&self, id: u64, nick: Option<&str>) -> Result<Role, Failure> {
         let binding = self.binding(id)?;
         let ticket = &binding.ticket;
         let (uid, generation) = ticket.role();
@@ -57,7 +57,7 @@ impl<W: AsyncWrite + Unpin> State<'_, W> {
                 };
                 if channel == 0
                     || access == 0
-                    || !role.matches_emoji_nick(nick)
+                    || nick.is_some_and(|nick| !role.matches_emoji_nick(nick))
                     || !binding.scopes.iter().any(|s| {
                         s.access_generation == access
                             && s.stream.is_some_and(|stream| {
@@ -79,17 +79,33 @@ impl<W: AsyncWrite + Unpin> State<'_, W> {
             })
     }
 
+    pub(super) fn check_relay_speech(&self, req: p::CheckRelaySpeech) -> ResultReply {
+        let fingerprint = req
+            .fingerprint
+            .try_into()
+            .map_err(|_| failure(ErrorCode::InvalidArgument))?;
+        let sender = self.relay_role(req.binding_id, None)?;
+        if (sender.channel, sender.access) != (req.channel_id, req.access_generation) {
+            return Err(failure(ErrorCode::ScopeChanged));
+        }
+        let peer = &self.binding(req.binding_id)?.ticket.peer;
+        if !crate::moderation::relay_allowed(peer, Some(fingerprint), false) {
+            return Err(failure(ErrorCode::ChatRejected));
+        }
+        Ok(Reply::RelaySpeechAllowed(p::RelaySpeechAllowed {}))
+    }
+
     fn emoji_roles(&self, req: &p::CheckPrivateEmoji) -> Result<[Role; 2], Failure> {
         // Never hold two player locks. If the scene changed while reading the
         // pair, recheck the first party. Unrelated channel changes are harmless.
         let before = self.runtime.scene.mod_access_version();
-        let sender = self.emoji_role(req.sender_binding_id, &req.sender_nick)?;
-        let target = self.emoji_role(req.target_binding_id, &req.target_nick)?;
+        let sender = self.relay_role(req.sender_binding_id, Some(&req.sender_nick))?;
+        let target = self.relay_role(req.target_binding_id, Some(&req.target_nick))?;
         if sender.uid == target.uid {
             return Err(denied());
         }
         if before != self.runtime.scene.mod_access_version()
-            && sender != self.emoji_role(req.sender_binding_id, &req.sender_nick)?
+            && sender != self.relay_role(req.sender_binding_id, Some(&req.sender_nick))?
         {
             return Err(failure(ErrorCode::ScopeChanged));
         }
@@ -112,6 +128,10 @@ impl<W: AsyncWrite + Unpin> State<'_, W> {
             return Err(failure(ErrorCode::InvalidArgument));
         }
         let roles = self.emoji_roles(&request)?;
+        let peer = &self.binding(request.sender_binding_id)?.ticket.peer;
+        if !crate::moderation::relay_allowed(peer, None, true) {
+            return Err(denied());
+        }
         let pair = Pair { request, roles };
         let db = self.runtime.accounts.pool.clone();
         self.commands.spawn(async move {
@@ -151,7 +171,9 @@ impl Pair {
         if !permitted(a.channel == b.channel, forward, reverse) {
             return Err(denied());
         }
-        Ok(Reply::PrivateEmojiAllowed(p::PrivateEmojiAllowed {}))
+        Ok(Reply::PrivateEmojiAllowed(p::PrivateEmojiAllowed {
+            sender_checked: true,
+        }))
     }
 
     pub(super) fn recheck<W: AsyncWrite + Unpin>(
@@ -160,6 +182,11 @@ impl Pair {
     ) -> Result<(), Failure> {
         if state.emoji_roles(&self.request)? != self.roles {
             return Err(failure(ErrorCode::ScopeChanged));
+        }
+        // A mute can start during the existing relationship lookup. Do not
+        // consume the sender's rate budget twice or silence the recipient.
+        if crate::moderation::muted(self.roles[0].uid) {
+            return Err(denied());
         }
         Ok(())
     }
@@ -199,8 +226,15 @@ mod tests {
         );
         let reply = p::Reply {
             request_id: 1,
-            result: Some(Reply::PrivateEmojiAllowed(p::PrivateEmojiAllowed {})),
+            result: Some(Reply::PrivateEmojiAllowed(p::PrivateEmojiAllowed::default())),
         };
         assert_eq!(reply.encode_to_vec(), [8, 1, 82, 0]);
+        let checked = p::Reply {
+            request_id: 1,
+            result: Some(Reply::PrivateEmojiAllowed(p::PrivateEmojiAllowed {
+                sender_checked: true,
+            })),
+        };
+        assert_eq!(checked.encode_to_vec(), [8, 1, 82, 2, 8, 1]);
     }
 }

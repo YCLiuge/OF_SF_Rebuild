@@ -107,6 +107,7 @@ pub(super) struct Config {
     pub groups: Map<u32, Vec<u32>>,
     pub objectives: Map<u32, Objective>,
     pub scene_points: Map<u32, u64>,
+    pub scene_goals: Map<u32, Vec<u32>>,
     pub extra: Map<u32, Extra>,
     pub extra_ends: BTreeSet<u32>,
     pub commissions: Map<u32, Commission>,
@@ -122,6 +123,8 @@ pub(super) struct Config {
     pub dialogue_aliases: BTreeSet<u32>,
     pub areas: BTreeSet<(u32, u32)>,
     pub map_markers: BTreeSet<(u32, u32, u32)>,
+    pub scene_items: Map<u32, Vec<i64>>,
+    pub ambiguous_items: BTreeSet<u32>,
     pub map_caps: Map<(u32, u32), u32>,
     pub facts: Map<(u32, Option<u32>), Vec<u32>>,
     pub prior: Map<u32, Prior>,
@@ -129,6 +132,7 @@ pub(super) struct Config {
 pub(super) enum Prior {
     Dungeon(u32),
     Field(u32, &'static str, u32),
+    SceneProgress(u32),
 }
 static DIRECTORY: OnceLock<Config> = OnceLock::new();
 pub(super) fn cfg() -> &'static Config {
@@ -269,10 +273,18 @@ pub(crate) fn load(root: &Path) -> anyhow::Result<()> {
     let marker_data: Map<u32, Map<u32, Vec<u32>>> =
         serde_json::from_value(read("StoryMapPoints")?)?;
     let mut map_markers = BTreeSet::new();
+    let mut scene_items = Map::<u32, Vec<i64>>::new();
+    let mut seen = BTreeSet::new();
+    let mut ambiguous_items = BTreeSet::new();
     for (scene, groups) in marker_data {
         for (kind, ids) in groups {
             for point in ids {
-                map_markers.insert((scene, kind, point));
+                if map_markers.insert((scene, kind, point)) && kind != 12 {
+                    scene_items.entry(scene).or_default().push(i64::from(point));
+                    if !seen.insert(point) {
+                        ambiguous_items.insert(point);
+                    }
+                }
             }
         }
     }
@@ -419,13 +431,28 @@ pub(crate) fn load(root: &Path) -> anyhow::Result<()> {
     }
     event_maps.retain(|_, map| !map.quests.is_empty());
     let mut prior = Map::new();
+    let mut scene_goals = Map::<u32, Vec<u32>>::new();
     for (&id, goal) in &objectives {
-        if !by_condition.contains_key(&id) || goal.count_param != 1 || goal.param.len() != 1 {
+        if goal.param.len() != 1 {
             continue;
         }
-        let Some(target) = goal.param[0].as_u64().map(|n| n as u32) else {
+        let Some(target) = goal.param[0].as_u64().and_then(|n| u32::try_from(n).ok()) else {
             continue;
         };
+        if goal.new_achieve_condition == 113 {
+            if scene_points.get(&target).is_some_and(|&n| n > 0)
+                && (1..=10000).contains(&goal.count_param)
+            {
+                scene_goals.entry(target).or_default().push(id);
+                if by_condition.contains_key(&id) {
+                    prior.insert(id, Prior::SceneProgress(target));
+                }
+            }
+            continue;
+        }
+        if !by_condition.contains_key(&id) || goal.count_param != 1 {
+            continue;
+        }
         let fact = match (goal.new_achieve_condition, id) {
             (6, _) => Prior::Dungeon(target),
             (_, 11000531 | 11000641) => Prior::Field(1, "flag_wins", target),
@@ -445,6 +472,7 @@ pub(crate) fn load(root: &Path) -> anyhow::Result<()> {
             steps,
             objectives,
             scene_points,
+            scene_goals,
             extra,
             extra_ends,
             commissions,
@@ -460,6 +488,8 @@ pub(crate) fn load(root: &Path) -> anyhow::Result<()> {
             dialogue_aliases,
             areas,
             map_markers,
+            scene_items,
+            ambiguous_items,
             map_caps,
             facts,
             prior,

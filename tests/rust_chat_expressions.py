@@ -1,4 +1,4 @@
-"""Check expression-only chat, durable fallback, and text+expression rate limits."""
+"""Check native caret submission, expression-only chat, durable fallback and rate limits."""
 from argparse import ArgumentParser
 from contextlib import ExitStack, closing
 from http.client import HTTPConnection
@@ -110,14 +110,14 @@ def run(binary, legacy, before):
         def age(kind):
             # Keep messages inside the repeated-content window without sleeping
             # through each per-channel cooldown in the test.
-            query(f"UPDATE of_native_messages SET sent=sent-4000 WHERE sender={sender} AND kind={kind} AND sent>0")
+            query(f"UPDATE of_native_chat_pace SET sent=sent-4000 WHERE uid={sender} AND kind={kind} AND sent>0")
 
-        for _ in range(2):
+        for _ in range(1):
             age(1)
             send(1, expression=101)
             assert recv(b, "ChatMsgNotice").msg.expression == 101
         age(1)
-        send(1, expression=101, status=pb.StatusCode_BAD_REQ)
+        send(1, expression=101, status=pb.StatusCode_REQUESTS_TOO_FREQUENT)
         send(1, expression=102)
         assert recv(b, "ChatMsgNotice").msg.expression == 102
         send(0, expression=101)
@@ -152,7 +152,17 @@ def run(binary, legacy, before):
         history = call(b, "PrivateChatMsgRecord", target_player_id=sender)
         assert [item.text for item in history.msg_record] == [shown, fallback]
 
-    print("PASS built-in world/nearby emotes, per-expression repeat limit, achievement lock, DM/live/history fallback, and inline Mod tags")
+        # An independent sender avoids exercising the previous emote cooldown here.
+        editor, editor_uid = player("Editor")
+        expected = "在这里我要加几个字"
+        reply = call(editor, "SendChatMsg", type=pb.ChatChannel_ChatRoom, text="在这里\n我要加几个字")
+        assert (reply.status, reply.text) == (pb.StatusCode_OK, expected), reply
+        notice = recv(b, "ChatMsgNotice")
+        assert (notice.type, notice.msg.player_id, notice.msg.text) == (pb.ChatChannel_ChatRoom, editor_uid, expected)
+        stored, = query(f"SELECT content FROM of_native_messages WHERE sender={editor_uid} AND kind=1")
+        assert stored == expected
+
+    print("PASS caret submission, world/nearby emotes, per-expression repeat limit, achievement lock, DM/live/history fallback, and inline Mod tags")
 
 
 if __name__ == "__main__":

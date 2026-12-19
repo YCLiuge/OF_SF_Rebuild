@@ -1,4 +1,5 @@
 import { api, state, h, fmtNum, fmtPlayerActivity, copyText, notify } from '../../api.js';
+import { playerActions, restrictionTags } from '../duty/restrictions.js';
 
 export function directoryTable(ctx, { rows, total, quickFilter, query, searchMode, offset, pageSize }, { openManager, openReset, onPage, refresh }) {
   if (quickFilter === 'online') rows = rows.filter(r => r.is_online);
@@ -43,7 +44,8 @@ export function directoryTable(ctx, { rows, total, quickFilter, query, searchMod
             h('td', null,
               r.is_online ? h('span', 'tag ok', '● 在线') : h('span', 'tag', '离线'),
               ' ',
-              r.is_gm && h('span', 'tag accent', 'GM')
+              r.is_gm && h('span', 'tag accent', 'GM'),
+              ...restrictionTags(r)
             ),
             h('td', 'mono muted-note', fmtPlayerActivity(r)),
             h('td', null,
@@ -60,12 +62,7 @@ export function directoryTable(ctx, { rows, total, quickFilter, query, searchMod
                   type: 'button', class: 'ghost-btn xs',
                   onClick: () => openReset(r),
                 }, '重置密码'),
-                ...['accounts.ban', 'accounts.unban', 'accounts.kick'].filter(name =>
-                  state.operations[name] && (name !== 'accounts.kick' || !state.operations['accounts.detail']))
-                  .map(name => h('button', {
-                    type:'button', class:'ghost-btn xs',
-                    onClick: () => ctx.go('granted', { operation:name, values:{ account_ref:r.account_ref }, target:r.username }),
-                  }, { 'accounts.ban':'封禁', 'accounts.unban':'解封', 'accounts.kick':'断开连接' }[name])),
+                ...playerActions(ctx, r, refresh, { kick:!state.operations['accounts.detail'] }),
                 state.operations[r.is_gm ? 'gm.revoke' : 'gm.grant'] && (
                   r.is_gm
                     ? h('button', {

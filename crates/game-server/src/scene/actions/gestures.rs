@@ -67,6 +67,7 @@ pub(super) async fn handle(db: &PgPool, p: &Peer, q: &Packet, h: &Here) -> Resul
     if p.gesture_receipts.replay(p, q, digest)? {
         return Ok(());
     }
+    if !p.moderation.action(p,q.msg_id,false) {return Ok(());}
     if q.msg_id == 1999 {
         let v = pb::ClapReq::decode(q.body.clone())?;
         let mut rsp = pb::ClapRsp {

@@ -260,6 +260,23 @@ impl RelayBinding {
             })
     }
 
+    pub(crate) async fn permits_speech(&self, fingerprint: [u8; 32]) -> bool {
+        self.current()
+            && self
+                .bridge
+                .check_relay_speech(
+                    ipc::CheckRelaySpeech {
+                        binding_id: self.id,
+                        channel_id: self.grant.0,
+                        access_generation: self.grant.1,
+                        fingerprint: fingerprint.into(),
+                    },
+                    &self.updates,
+                )
+                .await
+            && self.current()
+    }
+
     pub(crate) async fn permits_private(
         &self,
         sender: &str,

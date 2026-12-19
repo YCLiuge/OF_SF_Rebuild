@@ -12,6 +12,7 @@ mod identities;
 mod management;
 mod message_ids;
 mod mod_extension;
+mod moderation;
 mod mods;
 mod multiplayer;
 mod network;
@@ -99,6 +100,8 @@ async fn run(settings:settings::Settings,workers:settings::Workers) -> Result<()
     let game_socket = TcpListener::bind(game).await?;
     let http_socket = TcpListener::bind(api).await?;
     let (stop, watch) = watch::channel(false);
+    let (report_stop, report_watch) = watch::channel(false);
+    let report_task = moderation::start(runtime.accounts.pool.clone(), report_watch).await?;
     let mod_task = runtime.mod_extension.as_ref().map(|_| {
         let runtime = runtime.clone();
         let stop = watch.clone();
@@ -163,6 +166,9 @@ async fn run(settings:settings::Settings,workers:settings::Workers) -> Result<()
     rounds_task.await?;
     snapshot_task.await?;
     if let Some(task) = mod_task { task.await?; }
+    // Readers can still publish observations while the sockets drain.
+    report_stop.send_replace(true);
+    report_task.await?;
     for task in world_tasks {task.await??;}
     anyhow::ensure!(!lost_owner,"lost PostgreSQL realm ownership");
     Ok(())

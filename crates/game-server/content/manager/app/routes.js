@@ -28,20 +28,21 @@ const tabPermissions = {
   players: { directory:['accounts.list','accounts.find'], gm:['gm.list'] },
   moderation: { reports:['reports.list'], photos:['photos.list'] },
   rewards: { mail:['mail.send'], history:['mail.list'], codes:['codes.list','codes.issue'], catalog:['rewards.catalog'] },
-  duty: { online:['realm.online'], bans:['accounts.bans','accounts.ban','accounts.unban'],
+  duty: { online:['realm.online'], incidents:['incidents.list'], safety:['safety.get'],
+    mutes:['accounts.mutes','accounts.mute','accounts.unmute'], bans:['accounts.bans','accounts.ban','accounts.unban'],
     maintenance:['maintenance.get','maintenance.set'], audit:['audit.list'] },
 };
 export function canOpenTab(operations, route, tab) {
   if (!tab) return true;
   if (route === 'world') return canWorldTab(operations, tab);
   const tabs = tabPermissions[route];
-  return !tabs || (Object.hasOwn(tabs, tab) && tabs[tab].some(name => !!operations[name]));
+  return !tabs || (Object.hasOwn(tabs, tab) && tabs[tab].some(name => operations[name] && operations[name].availability !== 'stopped'));
 }
 
 // Only presentation metadata and trusted module paths are bundled in the browser.
 const views = new Map([
   ...plugins.map(p=>[p.id, p]),
-  ['duty', { keywords:'值班 在线名单 封禁 解封 维护 审计 日志 online ban audit maintenance', load:() => import('../features/settings/duty.js').then(m=>m.renderDuty) }],
+  ['duty', { keywords:'值班 在线名单 异常 告警 判决 禁言 解禁 封禁 解封 检测 阈值 聊天频率 限速 维护 审计 日志 online incident mute ban safety audit maintenance', load:() => import('../features/settings/duty.js').then(m=>m.renderDuty) }],
   ['overview', { keywords: '总览 状态 在线 容量 监控 内存 数据库 pid overview status', load: () => import('../overview.js').then(m => m.renderOverview) }],
   ['players', { keywords: '玩家 账号 角色 密码 重置 删号 删除 注销 背包 物品 装备 踢下线 gm 管理员 审计 uid 昵称 accounts', load: () => import('../players.js').then(m => m.renderPlayers), countFn: t => t?.status?.accounts }],
   ['moderation', { keywords: '举报 审核 违规 照片墙 分享码 下架 reports photos', load: () => import('../features/community/moderation.js').then(m => m.renderModerationHub), warnFn: t => t?.counts?.pending_reports }],

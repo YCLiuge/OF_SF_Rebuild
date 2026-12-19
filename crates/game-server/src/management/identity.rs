@@ -14,8 +14,8 @@ use tokio::sync::Semaphore;
 use unicode_normalization::UnicodeNormalization;
 pub(super) mod delegation;
 
-// External providers and executable updates can only be delegated directly by root.
-const DIRECT_ONLY: &[&str] = &[super::mod_publish::OP, super::sakura::VIEW, super::sakura::MANAGE];
+// Only root may delegate external services, code updates or changes to global enforcement.
+const DIRECT_ONLY: &[&str] = &[super::mod_publish::OP, super::sakura::VIEW, super::sakura::MANAGE, "safety.set"];
 
 pub(super) struct Principal {
     pub name: String,
@@ -293,8 +293,14 @@ impl Authority {
             return Err(if create { Fault(409, "already_exists") } else { Fault(403, "forbidden") });
         }
         let ops = permissions(&v["operations"])?;
-        if ops.iter().any(|p| p == super::sakura::MANAGE) && !ops.iter().any(|p| p == super::sakura::VIEW) {
-            return Err(Fault(400, "sakura_view_required"));
+        for (write, read, error) in [
+            (super::sakura::MANAGE, super::sakura::VIEW, "sakura_view_required"),
+            ("safety.set", "safety.get", "safety_view_required"),
+            ("incidents.review", "incidents.list", "incident_view_required"),
+        ] {
+            if ops.iter().any(|p| p == write) && !ops.iter().any(|p| p == read) {
+                return Err(Fault(400, error));
+            }
         }
         if !actor.root && (!create || !actor.can(delegation::CREATE) || !ops.iter().all(|p| actor.can_grant(p))) {
             return Err(Fault(403,"forbidden"));
@@ -440,7 +446,7 @@ fn can_delete(actor: &Principal, row: &sqlx::postgres::PgRow) -> bool {
 }
 
 #[test]
-fn only_root_can_delegate_provider_and_publish_permissions() {
+fn only_root_can_delegate_direct_permissions() {
     for &op in DIRECT_ONLY {
     let mut user = Principal {
         name: "author".into(), root: false, permissions: vec![delegation::CREATE.into()],

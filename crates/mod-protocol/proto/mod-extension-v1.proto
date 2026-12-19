@@ -14,6 +14,7 @@ message ClientFrame {
     CancelWatch cancel_watch = 7;
     Ping ping = 8;
     CheckPrivateEmoji check_private_emoji = 9;
+    CheckRelaySpeech check_relay_speech = 10;
   }
 }
 
@@ -37,6 +38,7 @@ message Reply {
     Pong pong = 8;
     Failure failure = 9;
     PrivateEmojiAllowed private_emoji_allowed = 10;
+    RelaySpeechAllowed relay_speech_allowed = 11;
   }
 }
 
@@ -114,7 +116,20 @@ message CheckPrivateEmoji {
 }
 
 // A missing or unknown result never authorizes delivery.
-message PrivateEmojiAllowed {}
+message PrivateEmojiAllowed {
+  // Older games only checked relationships. Their empty reply is insufficient.
+  bool sender_checked = 1;
+}
+
+// Check one bound public relay message against the sender's live nearby grant.
+// Only a 32-byte fingerprint crosses IPC, never the relay text or emoji name.
+message CheckRelaySpeech {
+  uint64 binding_id = 1;
+  uint32 channel_id = 2;
+  uint64 access_generation = 3;
+  bytes fingerprint = 4;
+}
+message RelaySpeechAllowed {}
 
 message RoleBinding {
   uint64 binding_id = 1;

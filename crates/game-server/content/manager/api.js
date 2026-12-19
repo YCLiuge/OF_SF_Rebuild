@@ -42,6 +42,9 @@ const FRIENDLY_ERRORS = {
   sakura_unavailable:'线路服务暂时无法同步，请稍后重新读取。',
   sakura_changed:'这条线路已变动。请重新读取并核对最新备注。',
   sakura_busy:'已有线路操作正在确认，请稍后重试。',
+  restriction_active:'该玩家已有生效中的同类限制，请刷新查看原因和到期时间。',
+  safety_view_required:'请同时勾选查看检测阈值的权限。',
+  incident_view_required:'请同时勾选查看异常告警的权限。',
   sakura_view_required:'请同时勾选「查看游戏线路与账号流量」。',
   delivery_changed:'另一位管理员已改过限速。请读取最新设置后重试。',
   delivery_unavailable:'无法读取或保存下载设置，请检查分发控制目录及权限。',
@@ -220,7 +223,8 @@ async function request(path, init, epoch, owner, snapshot) {
     if (owner?.aborted) throw Error(VIEW_CLOSED);
     const raw = data.error?.message;
     if (response.status === 412 || data.error?.code === 'config_changed') {
-      throw Error('配置已被其他操作者修改，请点击「重新读取」后再试。');
+      throw Object.assign(Error('配置已被其他操作者修改，请点击「重新读取」后再试。'),
+        { status:response.status, code:data.error?.code });
     }
     const message = FRIENDLY_ERRORS[data.error?.code] || FRIENDLY_ERRORS[raw] || raw || 'HTTP ' + response.status;
     throw Object.assign(new Error(message), { status: response.status });

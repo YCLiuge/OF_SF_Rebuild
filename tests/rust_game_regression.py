@@ -66,6 +66,7 @@ def run(args):
             check("game unit tests with PostgreSQL", [args.test_exe.resolve(strict=True),
                   "--ignored", "--test-threads=1"])
         if "scene" in args.groups:
+            fixture("moderation")
             fixture("scene_visibility")
             fixture("scene_outfit")
             fixture("chat_expressions")
@@ -84,6 +85,8 @@ def run(args):
             check("public emoji relay", [sys.executable, tests / "rust_mod_bridge.py",
                   "--game-bin", binary, "--mod-bin", binary.parent / "of-mod-service.exe",
                   "--legacy", legacy, "--tls", "--relay-ingress", binary.parent / "rebuild-mod-ingress.exe"])
+        if "story" in args.groups or "game" in args.groups:
+            fixture("story_exploration")
         if "story" in args.groups and "game" not in args.groups:
             fixture("native_story")
         if "game" in args.groups:

@@ -4,7 +4,7 @@
 pub struct ClientFrame {
     #[prost(uint64, tag = "1")]
     pub request_id: u64,
-    #[prost(oneof = "client_frame::Body", tags = "2, 3, 4, 5, 6, 7, 8, 9")]
+    #[prost(oneof = "client_frame::Body", tags = "2, 3, 4, 5, 6, 7, 8, 9, 10")]
     pub body: ::core::option::Option<client_frame::Body>,
 }
 /// Nested message and enum types in `ClientFrame`.
@@ -27,6 +27,8 @@ pub mod client_frame {
         Ping(super::Ping),
         #[prost(message, tag = "9")]
         CheckPrivateEmoji(super::CheckPrivateEmoji),
+        #[prost(message, tag = "10")]
+        CheckRelaySpeech(super::CheckRelaySpeech),
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -50,7 +52,7 @@ pub mod server_frame {
 pub struct Reply {
     #[prost(uint64, tag = "1")]
     pub request_id: u64,
-    #[prost(oneof = "reply::Result", tags = "2, 3, 4, 5, 6, 7, 8, 9, 10")]
+    #[prost(oneof = "reply::Result", tags = "2, 3, 4, 5, 6, 7, 8, 9, 10, 11")]
     pub result: ::core::option::Option<reply::Result>,
 }
 /// Nested message and enum types in `Reply`.
@@ -75,6 +77,8 @@ pub mod reply {
         Failure(super::Failure),
         #[prost(message, tag = "10")]
         PrivateEmojiAllowed(super::PrivateEmojiAllowed),
+        #[prost(message, tag = "11")]
+        RelaySpeechAllowed(super::RelaySpeechAllowed),
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -201,7 +205,26 @@ pub struct CheckPrivateEmoji {
 }
 /// A missing or unknown result never authorizes delivery.
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
-pub struct PrivateEmojiAllowed {}
+pub struct PrivateEmojiAllowed {
+    /// Older games only checked relationships. Their empty reply is insufficient.
+    #[prost(bool, tag = "1")]
+    pub sender_checked: bool,
+}
+/// Check one bound public relay message against the sender's live nearby grant.
+/// Only a 32-byte fingerprint crosses IPC, never the relay text or emoji name.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct CheckRelaySpeech {
+    #[prost(uint64, tag = "1")]
+    pub binding_id: u64,
+    #[prost(uint32, tag = "2")]
+    pub channel_id: u32,
+    #[prost(uint64, tag = "3")]
+    pub access_generation: u64,
+    #[prost(bytes = "vec", tag = "4")]
+    pub fingerprint: ::prost::alloc::vec::Vec<u8>,
+}
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct RelaySpeechAllowed {}
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct RoleBinding {
     #[prost(uint64, tag = "1")]

@@ -108,6 +108,9 @@ async fn channel_emoji_uses_scene_identity_only_for_bound_clients() {
         let mut payload =
             json!({"channel":"4", "action":"send", "hash":"a".repeat(64), "name":"微笑"});
         a.write_all(&frame("EMOJI", &payload)).await.unwrap();
+        let (id, hash) = game.speech(7, 4).await;
+        assert_eq!(hash, [0xaa; 32]);
+        game.allow_speech(id).await;
         let sent = receive(&mut a, "EMOJIMSG").await;
         assert_eq!(sent["fromUid"], 10007);
         assert_eq!(sent, receive(&mut b, "EMOJIMSG").await);
@@ -119,6 +122,68 @@ async fn channel_emoji_uses_scene_identity_only_for_bound_clients() {
         payload["fromUid"] = 10007.into();
         b.write_all(&frame("EMOJI", &payload)).await.unwrap();
         assert_eq!(receive(&mut b, "ERR").await["code"], "bad_emoji");
+        stop.send(true).unwrap();
+        first.await.unwrap().unwrap();
+        second.await.unwrap().unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn bound_speech_requires_fresh_approval_without_holding_the_room() {
+    timeout(Duration::from_secs(4), async {
+        let service = Arc::new(Server::new("4").unwrap());
+        let (stop, cancelled) = watch::channel(false);
+        let mut game = Game::new().await;
+        let (mut a, first) = peer(
+            &service,
+            Some(game.bind(7, 4).await),
+            "A",
+            cancelled.clone(),
+        )
+        .await;
+        let (mut b, second) = peer(&service, None, "B", cancelled).await;
+        let msg = |text: &str| frame("MSG", &json!({"channel":"4", "text": text}));
+        let emoji = frame(
+            "EMOJI",
+            &json!({
+                "channel":"4", "action":"send", "hash":"a".repeat(64), "name":"笑"
+            }),
+        );
+        a.write_all(&emoji).await.unwrap();
+        let (id, hash) = game.speech(7, 4).await;
+        // A second member can broadcast during the pending authorization.
+        b.write_all(&msg("legacy")).await.unwrap();
+        receive(&mut b, "OK").await;
+        assert_eq!(receive(&mut a, "MSG").await["text"], "legacy");
+        game.authorize(id, false).await;
+        assert_eq!(receive(&mut a, "ERR").await["code"], "chat_rejected");
+
+        let fallback = format!("[mod-emoji:v2:n:]{}", "a".repeat(64));
+        a.write_all(&msg(&fallback)).await.unwrap();
+        let (id, legacy) = game.speech(7, 4).await;
+        assert_eq!(legacy, hash);
+        game.authorize(id, true).await; // Wrong kind of success cannot authorize a public message.
+        assert_eq!(receive(&mut a, "ERR").await["code"], "chat_rejected");
+        a.write_all(&msg("hello")).await.unwrap();
+        let (id, _) = game.speech(7, 4).await;
+        game.authorize(id, false).await;
+        assert_eq!(receive(&mut a, "ERR").await["code"], "chat_rejected");
+        // No IPC replies are supplied for gameplay. B's next read fences
+        // all denied content, including EMOJIMSG and its legacy equivalent.
+        for text in ["LHP1:on", "LHM1:chunk", "LHP1:off", "boat stop"] {
+            a.write_all(&msg(text)).await.unwrap();
+            receive(&mut a, "OK").await;
+        }
+        assert_eq!(receive(&mut b, "MSG").await["text"], "boat stop");
+        a.write_all(&msg("late")).await.unwrap();
+        let (id, _) = game.speech(7, 4).await;
+        game.change_scope(7, 4).await;
+        game.allow_speech(id).await;
+        assert_eq!(receive(&mut a, "ERR").await["code"], "chat_rejected");
+        b.write_all(b"PING\n").await.unwrap();
+        receive(&mut b, "PONG").await;
         stop.send(true).unwrap();
         first.await.unwrap().unwrap();
         second.await.unwrap().unwrap();
@@ -155,6 +220,8 @@ async fn shared_room_scoped_list_private_delivery_and_cleanup() {
         assert_eq!(list["online"], 2);
         assert_eq!(list["channels"].as_array().unwrap().len(), 1);
         assert!(!list.to_string().contains("gamma"));
+        let (id, _) = game.speech(1, 4).await;
+        game.allow_speech(id).await;
         assert_eq!(receive(&mut a, "OK").await["delivered"], 1);
         assert_eq!(receive(&mut b, "MSG").await["from"], "alpha");
         let direct = |to| frame("EMOJIPRIVATE", &json!({"to":to, "hash":"f".repeat(64)}));
@@ -271,6 +338,11 @@ async fn every_bound_private_emoji_requires_a_fresh_decision_even_in_one_room() 
             a.write_all(&private("Beta")).await.unwrap();
             let check = game.check((11, "Alpha"), (22, "Beta")).await;
             game.authorize(check, false).await;
+            assert_eq!(receive(&mut a, "ERR").await, offline);
+            // Older game builds only checked relationships and blocks.
+            a.write_all(&private("Beta")).await.unwrap();
+            let check = game.check((11, "Alpha"), (22, "Beta")).await;
+            game.legacy_approval(check).await;
             assert_eq!(receive(&mut a, "ERR").await, offline);
             b.write_all(b"PING\n").await.unwrap();
             receive(&mut b, "PONG").await;

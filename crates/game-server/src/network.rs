@@ -202,6 +202,7 @@ pub struct Peer {
     pub(crate) boss_mail_at: Arc<std::sync::atomic::AtomicI64>,
     pub(crate) action_code: Arc<std::sync::atomic::AtomicU32>,
     pub(crate) secondary_receipts: Arc<crate::accounts::secondary::Receipts>,
+    pub(crate) moderation: Arc<crate::moderation::SessionGuard>,
     pub(crate) gesture_receipts: Arc<crate::scene::actions::Memory>,
     pub(crate) update_warning: Arc<std::sync::atomic::AtomicI64>,
     pub(crate) field_challenge: Arc<Mutex<Option<(u32, u32, u32)>>>,
@@ -308,6 +309,7 @@ impl Peer {
                 boss_mail_at: Arc::default(),
                 action_code: Arc::default(),
                 secondary_receipts: Arc::default(),
+                moderation: Arc::default(),
                 gesture_receipts: Arc::default(),
                 update_warning: Arc::default(),
                 field_challenge: Arc::default(),
@@ -694,6 +696,7 @@ async fn gameplay<R: GameRuntime, S: AsyncRead + Unpin>(
     let deadline = Instant::now() + HELLO;
     let mut logged_in = false;
     let mut prelogin_reads = 0;
+    let mut traffic = crate::moderation::Ingress::default();
     loop {
         let deadline = if logged_in {
             Instant::now() + IDLE
@@ -707,6 +710,10 @@ async fn gameplay<R: GameRuntime, S: AsyncRead + Unpin>(
             result = timeout_at(deadline, wire::read(reader, &server.input)) => result??,
         };
         let ready = Instant::now();
+        if logged_in && traffic.disconnect(peer.player.uid, packet.msg_id, ready) {
+            peer.disconnect();
+            return Ok(());
+        }
         // An idle old socket can still acknowledge its own clock while PG is
         // resolving ownership. Pending HUD publication stays on its next normal
         // tick if it remains the owner. No gameplay state crosses this gate.
@@ -752,6 +759,7 @@ async fn gameplay<R: GameRuntime, S: AsyncRead + Unpin>(
             delay::DISPATCH.record(message, started.elapsed());
             result?;
             if logout {
+                crate::moderation::admission(peer.player.uid, 1009);
                 // Logout has revoked this epoch's grant. A blocked final write
                 // must not hold the dispatch gate against a fresh login.
                 drop(_dispatch);

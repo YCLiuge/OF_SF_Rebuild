@@ -17,6 +17,7 @@ pub(super) struct Rules {
     pub emojis: BTreeSet<u32>,
     pub menus: BTreeSet<u32>,
     pub clips: BTreeSet<u32>,
+    pub fireworks: BTreeSet<u32>,
     pub pairs: BTreeMap<u32, Pair>,
     pub menus_study: BTreeMap<u32, (u32, u32)>,
     pub study: BTreeMap<u32, Vec<u32>>,
@@ -82,6 +83,10 @@ pub(crate) fn load(root: &Path) -> Result<()> {
         .filter(|r| r["anim_prefab"].as_str().is_some_and(|s| !s.is_empty()))
         .map(|r| n(&r["i_d"]))
         .collect();
+    let fire_clips:BTreeSet<_>=rows(&act,"action_info")?.iter()
+        .filter(|r| r["anim_prefab"].as_str().is_some_and(|path| path.contains("烟花") || path.to_ascii_lowercase().contains("firework")))
+        .map(|r|n(&r["i_d"])).collect();
+    let mut fireworks=fire_clips.clone();
     let expr = read("Expression")?;
     let details: BTreeMap<_, _> = rows(&expr, "multiplayer_expression")?
         .iter()
@@ -104,6 +109,9 @@ pub(crate) fn load(root: &Path) -> Result<()> {
                 n(&group["need_item_i_d"]),
                 i64::from(n(&group["need_item_count"])),
             );
+            if fire_clips.contains(&clip) {
+                fireworks.insert(id);
+            }
             if clips.contains(&clip) {
                 menus.insert(id);
             }
@@ -157,6 +165,7 @@ pub(crate) fn load(root: &Path) -> Result<()> {
         emojis,
         menus,
         clips,
+        fireworks,
         pairs,
         study,
         menus_study,

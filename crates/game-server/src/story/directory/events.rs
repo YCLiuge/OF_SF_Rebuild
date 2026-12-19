@@ -124,8 +124,8 @@ fn prologue_choice_requires_one_whole_nonempty_set() {
     assert!(satisfied(&alternatives, &q));
 }
 
-/// Match only quests active at the start of the event. An event cannot also
-/// finish its new successor.
+/// Only active quests consume the event. New steps can independently match
+/// persistent facts, and the client sees each step's final state just once.
 pub(super) async fn advance(
     tx: &mut Tx<'_>,
     p: &Peer,
@@ -167,17 +167,19 @@ async fn previous(tx: &mut Tx<'_>, uid: i64, quests: &[pb::Quest]) -> Result<Vec
         let Some(step) = cfg().steps.get(&q.quest_id) else {
             continue;
         };
-        let pending: BTreeSet<_> = q
-            .conditions
-            .iter()
-            .filter(|g| g.status == 1)
-            .map(|g| g.condition_id)
-            .collect();
-        for &id in step.phases.iter().flatten().filter(|k| pending.contains(k)) {
+        for &id in step.phases.iter().flatten() {
             let Some(prior) = cfg().prior.get(&id) else {
                 continue;
             };
+            // Absolute objectives are verified against the map in apply(), even
+            // if an older journal saved a finished tracker on an active step.
+            if !matches!(prior, Prior::SceneProgress(_))
+                && !q.conditions.iter().any(|g| g.condition_id == id && g.status == 1)
+            {
+                continue;
+            }
             let done=match prior{
+                Prior::SceneProgress(_) => true,
                 Prior::Dungeon(did)=>{
                     let bytes:Option<Vec<u8>>=sqlx::query_scalar("SELECT data FROM of_native_dungeons WHERE uid=$1 AND did=$2")
                         .bind(uid).bind(i64::from(*did)).fetch_optional(&mut **tx).await?;
@@ -212,10 +214,10 @@ async fn restore_progress(pool: &PgPool, p: &Peer, d: &mut pb::QuestDetail) -> R
         .iter()
         .filter(|q| {
             q.status == 1
-                && (matches!(q.quest_id, 100032 | 100093)
-                    || q.conditions
-                        .iter()
-                        .any(|g| g.status == 1 && cfg().prior.contains_key(&g.condition_id)))
+                && (q.quest_id == 100032
+                    || cfg().steps.get(&q.quest_id).is_some_and(|s| {
+                        s.phases.iter().flatten().any(|id| cfg().prior.contains_key(id))
+                    }))
         })
         .cloned()
         .collect();
@@ -230,27 +232,6 @@ async fn restore_progress(pool: &PgPool, p: &Peer, d: &mut pb::QuestDetail) -> R
     }
     if active.iter().any(|q| q.quest_id == 100032) {
         learned(&mut tx, p, &mut frames).await?;
-    }
-    if active.iter().any(|q| q.quest_id == 100093) && !d.quests.iter().any(|q| q.quest_id == 100094)
-    {
-        let points: Option<i64> = sqlx::query_scalar(
-            "SELECT points FROM of_native_map_progress WHERE uid=$1 AND scene=1",
-        )
-        .bind(uid)
-        .fetch_optional(&mut *tx)
-        .await?;
-        if let (Some(n), Some(&cap)) = (points, cfg().scene_points.get(&1)) {
-            if cap > 0 {
-                advance_to(
-                    &mut tx,
-                    p,
-                    &[11000931],
-                    Some((10000 * n.max(0) as u64 / cap) as u32),
-                    &mut frames,
-                )
-                .await?;
-            }
-        }
     }
     let hits = previous(&mut tx, uid, &active).await?;
     advance(&mut tx, p, &hits, &mut frames).await?;
@@ -299,27 +280,39 @@ async fn apply(
         }
         let def = &rule.steps[&id];
         let mut adjusted = false;
+        // Some old journals kept the active quest without its sole tracker.
+        if q.conditions.is_empty() && def.phases.len() == 1 && def.phases[0].len() == 1
+            && matches!(rule.prior.get(&def.phases[0][0]), Some(config::Prior::SceneProgress(_)))
+        {
+            q.conditions = fresh(id).context("missing scene objective")?.conditions;
+        }
         for c in &mut q.conditions {
-            if c.status == 1
-                && hits.contains(&c.condition_id)
-                && def.phases.iter().any(|set| set.contains(&c.condition_id))
+            if !hits.contains(&c.condition_id)
+                || !def.phases.iter().any(|set| set.contains(&c.condition_id))
             {
-                let target = rule
-                    .objectives
-                    .get(&c.condition_id)
-                    .map_or(1, |a| a.count_param);
-                let n = value
-                    .unwrap_or_else(|| c.progress.saturating_add(1))
-                    .min(target);
-                if n <= c.progress {
-                    continue;
-                }
-                c.progress = n;
-                if c.progress == target {
-                    c.status = 3
-                }
-                adjusted = true;
+                continue;
             }
+            let target = rule.objectives.get(&c.condition_id).map_or(1, |a| a.count_param);
+            let n = match rule.prior.get(&c.condition_id) {
+                Some(config::Prior::SceneProgress(map)) => {
+                    let progress = match value {
+                        Some(current) => current,
+                        None => regions::restored_progress(tx, uid, *map, target).await?,
+                    };
+                    // Reconcile a stalled step only with independent evidence.
+                    if progress < target && (c.status != 1 || progress <= c.progress) {
+                        continue;
+                    }
+                    progress.min(target)
+                }
+                _ if c.status == 1 && c.progress < target => c.progress + 1,
+                _ => continue,
+            };
+            c.progress = n;
+            if n == target {
+                c.status = 3;
+            }
+            adjusted = true;
         }
         if !adjusted {
             continue;

@@ -5,6 +5,8 @@ import { RULE_LABELS } from './features/settings/rule-labels.js';
 
 
 export const fieldLabels = {
+  rules:'异常检测规则', chat:'聊天限速与重复消息限制',
+  duration_seconds:'持续时长（秒）', state:'处理状态', note:'判决说明',
   halloween:'万圣节布景',
   ...RULE_LABELS,
   expected_revision:'当前设置版本', bytes_per_second:'每秒字节数', parallel:'并发下载数',
@@ -26,6 +28,7 @@ export const fieldLabels = {
   operation_id: '操作流水号', message: '横幅内容', scheduled_for: '发送时间（北京时间）',
 };
 const choices = {
+  open:'待处理', resolved:'已确认', dismissed:'已忽略', all:'全部',
   status:'读取状态', set:'保存设置', chunk:'上传分块', publish:'发布更新',
   username: '登录账号', nickname: '角色昵称', uid: '玩家 UID', grant: '发放物品', set_count: '设置持有数量',
   remove_item: '移除物品', remove_instance: '移除装备实例', redemption: '普通兑换码', inherit: '继承码',
@@ -44,6 +47,8 @@ export function fieldLabel(name, key) {
   if (name === 'photos.withdraw' && key === 'code') return '照片分享码';
   if (name === 'capacity.set' && key === 'limit') return '同时连接上限';
   if (name === 'accounts.ban' && key === 'expires_at') return '解封时间（北京时间）';
+  if (name === 'accounts.mute' && key === 'expires_at') return '解除禁言时间（北京时间）';
+  if (name.startsWith('incidents.') && key === 'id') return '告警编号';
   return fieldLabels[key] || key;
 }
 const hints = {
@@ -74,7 +79,8 @@ export function field(name, key, spec, required, initial) {
   }
   input.name = key; input.required = required;
   if (initial != null) input.value = String(initial);
-  const hint = name === 'accounts.ban' && key === 'expires_at' ? '留空表示长期封禁。' : hints[key];
+  const hint = ['accounts.ban','accounts.mute'].includes(name) && key === 'expires_at' ?
+    '时长与截止时间只能选一项。两项都留空时，需确认长期执行。' : hints[key];
   return h('label', { class: 'op-field', dataset: { wide: String(input.tagName === 'TEXTAREA') } },
     h('span', null, fieldLabel(name, key), required ? h('span', { class: 'required-mark', 'aria-hidden': 'true' }, ' *') : null),
     input, hint ? h('small', 'muted-note', hint) : null);

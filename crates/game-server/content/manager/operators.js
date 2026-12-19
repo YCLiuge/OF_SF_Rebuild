@@ -60,6 +60,10 @@ export function renderGranted(mount, ctx, opts = {}) {
     const spec = state.operations[choice.value], schema = spec.inputSchema;
     const dedicated = editorFor(choice.value);
     if (dedicated) {
+      if (dedicated.tab === 'safety' && !ctx.canVisit('duty','safety')) {
+        form.replaceChildren(h('p','muted-note','请先取得「查看检测阈值与聊天限速」权限。'));
+        return;
+      }
       form.replaceChildren(h('h2',null,operationTitle(choice.value)), h('p','muted-note',spec.description),
         h('div',null,h('button',{type:'button',class:'solid-btn',onClick:()=>ctx.go(dedicated.id,{tab:dedicated.tab})},dedicated.label)));
       return;
@@ -98,7 +102,17 @@ export function renderGranted(mount, ctx, opts = {}) {
         query.set(key,queryValue);
         parts.push(JSON.stringify(key) + ':' + wire);
       }
-      if (!spec.readOnly && !window.confirm('对' + (target() || '当前区服') + '执行「' + operationTitle(name) + '」？')) return;
+      let subject = target() || '当前区服', action = operationTitle(name);
+      if (['accounts.ban','accounts.mute','accounts.unban','accounts.unmute','accounts.kick'].includes(name)) {
+        subject = target() || '账号引用「' + form.elements.account_ref.value.trim() + '」';
+        if (name === 'accounts.ban' || name === 'accounts.mute') {
+          const duration = form.elements.duration_seconds?.value.trim(), expiry = form.elements.expires_at?.value;
+          if (duration && expiry) throw Error('请选择时长或截止时间中的一项。');
+          if (!form.elements.reason.value.trim()) throw Error('请填写处置原因。');
+          action += duration ? ' ' + duration + ' 秒' : expiry ? '至 ' + expiry.replace('T',' ') + '（北京）' : '，长期生效，直至手动解除';
+        }
+      }
+      if (!spec.readOnly && !window.confirm('对' + subject + '执行「' + action + '」？')) return;
       form.inert = submit.disabled = choice.disabled = true;
       feedback.textContent = spec.readOnly ? '正在查询…' : '正在提交…';
       const value = spec.readOnly

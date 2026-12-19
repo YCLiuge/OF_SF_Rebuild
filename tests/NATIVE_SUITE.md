@@ -10,6 +10,8 @@
 
 | 改动 | 首先运行或阅读 | 追加对照 |
 | --- | --- | --- |
+| 樱庭探索条件 | [故事 9](rust_story_exploration.py) · `story` 组 | 提前采集、旧档缺标记、45/46 边界、重启和奖励回执 |
+| 聊天、禁言与阈值 | [隔离区服](rust_moderation.py) · [插字与表情](rust_chat_expressions.py) · `scene` 组 | 用 `relay` 组核对受管中继，用 [值班界面](manager_duty_browser.mjs) 与 [检测阈值](manager_safety_browser.mjs) 检查权限和并发编辑 |
 | 家园角色摆放 | `scene` 组或 `rust_native_home.py --residents` | [资格、访客争座、重启与收回](native_home_residents.py) |
 | 座椅与家具替换 | `scene` 组或 [家园](rust_native_home.py) 的 `--chairs-only` | [三人切图、换座、换家具、断线和旁观](native_chair_lifecycle.py) |
 | 全开档与普通档 | `game` 组或 [全开档](rust_native_fullsave.py) 默认路径 | [生活任务](native_life_tasks.py) · [祈愿](native_prayer_progress.py) · [地图事件](native_story_runes.py) · [铭文与旧档](native_owned_runes.py) |

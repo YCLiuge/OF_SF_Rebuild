@@ -45,13 +45,15 @@ function permissions(names, initial, onChange, direct = []) {
     const mark = h('input', {
       type:'checkbox', checked:selected.has(name), onChange: () => {
         if (mark.checked) selected.add(name); else selected.delete(name);
-        if (name === 'sakura.manage' && mark.checked) selected.add('sakura.lines');
-        if (name === 'sakura.lines' && !mark.checked) selected.delete('sakura.manage');
+        for (const [write,read] of [['sakura.manage','sakura.lines'], ['safety.set','safety.get'], ['incidents.review','incidents.list']]) {
+          if (name === write && mark.checked) selected.add(read);
+          if (name === read && !mark.checked) selected.delete(write);
+        }
         update();
         onChange?.();
       },
     });
-    const badge = direct.includes(name) || name.startsWith('sakura.') || name === 'mod.publish'
+    const badge = direct.includes(name) || name.startsWith('sakura.') || name === 'mod.publish' || name === 'safety.set'
       ? '核心管理员直授' : { read:'只读', write:'修改', operators:'委派' }[type];
     const label = h('label', { dataset:{ permission:name } }, mark, h('span', null, title), h('small', 'tag', badge));
     const {grid, items} = groups.get(group);

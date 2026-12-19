@@ -28,6 +28,8 @@ pub(crate) mod photos;
 mod protocol;
 mod releases;
 mod reports;
+mod restrictions;
+mod safety;
 pub(crate) mod rules;
 pub(crate) use releases::download;
 pub(crate) use reports::game_operation;
@@ -67,7 +69,7 @@ impl From<sqlx::Error> for Fault {
 }
 
 pub async fn migrate(db: &sqlx::PgPool) -> Result<(), sqlx::Error> {
-    sqlx::raw_sql(include_str!("management/policy.sql"))
+    sqlx::raw_sql(concat!(include_str!("management/policy.sql"), "\n", include_str!("moderation/schema.sql")))
         .execute(db)
         .await?;
     Ok(())

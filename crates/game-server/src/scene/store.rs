@@ -3,7 +3,10 @@ use sqlx::PgPool;
 use tokio::sync::{mpsc, oneshot};
 use unicode_normalization::UnicodeNormalization;
 
+mod policy;
 mod receipts;
+#[cfg(test)]
+mod text_tests;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct Stream {
@@ -51,9 +54,20 @@ pub struct ChatStore {
     publishers: Vec<mpsc::Sender<Publication>>,
 }
 
+fn clean_native(mut text: String) -> Option<String> {
+    // TextMeshPro can insert one submit line ending at the current caret.
+    if let Some(at) = text.find(['\r', '\n']) {
+        let width = if text[at..].starts_with("\r\n") { 2 } else { 1 };
+        text.replace_range(at..at + width, "");
+        if text[at..].contains(['\r', '\n']) {
+            return None;
+        }
+    }
+    clean(&text)
+}
+
 fn clean(s: &str) -> Option<String> {
-    let clean = s.replacen("\r\n", "", 1);
-    let clean = clean.trim().replace(['\u{200b}', '\u{feff}'], "");
+    let clean = s.trim().replace(['\u{200b}', '\u{feff}'], "");
     let clean: String = clean.nfc().collect();
     let lower = clean.to_ascii_lowercase();
     if clean.encode_utf16().count() > 180
@@ -247,25 +261,8 @@ impl ChatStore {
             }
         }
         let now = job.message.send_time;
-        let interval = if st.kind == 1 { 3000 } else { 1000 };
-        let recent: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT FROM of_native_messages WHERE sender=$1 AND kind=$2 AND sent>$3)",
-        )
-        .bind(uid)
-        .bind(st.kind)
-        .bind(now - interval)
-        .fetch_one(&mut *tx)
-        .await?;
-        if recent {
-            return Ok((3, None));
-        }
-        if st.kind != 2 {
-            let same: i64 = sqlx::query_scalar("SELECT count(*) FROM of_native_messages WHERE sender=$1 AND kind=$2 AND room=$3 AND subroom=$4 AND sent>$5 AND content=$6 AND expression=$7")
-                .bind(uid).bind(st.kind).bind(st.room).bind(st.sub).bind(now-90000)
-                .bind(&job.message.text).bind(i64::from(expression)).fetch_one(&mut *tx).await?;
-            if same >= 3 {
-                return Ok((3, None));
-            }
+        if let Some(status) = policy::check(tx,job).await? {
+            return Ok((status,None));
         }
         let origin = match &job.delivery {
             Delivery::Native { .. } => "",
@@ -516,11 +513,19 @@ impl ChatStore {
                 }),
             )
         };
-        let Some(text) = clean(&req.text).filter(|text| req.expression != 0 || !text.is_empty()) else {
+        if !peer.moderation.native_admitted() {
+            reject(pb::StatusCode::RequestsTooFrequent as i32)?;
+            return Ok(true);
+        }
+        // A caret line break must not turn ordinary text into an apparent command.
+        let was_command = req.text.starts_with("/gm") || req.text.starts_with("/collapse");
+        let Some(text) = clean_native(req.text).filter(|text| req.expression != 0 || !text.is_empty()) else {
             reject(3)?;
             return Ok(true);
         };
-        if !(0..=2).contains(&req.r#type) {
+        if !(0..=2).contains(&req.r#type) ||
+            (!was_command &&
+             (text.starts_with("/gm") || text.starts_with("/collapse"))) {
             reject(3)?;
             return Ok(true);
         }

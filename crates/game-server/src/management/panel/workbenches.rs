@@ -57,8 +57,9 @@ const WORKBENCHES: &[Workbench] = &[
         "duty",
         "在线值班",
         MONITOR,
-        "在线玩家、封禁名单、维护开关与操作审计",
+        "在线玩家、异常告警、禁言封禁、检测阈值与审计",
         Any(&["realm.online", "accounts.bans", "accounts.ban", "accounts.unban",
+              "accounts.mutes", "accounts.mute", "accounts.unmute", "incidents.list", "safety.get",
               "maintenance.get", "maintenance.set", "audit.list"]),
     ),
     view(

@@ -357,17 +357,26 @@ pub(super) fn summary_query<'a>(extra_columns: &'static str) -> sqlx::QueryBuild
         "SELECT p.uid AS native_uid, coalesce(p.public_label,p.uid) AS uid,
         p.username,p.slot,p.name,p.level,p.registered_at,p.last_join,p.password_version,p.world_selected,
         CASE WHEN p.world_selected IS NULL THEN p.main_snapshot END AS world_source,
+        m.revision AS mute_revision,b.revision AS ban_revision,
+        ceil(extract(epoch FROM m.expires))::bigint AS mute_expires_at,
+        ceil(extract(epoch FROM b.expires))::bigint AS ban_expires_at,
         coalesce(h.likes,0) AS likes, gm.uid IS NOT NULL AS gm,greatest(p.last_join,r.last_seen) AS last_active"
     );
     query.push(extra_columns).push(" FROM of_native_players p
         LEFT JOIN of_native_gm gm ON p.uid=gm.uid LEFT JOIN of_native_homes h ON p.uid=h.uid
-        LEFT JOIN of_native_referral_presence r ON p.uid=r.uid");
+        LEFT JOIN of_native_referral_presence r ON p.uid=r.uid
+        LEFT JOIN of_native_mutes m ON p.uid=m.uid AND (m.expires IS NULL OR m.expires>now())
+        LEFT JOIN of_native_bans b ON p.uid=b.uid AND (b.expires IS NULL OR b.expires>now())");
     query
 }
 pub(super) fn summary(row: &sqlx::postgres::PgRow, online: bool) -> Value {
     let last = row.get::<i64, _>("last_join");
     let uid:i64=row.get("uid");
+    let ban=row.get::<Option<i64>,_>("ban_revision");
+    let mute=row.get::<Option<i64>,_>("mute_revision");
     json!({"uid":uid,"uid_text":uid.to_string(),"username":row.get::<&str,_>("username"),"account_ref":row.get::<&str,_>("slot"),
+        "muted":mute.is_some(),"banned":ban.is_some(),"mute_revision":mute,"ban_revision":ban,
+        "ban_expires_at":row.get::<Option<i64>,_>("ban_expires_at"),"mute_expires_at":row.get::<Option<i64>,_>("mute_expires_at"),
         "nickname":row.get::<&str,_>("name"),"level":row.get::<i32,_>("level"),"is_online":online,
         "has_character":last>0,"password_version":row.get::<i64,_>("password_version"),"is_gm":row.get::<bool,_>("gm"),
         "garden_likes":row.get::<i64,_>("likes"),"world_level":world_level(row),

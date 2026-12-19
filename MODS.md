@@ -41,6 +41,10 @@ DLL 在游戏进程内执行，管理员发布前需要审核来源和代码。�
 3. 主服按配置开放能力。`OFSF_MOD_CAPABILITIES` 可用 `scene.members.watch`、`chat.public.watch` 和 `chat.public.send`，另有基础角色绑定。仅启用业务需要的能力。原生游戏状态仍由主服处理。
 4. 玩家 TLS 所在进程分别设置 `OFSF_MOD_PUBLIC_REALTIME_TARGET` 和 `OFSF_MOD_PUBLIC_CONTENT_TARGET`。先在隔离实例验证两条连接，再核对桌面和安卓的实际加载版本。
 
+## 发言与表情
+
+绑定角色的公开文字、公共表情与好友私聊表情都要经过主服的[发言策略](crates/game-server/MODERATION.md#发言规则)。中继新协议与主服一起升级。旧主服不能确认权限时，受管中继会拒绝该次发送。核对同频道互发、跨频道好友私聊、禁言、解除，以及原生聊天回执重试。家园、船只等状态同步独立运行。
+
 ## 现场如何判定
 
 - **原生角色不可见**　查 1016、1203、1208 和实际角色实体，见 [故障分流](OPERATIONS.md)。中继消息不能补建原生场景人物。

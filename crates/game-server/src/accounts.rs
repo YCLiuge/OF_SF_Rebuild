@@ -263,6 +263,9 @@ impl Accounts {
                 return Ok((200,json!({"changed":true,"reauthenticate":true})));
             }
             Self::check_admission(data.get("admission"))?;
+            if action=="login" && !crate::moderation::admission(uid as u32,0) {
+                return Err(Failure(429,"rate_limited"));
+            }
             (tx,uid,data.get("slot"),data.get("name"),data.get("birthday"))
         };
         if let Some(profile)=v.get("first_profile"){
@@ -347,6 +350,12 @@ impl Accounts {
         let grant:Option<(bool,Option<i64>)>=sqlx::query_as("DELETE FROM of_native_tickets WHERE digest=$1 AND uid=$2 AND kind='game' AND expires>now() RETURNING continued,economic_session")
             .bind(digest(token)).bind(uid).fetch_optional(&mut *tx).await?;
         let Some((continued,lineage))=grant else{return Ok(None)};
+        // Reject only this new admission. Consuming a one-time grant must not
+        // reserve a new epoch or change the current owner's reconnect lineage.
+        if !crate::moderation::admission(uid as u32, crate::auth::VERIFY_REQ) {
+            tx.commit().await?;
+            return Ok(None);
+        }
         let row=sqlx::query("UPDATE of_native_players SET reservation_epoch=greatest(epoch,reservation_epoch)+1,reserved_continued=$2,reserved_economic_session=coalesce($3,greatest(epoch,reservation_epoch)+1) WHERE uid=$1 RETURNING slot,name,registered_at,scene,channel,reservation_epoch,reserved_economic_session")
             .bind(uid).bind(continued).bind(lineage).fetch_one(&mut *tx).await?;
         let epoch:i64=row.get("reservation_epoch");

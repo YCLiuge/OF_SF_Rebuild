@@ -71,13 +71,16 @@ type Publisher = watch::Sender<Option<ipc::BindingScopeUpdate>>;
 enum BindingUse {
     Register(Publisher),
     PublicChat,
+    RelaySpeech((u64, Updates)),
     PrivateEmoji([(u64, Updates); 2]),
 }
 
 impl BindingUse {
     fn current(&self, bindings: &HashMap<u64, Publisher>) -> bool {
-        let Self::PrivateEmoji(parties) = self else {
-            return true;
+        let parties: &[(u64, Updates)] = match self {
+            Self::RelaySpeech(sender) => std::slice::from_ref(sender),
+            Self::PrivateEmoji(pair) => pair,
+            _ => return true,
         };
         // Numeric IDs are local to a pipe connection. The queue survives a
         // reconnect, but the watch channel of each individual binding never does.
@@ -124,6 +127,19 @@ impl Bridge {
         .await
     }
 
+    pub(crate) async fn check_relay_speech(
+        &self,
+        check: ipc::CheckRelaySpeech,
+        sender: &Updates,
+    ) -> bool {
+        let binding = BindingUse::RelaySpeech((check.binding_id, sender.clone()));
+        matches!(
+            self.request(ipc::client_frame::Body::CheckRelaySpeech(check), binding)
+                .await,
+            Ok(ipc::reply::Result::RelaySpeechAllowed(_))
+        )
+    }
+
     pub(crate) async fn check_private_emoji(
         &self,
         check: ipc::CheckPrivateEmoji,
@@ -140,7 +156,7 @@ impl Bridge {
                 BindingUse::PrivateEmoji(parties),
             )
             .await,
-            Ok(ipc::reply::Result::PrivateEmojiAllowed(_))
+            Ok(ipc::reply::Result::PrivateEmojiAllowed(approval)) if approval.sender_checked
         )
     }
 

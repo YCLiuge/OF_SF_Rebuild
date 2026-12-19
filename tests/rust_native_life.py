@@ -235,7 +235,11 @@ def archaeology(pb,msg,stream,uid,call,query,resources):
 def restaurant(pb,stream,uid,call,query,amount):
     from itertools import count
     seq=count(62500)
+    # This fixture checks the food / grid state machine. A loopback client
+    # otherwise sends 1,600+ buy and mix operations in two seconds and tests
+    # overload handling instead. Keep the normal production policy active.
     def act(method,activity=12000,**values):
+        sleep(.02)
         return call(stream,"RestaurantGame"+method,next(seq),activity_id=activity,**values)[0]
     for theme in range(12000,12004):
         s=act("Info",theme)

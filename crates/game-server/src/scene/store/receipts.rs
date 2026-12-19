@@ -74,12 +74,15 @@ impl ChatStore {
         if expected.channel_id == 0 || access == 0 || req.text.len() > 1024 {
             return Err(invalid());
         }
+        if !peer.moderation.sdk_admitted(peer) {
+            return Err(crate::mod_extension::failure(ErrorCode::Overloaded));
+        }
         let stream = Stream {
             kind,
             room: i64::from(expected.channel_id),
             sub: 0,
         };
-        let clean = clean(&req.text)
+        let clean = clean(&req.text.replacen("\r\n", "", 1))
             .filter(|s| !s.is_empty() && !s.starts_with('/') && peer.permits_profile_text(s));
         let (result, pending) = oneshot::channel();
         let scene_handle = scene.clone();

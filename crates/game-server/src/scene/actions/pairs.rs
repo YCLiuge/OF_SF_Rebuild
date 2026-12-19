@@ -204,12 +204,15 @@ pub(super) fn playback(p: &Peer, q: &Packet, here: &Here) -> Result<()> {
     let payload = pb::ScenePlayerActionStatus::decode(request.action_status.clone())?;
     let uid = p.player.uid;
     let kind = request.push_type;
-    if !(0..=3).contains(&kind) || (kind == 2 && payload.id == 0) {
-        return reply(p, q, status(3));
-    }
     let digest = gestures::digest(q);
     if p.gesture_receipts.replay(p, q, digest)? {
         return Ok(());
+    }
+    if !p.moderation.action(p, q.msg_id, rules().fireworks.contains(&payload.id)) {
+        return Ok(());
+    }
+    if !(0..=3).contains(&kind) || (kind == 2 && payload.id == 0) {
+        return reply(p, q, status(3));
     }
     let mut room = here.room.lock().unwrap();
     if kind == 2

@@ -103,6 +103,124 @@ async fn objectives(
     }
     Ok(out)
 }
+/// Login and step activation may see imported markers with a missing or stale
+/// aggregate. They are evidence for the same total, never additional gains.
+pub(super) async fn restored_progress(
+    tx: &mut Tx<'_>,
+    uid: i64,
+    map: u32,
+    target: u32,
+) -> Result<u32> {
+    let cap = cfg().scene_points[&map] as i64;
+    let before = saved_points(tx, uid, map).await?;
+    let progress = percent(before, cap);
+    if progress >= target {
+        return Ok(progress);
+    }
+    restore_markers(tx, uid, map).await?;
+    let points = refresh_points(tx, uid, map, before, None).await?;
+    Ok(percent(points, cap))
+}
+
+/// Earlier saves may contain the collection/device packet but no marker.
+/// Only recover permanent discoveries with a known origin or an unambiguous ID.
+async fn restore_markers(tx: &mut Tx<'_>, uid: i64, map: u32) -> Result<()> {
+    let rows: Vec<(i64, Option<i32>, Vec<u8>, bool)> = sqlx::query_as(
+        "SELECT c.item,c.kind,c.payload,o.scene IS NOT NULL
+         FROM of_native_world_collections c LEFT JOIN of_native_collection_origin o USING(uid,item)
+         WHERE c.uid=$1 AND c.item=ANY($3) AND (o.scene=$2 OR o.scene IS NULL)
+         AND NOT EXISTS (SELECT FROM of_native_map_markers m WHERE m.uid=$1 AND m.scene=$2 AND m.point=c.item)
+         UNION ALL
+         SELECT a.area,NULL,a.payload,true FROM of_native_region_devices a
+         WHERE a.uid=$1 AND a.scene=$2 AND NOT EXISTS (
+            SELECT FROM of_native_map_markers m WHERE m.uid=$1 AND m.scene=$2 AND m.kind=12 AND m.point=a.area)",
+    )
+    .bind(uid)
+    .bind(i64::from(map))
+    .bind(cfg().scene_items.get(&map).map_or(&[][..], Vec::as_slice))
+    .fetch_all(&mut **tx)
+    .await?;
+    let mut groups = Vec::new();
+    let mut ids = Vec::new();
+    for (point, kind, raw, located) in rows {
+        let Ok(id) = u32::try_from(point) else {
+            continue;
+        };
+        let group = kind.map_or(12, |k| collection_group(k as u32));
+        if !cfg().map_markers.contains(&(map, group, id))
+            || (!located && cfg().ambiguous_items.contains(&id))
+        {
+            continue;
+        }
+        let valid = match kind {
+            Some(k) => pb::PbCollectionRewardData::decode(raw.as_slice())
+                .is_ok_and(|c| c.item_id == id && (k != 8 || c.status == 1)),
+            None => pb::AreaData::decode(raw.as_slice())
+                .is_ok_and(|a| a.area_id == id && a.area_state == 1),
+        };
+        if valid {
+            groups.push(i64::from(group));
+            ids.push(point);
+        }
+    }
+    if !ids.is_empty() {
+        sqlx::query("INSERT INTO of_native_map_markers SELECT $1,$2,* FROM unnest($3::bigint[],$4::bigint[]) ON CONFLICT DO NOTHING")
+            .bind(uid).bind(i64::from(map)).bind(groups).bind(ids).execute(&mut **tx).await?;
+    }
+    Ok(())
+}
+
+fn percent(points: i64, cap: i64) -> u32 {
+    (points.clamp(0, cap).saturating_mul(10000) / cap) as u32
+}
+
+async fn saved_points(tx: &mut Tx<'_>, uid: i64, map: u32) -> Result<i64> {
+    Ok(sqlx::query_scalar::<_, i64>(
+        "SELECT points FROM of_native_map_progress WHERE uid=$1 AND scene=$2",
+    )
+    .bind(uid)
+    .bind(i64::from(map))
+    .fetch_optional(&mut **tx)
+    .await?
+    .unwrap_or(0))
+}
+
+async fn refresh_points(
+    tx: &mut Tx<'_>,
+    uid: i64,
+    map: u32,
+    before: i64,
+    discovered: Option<u32>,
+) -> Result<i64> {
+    let counts: Vec<(i64, i64)> = sqlx::query_as(
+        "SELECT kind,count(*) FROM of_native_map_markers WHERE uid=$1 AND scene=$2 GROUP BY kind",
+    )
+    .bind(uid)
+    .bind(i64::from(map))
+    .fetch_all(&mut **tx)
+    .await?;
+    let (mut distinct, mut gain) = (0_i64, 0);
+    for (kind, quantity) in counts {
+        let max = cfg()
+            .map_caps
+            .get(&(map, kind as u32))
+            .copied()
+            .unwrap_or(0) as i64;
+        distinct += quantity.min(max);
+        if discovered == Some(kind as u32) && quantity <= max {
+            gain = 1;
+        }
+    }
+    let now = distinct
+        .max(before.saturating_add(gain))
+        .min(cfg().scene_points[&map] as i64);
+    if now > before {
+        sqlx::query("INSERT INTO of_native_map_progress VALUES($1,$2,$3) ON CONFLICT(uid,scene) DO UPDATE SET points=excluded.points")
+            .bind(uid).bind(i64::from(map)).bind(now).execute(&mut **tx).await?;
+    }
+    Ok(now)
+}
+
 /// Called in the same player transaction as a new collection or device discovery.
 /// Categories correspond to the client's minimap progress table.
 pub(crate) async fn marker(
@@ -128,66 +246,48 @@ pub(crate) async fn marker(
             .await?
             .rows_affected()
             > 0;
-    let before = sqlx::query_scalar::<_, i64>(
-        "SELECT points FROM of_native_map_progress WHERE uid=$1 AND scene=$2",
-    )
-    .bind(uid)
-    .bind(scene)
-    .fetch_optional(&mut **tx)
-    .await?
-    .unwrap_or(0);
     let cap = cfg().scene_points.get(&map).copied().unwrap_or(0) as i64;
-    if cap == 0 {
+    if !added || cap == 0 {
         return Ok(());
     }
-    let mut now = before;
-    if added {
-        let counts:Vec<(i64,i64)>=sqlx::query_as("SELECT kind,count(*) FROM of_native_map_markers WHERE uid=$1 AND scene=$2 GROUP BY kind")
-            .bind(uid).bind(scene).fetch_all(&mut **tx).await?;
-        let (mut distinct, mut gain) = (0_i64, 0);
-        for (kind, quantity) in counts {
-            let max = cfg()
-                .map_caps
-                .get(&(map, kind as u32))
-                .copied()
-                .unwrap_or(0) as i64;
-            distinct += quantity.min(max);
-            if kind == i64::from(group) && quantity <= max {
-                gain = 1
-            }
-        }
-        now = distinct.max(before + gain).min(cap);
-        if now != before {
-            sqlx::query("INSERT INTO of_native_map_progress VALUES($1,$2,$3) ON CONFLICT(uid,scene) DO UPDATE SET points=excluded.points").bind(uid).bind(scene).bind(now).execute(&mut **tx).await?;
-            let crossed = cfg()
-                .objectives
-                .iter()
-                .filter(|(_, g)| {
-                    g.new_achieve_condition == 113
-                        && g.param.len() == 1
-                        && g.param[0].as_u64() == Some(u64::from(map))
-                })
-                .filter_map(|(&id, _)| {
-                    crate::progress::book_threshold(id)
-                        .filter(|&n| before * 10000 / cap < n && n <= now * 10000 / cap)
-                        .map(|n| (id, n as u64))
-                })
-                .collect();
-            out.extend(
-                crate::progress::observe(tx, uid, crossed)
-                    .await?
-                    .into_iter()
-                    .map(|(id, b)| (id, 0, b)),
-            );
-        }
+    let before = saved_points(tx, uid, map).await?;
+    let now = refresh_points(tx, uid, map, before, Some(group)).await?;
+    if now <= before {
+        return Ok(());
     }
-    if map == 1 {
-        let active = store::quests(tx, uid, &[100093, 100094]).await?;
-        if !active.contains_key(&100094) && active.get(&100093).is_some_and(|q| q.status == 1) {
-            events::advance_to(tx, p, &[11000931], Some((10000 * now / cap) as u32), out).await?;
-        }
-    }
+    let Some(goals) = cfg().scene_goals.get(&map) else {
+        return Ok(());
+    };
+    let previous = i64::from(percent(before, cap));
+    let current = percent(now, cap);
+    let crossed = goals
+        .iter()
+        .filter_map(|&id| {
+            crate::progress::book_threshold(id)
+                .filter(|&n| previous < n && n <= i64::from(current))
+                .map(|n| (id, n as u64))
+        })
+        .collect();
+    out.extend(
+        crate::progress::observe(tx, uid, crossed)
+            .await?
+            .into_iter()
+            .map(|(id, b)| (id, 0, b)),
+    );
+    events::advance_to(tx, p, goals, Some(current), out).await?;
     Ok(())
+}
+fn collection_group(kind: u32) -> u32 {
+    match kind {
+        2 => 1,
+        8 => 3,
+        6 => 5,
+        1 => 6,
+        3 => 7,
+        4 => 8,
+        5 => 9,
+        _ => 0,
+    }
 }
 pub(crate) async fn collected(
     tx: &mut Tx<'_>,
@@ -197,16 +297,7 @@ pub(crate) async fn collected(
     kind: u32,
     out: &mut Frames,
 ) -> Result<()> {
-    let group = match kind {
-        2 => 1,
-        8 => 3,
-        6 => 5,
-        1 => 6,
-        3 => 7,
-        4 => 8,
-        5 => 9,
-        _ => 0,
-    };
+    let group = collection_group(kind);
     if group != 0 {
         marker(tx, p, map, group, item, out).await?;
     }

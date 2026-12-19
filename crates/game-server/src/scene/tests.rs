@@ -112,6 +112,7 @@ async fn postgres_extension_receipts_survive_reply_loss_and_scope_changes() -> a
     let opts = PgConnectOptions::from_str(&url)?.options([("search_path", schema.as_str())]);
     let pool = PgPoolOptions::new().max_connections(3).connect_with(opts).await?;
     sqlx::raw_sql(include_str!("../schema.sql")).execute(&pool).await?;
+    crate::management::migrate(&pool).await?;
     for slot in ["1", "2", "3"] {
         sqlx::query("INSERT INTO of_native_players(slot,username,name,name_key,salt,verifier,epoch) VALUES($1,$1,$1,$1,'a','b',1)")
             .bind(slot).execute(&pool).await?;
@@ -704,6 +705,7 @@ async fn postgres_offline_chat_restarts_with_unread_and_pair_isolation() -> anyh
     sqlx::raw_sql(include_str!("../social.sql"))
         .execute(&pool)
         .await?;
+    crate::management::migrate(&pool).await?;
     for i in 1..=3 {
         let s = i.to_string();
         sqlx::query("INSERT INTO of_native_players(slot,username,name,name_key,salt,verifier,epoch) VALUES($1,$1,$1,$1,'a','b',1)").bind(s).execute(&pool).await?;

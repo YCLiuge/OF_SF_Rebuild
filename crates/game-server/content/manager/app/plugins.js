@@ -12,6 +12,7 @@ export const plugins = [
 
 // Structured editors own the entire workflow, including revisions and readback.
 export function editorFor(name) {
+  if (name === 'safety.set' || name === 'safety.get') return {id:'duty', tab:'safety', label:'打开检测阈值'};
   const plugin = plugins.find(entry => entry.operations.includes(name));
   if (plugin) return { id:plugin.id, label:'打开游戏线路' };
   if (name === 'mod.publish') return {id:'notices', tab:'mods', label:'打开受管 Mod 发布'};
