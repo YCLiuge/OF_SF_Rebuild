@@ -70,9 +70,9 @@ def run(args):
             fixture("scene_visibility")
             fixture("scene_outfit")
             fixture("chat_expressions")
-            fixture("native_home", "--stage-only")
-            fixture("native_home", "--public-capacity")
-            fixture("native_home", "--residents")
+            for flag in ("--stage-only", "--public-capacity", "--residents", "--furniture-replay",
+                         "--garden-projection", "--mobile-furniture"):
+                fixture("native_home", flag)
             fixture("native_home")
             fixture("native_fullsave", "--plaza")
         if "federation" in args.groups:

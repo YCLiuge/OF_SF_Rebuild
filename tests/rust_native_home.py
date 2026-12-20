@@ -45,7 +45,7 @@ def run(args):
                 proc.terminate();proc.wait(timeout=20)
     users=[{"username":"home-"+k,"nickname":k,"password":secrets.token_urlsafe(24)} for k in
            ("owner","guest","watcher","stage-owner","stage-guest","plaza-guest",
-            "holder","rider","observer")]
+            "holder","rider","observer","mobile-guest")]
     def post(kind,data):
         with closing(HTTPConnection("127.0.0.1",http,timeout=35)) as c:
             c.request("POST","/local/v1/accounts/"+kind,json.dumps(data).encode(),{"Content-Type":"application/json"})

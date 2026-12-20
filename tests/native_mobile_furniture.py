@@ -115,12 +115,17 @@ def exercise(character, query, stock, free_count, go, pb, ids):
     with ExitStack() as clients:
         mobile, owner = connect(0, "Android")
         pc, guest = connect(1, "Windows")
-        windows, _ = connect(2, "Windows")
+        # An explicit desktop login must win over a mobile resource version.
+        windows, _ = connect(2, "Windows", version="2026-11-25-10-26-52")
         phones = {
             "Android": mobile,
             "Android OS 14": connect(3, "Android OS 14")[0],
             "os_ver": connect(4, "", os_ver="Android OS 14")[0],
             "legacy resource": connect(5, "", version="4871-10-24-08-17-48")[0],
+            "HarmonyOS": connect(6, "HarmonyOS 5")[0],
+            "iOS": connect(7, "iOS", os_ver="17")[0],
+            "October": connect(8, "", version="2026-10-21-14-08-39")[0],
+            "November": connect(9, "", version="2026-11-25-10-26-52")[0],
         }
         for room in (7, owner):
             for sock in (pc, windows, *phones.values()):
