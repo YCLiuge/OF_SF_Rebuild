@@ -9,6 +9,7 @@ mod emotes;
 mod fanout;
 pub(crate) mod federation;
 mod furniture_view;
+pub(crate) use furniture_view::FurnitureView;
 pub(crate) mod gomoku;
 mod instance;
 mod loading;
@@ -71,7 +72,7 @@ struct Member {
     restored: bool,
     seat: Option<(i64, i32)>,
     mount: Option<passengers::Mount>,
-    last_record: Option<(u32, Bytes)>,
+    last_record: Option<movement::LastRecord>,
     view: pb::ScenePlayer,
 }
 #[derive(Default)]
@@ -282,6 +283,7 @@ fn snapshot(room: &Room, key: Key, peer: &Peer, cursor: &Cursor) -> pb::SceneDat
         base.scene_garden_data.clone_from(&g.scene_garden_data);
         if let Some(g) = &mut base.scene_garden_data {
             g.left_like_num = cursor.like_budget;
+            peer.furniture_view.project(g);
         }
         base.room_decor_list.clone_from(&g.room_decor_list);
         base.placed_characters.clone_from(&g.placed_characters);
@@ -355,8 +357,12 @@ fn snapshot(room: &Room, key: Key, peer: &Peer, cursor: &Cursor) -> pb::SceneDat
     }
 }
 fn send_snapshot(room: &Room, key: Key, peer: &Peer, cursor: &Cursor) -> io::Result<()> {
+    let started = std::time::Instant::now();
     let snapshot = snapshot(room, key, peer, cursor);
-    peer.send(1016, 0, snapshot.encode_to_vec().into())?;
+    let body = snapshot.encode_to_vec();
+    let size = body.len();
+    peer.send(1016, 0, body.into())?;
+    crate::network::scene_snapshot(size, started.elapsed());
     cursor.snapshot_tod.set(snapshot.data.as_ref().unwrap().tod_time);
     crate::management::fireworks::snapshot_sent(
         peer,
@@ -977,6 +983,13 @@ impl Scene {
         let own = room.members.get_mut(&peer.player.uid).ok_or_else(gone)?;
         if !update(&mut own.view) {
             return Ok(());
+        }
+        // Changing a teammate can change the projected leader on an older
+        // client. Keep transport retry detection but send the next pose.
+        if kind == pb::SceneActionType::UpdateTeam as i32 {
+            if let Some(record) = &mut own.last_record {
+                record.reset_audience();
+            }
         }
         passengers::refresh(&mut room, peer.player.uid);
         publish_actor(&room, peer, kind, exclude_owner)

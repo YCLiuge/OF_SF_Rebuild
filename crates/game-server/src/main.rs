@@ -75,7 +75,10 @@ async fn run(settings:settings::Settings,workers:settings::Workers) -> Result<()
             .await.with_context(||source.position());
     }
     let generation=realm_lease::Generation::start(&mut lease,true).await?;
+    // Avoid opening the first concurrent gameplay connections while players
+    // are waiting on their first room transfer. Leave small pools unchanged.
     let db=generation.pool(connections,Duration::from_secs(10))
+        .min_connections(connections.div_ceil(8).min(4))
         .connect_with(options.application_name("ofsf-game")).await?;
     import::ensure_ready(&db).await?;
     let source_key = gateway_key::load(&db).await?;

@@ -1,9 +1,9 @@
 //! Native homes share a room-local publication gate. PostgreSQL owns admission, inventory and layout.
 //! No membership mutex or socket write is held while PostgreSQL is awaited.
-use crate::{network::Peer, profile::Profiles, proto as pb, scene::Scene, wire::Packet};
+use crate::{network::{FurnitureStep, Peer}, profile::Profiles, proto as pb, scene::Scene, wire::Packet};
 use anyhow::{Context, Result};
 use prost::{bytes::Bytes, Message};
-use sqlx::{PgPool, Postgres, Transaction};
+use sqlx::{PgPool, Postgres, Row, Transaction};
 use std::{
     collections::{HashMap, HashSet},
     path::Path,
@@ -18,6 +18,7 @@ mod decor;
 mod furniture;
 pub(crate) use furniture::{absent as missing_model,adjust as adjust_inventory,next as next_furniture};
 mod import;
+mod layout;
 mod likes;
 pub use import::import;
 mod recovery;
@@ -63,7 +64,9 @@ pub struct Housing {
     seats: residents::Catalog,
     social_scenes: HashSet<u32>,
     fashion: HashSet<u32>,
-    activity: Mutex<HashSet<u32>>,
+    // The live cursor can already be in the next room when its snapshot
+    // fails. Keep the room that actually owns this player's temporary items.
+    activity: Mutex<HashMap<u32, Key>>,
     slots: HashMap<u32, HashSet<u32>>,
     furniture: HashMap<u32, i32>,
     arcade: Arc<arcade::Arcade>,
@@ -150,6 +153,11 @@ impl Housing {
             refresh_hour: *values.get("SystemRefreshTime").context("daily refresh")?,
         })
     }
+    /// Acquire before taking the player row lock, in the same order as visits
+    /// and placement. A visit may stage a full layout while the owner is away.
+    pub(crate) async fn resident_gate(&self, owner: u32) -> OwnedMutexGuard<()> {
+        self.gate(owner).await
+    }
     async fn gate(&self, room: impl Into<i64>) -> OwnedMutexGuard<()> {
         let room = room.into();
         let gate = {
@@ -165,16 +173,34 @@ impl Housing {
                 g
             }
         };
-        gate.lock_owned().await
+        let started = std::time::Instant::now();
+        let guard = gate.lock_owned().await;
+        FurnitureStep::Room.record(started.elapsed());
+        guard
+    }
+    async fn begin(db: &PgPool) -> Result<Tx<'static>> {
+        let started = std::time::Instant::now();
+        let tx = db.begin().await;
+        FurnitureStep::Begin.record(started.elapsed());
+        Ok(tx?)
+    }
+    async fn commit(tx: Tx<'_>) -> Result<()> {
+        let started = std::time::Instant::now();
+        let result = tx.commit().await;
+        FurnitureStep::Commit.record(started.elapsed());
+        Ok(result?)
     }
     async fn db_gate(tx: &mut Tx<'_>, room: impl Into<i64>) -> Result<()> {
         let room = room.into();
         // Existing plaza locks use class 4850. Stage channels have their own class.
         let class = if room >> 32 == 0 { 4850_i32 } else { 0x4f465354_i32 };
-        sqlx::query("SELECT pg_advisory_xact_lock($1,$2)")
+        let started = std::time::Instant::now();
+        let result = sqlx::query("SELECT pg_advisory_xact_lock($1,$2)")
             .bind(class).bind(room as i32)
             .execute(&mut **tx)
-            .await?;
+            .await;
+        FurnitureStep::Advisory.record(started.elapsed());
+        result?;
         Ok(())
     }
     async fn actor(tx: &mut Tx<'_>, p: &Peer) -> Result<()> {
@@ -208,9 +234,9 @@ impl Housing {
         if key.0 != PLAZA {
             return Ok((PLAZA, crate::management::rules::active().public_min));
         }
-        let mut tx = db.begin().await?;
+        let mut tx = Self::begin(db).await?;
         let status = Self::access(&mut tx, p, key.1).await?;
-        tx.commit().await?;
+        Self::commit(tx).await?;
         Ok(if status == 1 { key } else { (PLAZA, crate::management::rules::active().public_min) })
     }
     async fn public_active(tx: &mut Tx<'_>, key: Key) -> Result<bool> {
@@ -265,41 +291,32 @@ impl Housing {
                     .push(pb::RoomDecorData::decode(raw.as_slice())?)
             }
         }
-        let rows:Vec<(i64,i64,i32,Vec<u8>)>=sqlx::query_as("SELECT fid,player,points,data FROM of_native_home_furniture WHERE room=$1 ORDER BY fid").bind(room).fetch_all(&mut **tx).await?;
-        for (fid, owner, points, raw) in rows {
-            let detail = pb::FurnitureDetailsInfo::decode(raw.as_slice())?;
-            garden.garden_furniture_info_map.insert(fid, detail);
-            garden.furniture_player_map.insert(fid, owner as u32);
-            if owner != i64::from(ch) {
-                garden.other_player_furniture_info_map.insert(
-                    fid,
-                    pb::SceneGardenOtherPlayerData {
-                        player_id: owner as u32,
-                        furniture_info: Some(detail),
-                    },
-                );
-            }
-            garden.furniture_current_point_num = garden
-                .furniture_current_point_num
-                .saturating_add(points as u32);
-        }
+        // Decode directly from each SQL row into this snapshot. The mapper
+        // returns (), so fetch_all never buffers a second copy of the layout.
+        sqlx::query("SELECT fid,player,points,data FROM of_native_home_furniture WHERE room=$1 ORDER BY fid")
+            .bind(room)
+            .try_map(|row: sqlx::postgres::PgRow| {
+                let fid: i64 = row.try_get(0)?;
+                let owner: i64 = row.try_get(1)?;
+                let points: i32 = row.try_get(2)?;
+                let detail = pb::FurnitureDetailsInfo::decode(row.try_get::<&[u8], _>(3)?)
+                    .map_err(|err| sqlx::Error::Decode(Box::new(err)))?;
+                layout::set(&mut garden, ch, fid, owner as u32, detail);
+                garden.furniture_current_point_num = garden
+                    .furniture_current_point_num
+                    .saturating_add(points as u32);
+                Ok(())
+            })
+            .fetch_all(&mut **tx)
+            .await?;
         let previews: Vec<(i64, i64, i64)> =
             sqlx::query_as("SELECT fid,player,item FROM of_native_home_hand WHERE room=$1")
                 .bind(room)
                 .fetch_all(&mut **tx)
                 .await?;
+        garden.player_handing_furniture_info_map.reserve(previews.len());
         for (fid, player, item) in previews {
-            garden.player_handing_furniture_info_map.insert(
-                fid,
-                pb::SceneGardenOtherPlayerData {
-                    player_id: player as u32,
-                    furniture_info: Some(pb::FurnitureDetailsInfo {
-                        furniture_id: fid,
-                        furniture_item_id: item as u32,
-                        ..Default::default()
-                    }),
-                },
-            );
+            layout::hold(&mut garden, fid, player as u32, item as u32);
         }
         data.scene_garden_data = Some(garden);
         Ok((data, left))
@@ -320,16 +337,16 @@ impl Housing {
             return Ok(profiles.enter(db, s, p, pid).await?);
         }
         let _gate = self.gate(furniture_room(key)).await;
-        let mut tx = db.begin().await?;
+        let mut tx = Self::begin(db).await?;
         if private(key.1) && prior.is_none() && Self::access(&mut tx, p, key.1).await? != 1 {
             tx.rollback().await?;
             drop(_gate);
             let fallback_key = (PLAZA, crate::management::rules::active().public_min);
             let _fallback = self.gate(fallback_key.1).await;
             if self.public_rooms.lock().unwrap().contains(&fallback_key) {
-                let mut tx = db.begin().await?;
+                let mut tx = Self::begin(db).await?;
                 let (data, left) = self.snapshot(&mut tx, p, fallback_key).await?;
-                tx.commit().await?;
+                Self::commit(tx).await?;
                 s.stage_house(fallback_key, p, data, left)
             }
             let mut fallback = p.clone();
@@ -339,7 +356,7 @@ impl Housing {
             return Ok(profiles.enter(db, s, &fallback, pid).await?);
         }
         let (data, left) = self.snapshot(&mut tx, p, key).await?;
-        tx.commit().await?;
+        Self::commit(tx).await?;
         s.stage_house(key, p, data, left);
         Ok(profiles.enter(db, s, p, pid).await?)
     }
@@ -404,7 +421,7 @@ impl Housing {
             return Ok(true);
         }
         let _gate = self.gate(furniture_room(key)).await;
-        let mut tx = db.begin().await?;
+        let mut tx = Self::begin(db).await?;
         Self::db_gate(&mut tx, furniture_room(key)).await?;
         let status = if private(ch) {
             Self::access(&mut tx, p, ch).await?
@@ -416,7 +433,7 @@ impl Housing {
                 sqlx::query("INSERT INTO of_native_homes(uid,visits) VALUES($1,1) ON CONFLICT(uid) DO UPDATE SET visits=of_native_homes.visits+1").bind(i64::from(ch)).execute(&mut *tx).await?;
             }
             let (data, left) = self.snapshot(&mut tx, p, key).await?;
-            tx.commit().await?;
+            Self::commit(tx).await?;
             s.stage_house(key, p, data, left);
         } else {
             tx.rollback().await?

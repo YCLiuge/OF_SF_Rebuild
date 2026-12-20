@@ -1,4 +1,5 @@
 mod hot_paths;
+mod idle;
 mod visibility;
 
 use super::*;

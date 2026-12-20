@@ -302,6 +302,9 @@ impl Housing {
                     tx.commit().await?;
                     rsp.furniture_id = was.furniture_id;
                     rsp.seat_id = was.seat_id;
+                    s.patch_garden(home, &[], |data| {
+                        data.placed_characters.retain(|v| v.character_id != q.character_id);
+                    });
                     recall_notice(s, p, home, q.character_id);
                 }
             } else {
@@ -352,6 +355,13 @@ impl Housing {
                         .execute(&mut *tx)
                         .await?;
                     tx.commit().await?;
+                    s.patch_garden(home, &[], |data| {
+                        let residents = &mut data.placed_characters;
+                        match residents.binary_search_by_key(&v.character_id, |c| c.character_id) {
+                            Ok(i) => residents[i] = v.clone(),
+                            Err(i) => residents.insert(i, v.clone()),
+                        }
+                    });
                     s.publish_room(
                         home,
                         2628,

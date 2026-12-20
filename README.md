@@ -8,6 +8,7 @@
 
 | 要做什么 | 先读 | 实现与验收 |
 | --- | --- | --- |
+| 多人同屏卡顿、家具、减速环 | [排查路径](crates/game-server/ROOM_SYNC.md) | [广播](crates/game-server/src/scene/movement/idle.rs) · [家园](crates/game-server/src/housing/layout.rs) |
 | 查处刷屏、临时禁言、设置封禁时长 | [在线值班](crates/game-server/MODERATION.md) | [调整阈值](crates/game-server/MODERATION.md#调整阈值) · [权限](crates/game-server/MODERATION.md#授权) |
 | 樱庭探索已达标、聊天插字报错 | [游戏回归](crates/game-server/GAME_RUNTIME_REVIEW.md#樱庭世界完成度) | [主线重启用例](tests/rust_story_exploration.py) · [光标用例](tests/rust_chat_expressions.py) |
 | 已有原生发行包，准备开服 | [原生主服运行](RUST_SERVER.md) | [启动参数](crates/game-server/src/settings.rs) · [停服与恢复](OPERATIONS.md) |

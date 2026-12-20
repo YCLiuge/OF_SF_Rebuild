@@ -479,6 +479,7 @@ impl Catalog {
             .team
             .and_then(|t| t.char1)
             .context("missing wardrobe actor")?;
+        let mut resident_change = None;
         if !equipment {
             let resident: Option<Vec<u8>> = sqlx::query_scalar(
                 "SELECT data FROM of_native_home_residents WHERE owner=$1 AND character=$2",
@@ -498,9 +499,17 @@ impl Catalog {
                 .bind(value.encode_to_vec())
                 .execute(&mut *tx)
                 .await?;
+                resident_change = Some(value);
             }
         }
         tx.commit().await?;
+        if let Some(value) = resident_change {
+            scene.patch_garden((9999, p.player.uid), &[], |data| {
+                if let Some(actor) = data.placed_characters.iter_mut().find(|r| r.character_id == cid) {
+                    actor.outfit_preset = value.outfit_preset;
+                }
+            });
+        }
         for (id, raw) in frames {
             p.send(id, 0, raw.into())?;
         }

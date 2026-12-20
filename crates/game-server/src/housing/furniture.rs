@@ -1,10 +1,17 @@
 use super::*;
-type Notice = (u32, Bytes, bool);
+use super::layout::Edit;
+struct Notice {
+    id: u32,
+    item: u32,
+    body: Bytes,
+    exclude_sender: bool,
+}
 struct ResultFrame {
     status: i32,
     body: Bytes,
     bag: Option<pb::ItemDetail>,
     notice: Option<Notice>,
+    edit: Option<Edit>,
     // A removed, moved or converted furniture object retires all old seats.
     retired: Option<(i64, u32)>,
     progress: Vec<(u32, Vec<u8>)>,
@@ -39,6 +46,7 @@ impl ResultFrame {
             body: body.into(),
             bag: None,
             notice: None,
+            edit: None,
             retired: None,
             progress: Vec::new(),
         }
@@ -133,7 +141,7 @@ impl Housing {
         let msg = packet.msg_id;
         let uid = i64::from(p.player.uid);
         let ch = furniture_room(key);
-        let mut tx = db.begin().await?;
+        let mut tx = Self::begin(db).await?;
         if !furniture_scene(key.0) || (key.0 == LIVE_STAGE && private(key.1)) {
             return Ok(p.send(
                 msg + 1,
@@ -146,7 +154,7 @@ impl Housing {
         if packet.packet_id != 0 {
             let found:Option<Vec<u8>>=sqlx::query_scalar("SELECT response FROM of_native_home_receipts WHERE player=$1 AND epoch=$2 AND room=$3 AND msg=$4 AND packet=$5 AND request=$6").bind(uid).bind(p.player.epoch).bind(ch).bind(msg as i32).bind(i64::from(packet.packet_id)).bind(&packet.body[..]).fetch_optional(&mut *tx).await?;
             if let Some(body) = found {
-                tx.commit().await?;
+                Self::commit(tx).await?;
                 return Ok(p.send(msg + 1, packet.packet_id, body.into())?);
             }
         }
@@ -160,7 +168,7 @@ impl Housing {
         let mut r = match msg {
             2507 => {
                 let item = pb::HandingFurnitureReq::decode(packet.body.clone())?.item_id;
-                if absent(item) {
+                if absent(item) || !p.furniture_view.allows(item) {
                     ResultFrame::id(msg, 12, 0)
                 } else if let Some((fid, v)) = held {
                     if i64::from(item) == v {
@@ -181,6 +189,7 @@ impl Housing {
                     .await?;
                     let mut r = ResultFrame::id(msg, 1, fid);
                     r.bag = Some(bag);
+                    r.edit = Some(Edit::Hold { fid, item });
                     r
                 } else {
                     ResultFrame::id(msg, 13, 0)
@@ -195,6 +204,7 @@ impl Housing {
                         .await?;
                     let mut r = ResultFrame::id(msg, 1, fid);
                     r.retired = Some((fid, item as u32));
+                    r.edit = Some(Edit::Cancel(fid));
                     r.bag = Some(adjust(&mut tx, uid, item as u32, 1).await?
                         .context("held furniture has no refundable stack")?);
                     r
@@ -204,9 +214,13 @@ impl Housing {
             }
             1683 => {
                 let req = pb::TakeOutFurnitureReq::decode(packet.body.clone())?;
-                let item:Option<i64>=sqlx::query_scalar("SELECT item FROM of_native_home_furniture WHERE room=$1 AND player=$2 AND fid=$3").bind(ch).bind(uid).bind(req.furniture_id).fetch_optional(&mut *tx).await?;
-                if let Some(item) = item {
-                    if !req.is_put_in_package && held.is_some() {
+                let saved: Option<(i64, i32)> = sqlx::query_as(
+                    "SELECT item,points FROM of_native_home_furniture WHERE room=$1 AND player=$2 AND fid=$3"
+                ).bind(ch).bind(uid).bind(req.furniture_id).fetch_optional(&mut *tx).await?;
+                if let Some((item, points)) = saved {
+                    if !req.is_put_in_package && !p.furniture_view.allows(item as u32) {
+                        ResultFrame::id(msg, 12, 0)
+                    } else if !req.is_put_in_package && held.is_some() {
                         ResultFrame::id(msg, 1521, 0)
                     } else {
                         let mut r = ResultFrame::id(msg, 1, req.furniture_id);
@@ -218,6 +232,11 @@ impl Housing {
                         .execute(&mut *tx)
                         .await?;
                         r.retired = Some((req.furniture_id, item as u32));
+                        r.edit = Some(Edit::Remove {
+                            fid: req.furniture_id,
+                            points: points as u32,
+                            held: (!req.is_put_in_package).then_some(item as u32),
+                        });
                         if uid == ch {
                             cleared=sqlx::query_scalar::<_,i64>("DELETE FROM of_native_home_residents WHERE owner=$1 AND fid=$2 RETURNING character").bind(uid).bind(req.furniture_id).fetch_all(&mut *tx).await?;
                         }
@@ -233,9 +252,10 @@ impl Housing {
                                 .execute(&mut *tx)
                                 .await?;
                         }
-                        r.notice = Some((
-                            1698,
-                            pb::SceneGardenFurnitureRemoveNotice {
+                        r.notice = Some(Notice {
+                            id: 1698,
+                            item: item as u32,
+                            body: pb::SceneGardenFurnitureRemoveNotice {
                                 status: 1,
                                 furniture_id: req.furniture_id,
                                 item_id: item as u32,
@@ -243,8 +263,8 @@ impl Housing {
                             }
                             .encode_to_vec()
                             .into(),
-                            !req.is_put_in_package,
-                        ));
+                            exclude_sender: !req.is_put_in_package,
+                        });
                         r
                     }
                 } else {
@@ -275,34 +295,35 @@ impl Housing {
         if packet.packet_id != 0 {
             sqlx::query("INSERT INTO of_native_home_receipts VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(player,epoch,room,msg,packet) DO UPDATE SET request=EXCLUDED.request,response=EXCLUDED.response").bind(uid).bind(p.player.epoch).bind(ch).bind(msg as i32).bind(i64::from(packet.packet_id)).bind(&packet.body[..]).bind(&r.body[..]).execute(&mut *tx).await?;
         }
-        // A repeated placement can have a fresh request number. Keep its
-        // receipt and reply, but don't re-read or republish the entire room.
-        if msg == 1681 && r.notice.is_none() {
-            tx.commit().await?;
+        // A repeated placement or hold can have a fresh request number.
+        // Only successful requests reach here, so an existing hand on 2507
+        // already matched the requested item. Keep its receipt and reply.
+        let Some(edit) = r.edit else {
+            Self::commit(tx).await?;
             crate::telemetry::action_repeat(p.player.uid, msg);
             return Ok(p.send(msg + 1, packet.packet_id, r.body)?);
-        }
-        let active = Self::public_active(&mut tx, key).await?;
-        let public = if active {
-            Some(self.snapshot(&mut tx, p, key).await?.0)
-        } else {
-            None
         };
-        tx.commit().await?;
+        let active = match edit {
+            Edit::Cancel(_) | Edit::Remove { held: None, .. } => Self::public_active(&mut tx, key).await?,
+            _ => !private(key.1),
+        };
+        Self::commit(tx).await?;
         self.mark_room(key, active);
         let handles = r.retired.map(|(fid, item)| self.seats.handles(fid, item)).unwrap_or_default();
-        if private(key.1) {
-            s.vacate_chairs(key, &handles);
-        } else {
-            s.refresh_public_garden(key, public, &handles);
-        }
+        s.patch_garden(key, &handles, |data| {
+            let garden = data.scene_garden_data.get_or_insert_with(Default::default);
+            edit.apply(garden, key.1, p.player.uid);
+            if !cleared.is_empty() {
+                data.placed_characters.retain(|c| !cleared.contains(&i64::from(c.character_id)));
+            }
+        });
         for cid in cleared {
             residents::recall_notice(s, p, key, cid as u32);
         }
         if let Some((fid, 5044010)) = r.retired.filter(|_| msg == 1683) {
             s.remove_board(key, fid);
         }
-        self.activity.lock().unwrap().insert(p.player.uid);
+        self.activity.lock().unwrap().insert(p.player.uid, key);
         // The commit is already visible. A closing owner must not suppress
         // the observer notice. Keep the owner's reply before the live update.
         let delivered = (|| -> Result<()> {
@@ -319,8 +340,8 @@ impl Housing {
             }
             Ok(p.send(msg + 1, packet.packet_id, r.body)?)
         })();
-        if let Some((id, body, exclude)) = r.notice {
-            s.publish_room(key, id, body, exclude.then_some(p.player.uid))
+        if let Some(n) = r.notice {
+            s.publish_furniture(key, n.id, n.item, n.body, n.exclude_sender.then_some(p.player.uid))
         }
         delivered
     }
@@ -339,7 +360,7 @@ impl Housing {
         if req.furniture_id < 0 || item == 0 {
             return fail(3);
         }
-        if absent(item) {
+        if absent(item) || !p.furniture_view.allows(item) {
             return fail(12);
         }
         let Some(&points) = self.furniture.get(&item) else {
@@ -440,16 +461,21 @@ impl Housing {
             },
             retired: (changed && (old.is_some() || held.is_some_and(|(h, _)| h == fid)))
                 .then_some((fid, item)),
-            notice: changed.then(|| (
-                1696,
-                pb::SceneGardenFurnitureUpdateNotice {
+            edit: changed.then_some(Edit::Place {
+                item: detail,
+                added_points: if old.is_none() { points as u32 } else { 0 },
+            }),
+            notice: changed.then(|| Notice {
+                id: 1696,
+                item,
+                body: pb::SceneGardenFurnitureUpdateNotice {
                     status: 1,
                     furniture_info: Some(detail),
                 }
                 .encode_to_vec()
                 .into(),
-                false,
-            )),
+                exclude_sender: false,
+            }),
         })
     }
 }

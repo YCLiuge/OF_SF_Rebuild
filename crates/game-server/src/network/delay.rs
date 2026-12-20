@@ -3,12 +3,88 @@ use std::sync::{
     mpsc::{self, SyncSender},
     OnceLock,
 };
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub(super) static SESSION_GATE: Stage = Stage::new("session_gate");
 pub(super) static DISPATCH: Stage = Stage::new("dispatch");
 pub(super) static WRITE: Stage = Stage::new("socket_write");
 pub(super) static PONG_QUEUE: Stage = Stage::new("pong_queue");
+static PONG_BATCH: Stage = Stage::new("pong_batch_flush");
+static FURNITURE_GATE: Stage = Stage::new("furniture_room_wait");
+static FURNITURE_DB: Stage = Stage::new("furniture_db_wait");
+static FURNITURE_BEGIN: Stage = Stage::new("furniture_begin");
+static FURNITURE_COMMIT: Stage = Stage::new("furniture_commit");
+static SNAPSHOT: Stage = Stage::new("scene_snapshot");
+static SNAPSHOT_COUNT: AtomicU64 = AtomicU64::new(0);
+static SNAPSHOT_BYTES: AtomicU64 = AtomicU64::new(0);
+static SNAPSHOT_MAX: AtomicU64 = AtomicU64::new(0);
+
+/// After a 1202/1016, the session still has to finish the current request
+/// before reading the next heartbeat. Distinguish this tail from send pressure.
+pub(crate) struct Transfer(Instant);
+
+#[repr(usize)]
+pub(crate) enum TransferStep {
+    Destination,
+    Departure,
+    Checkpoint,
+    Plaza,
+    Chat,
+    Story,
+    Deposit,
+}
+static TRANSFER_WORK: [Stage; 7] = [
+    Stage::new("destination"),
+    Stage::new("departure"),
+    Stage::new("checkpoint"),
+    Stage::new("plaza"),
+    Stage::new("chat"),
+    Stage::new("story"),
+    Stage::new("deposit"),
+];
+impl Transfer {
+    pub(crate) fn new() -> Self {
+        Self(Instant::now())
+    }
+    pub(crate) fn mark(&mut self, step: TransferStep) {
+        let now = Instant::now();
+        TRANSFER_WORK[step as usize].record(1201, now.duration_since(self.0));
+        self.0 = now;
+    }
+}
+
+pub(crate) enum FurnitureStep {
+    Room,
+    Begin,
+    Advisory,
+    Commit,
+}
+
+impl FurnitureStep {
+    pub(crate) fn record(self, elapsed: Duration) {
+        let stage = match self {
+            Self::Room => &FURNITURE_GATE,
+            Self::Begin => &FURNITURE_BEGIN,
+            Self::Advisory => &FURNITURE_DB,
+            Self::Commit => &FURNITURE_COMMIT,
+        };
+        // These stages are shared by multiple message IDs.
+        stage.record(0, elapsed);
+    }
+}
+
+pub(crate) fn scene_snapshot(bytes: usize, elapsed: Duration) {
+    SNAPSHOT_COUNT.fetch_add(1, Relaxed);
+    SNAPSHOT_BYTES.fetch_add(bytes as u64, Relaxed);
+    SNAPSHOT_MAX.fetch_max(bytes as u64, Relaxed);
+    SNAPSHOT.record(1016, elapsed);
+}
+
+/// Queue time ends at dequeue. Completion of the containing batch bounds the
+/// time to write the pong, including a large scene frame ahead of it.
+pub(super) fn pong_complete(elapsed: Duration) {
+    PONG_BATCH.record(1008, elapsed);
+}
 
 // A 1008 can already be on the wire while the previous ping still owns the
 // ordered session. Attribute long waits to the work following that reply.
@@ -119,10 +195,37 @@ pub(crate) fn slow_stages() -> serde_json::Value {
         );
     }
     result.get_mut("dispatch").unwrap()["heartbeat"] = heartbeat.into();
+    let transfer: serde_json::Map<_, _> = TRANSFER_WORK
+        .iter()
+        .map(|step| (step.name.to_owned(), step.summary()))
+        .collect();
+    result["dispatch"]["transfer"] = transfer.into();
+    for stage in [
+        &FURNITURE_GATE,
+        &FURNITURE_BEGIN,
+        &FURNITURE_DB,
+        &FURNITURE_COMMIT,
+    ] {
+        result["dispatch"][stage.name] = stage.summary();
+    }
+    let mut snapshot = SNAPSHOT.summary();
+    snapshot["count"] = SNAPSHOT_COUNT.load(Relaxed).into();
+    snapshot["body_bytes"] = SNAPSHOT_BYTES.load(Relaxed).into();
+    snapshot["largest_body_bytes"] = SNAPSHOT_MAX.load(Relaxed).into();
+    result["dispatch"]["scene_snapshot"] = snapshot;
+    result["pong_queue"]["through_batch_flush"] = PONG_BATCH.summary();
     result.into()
 }
 
 impl Stage {
+    fn summary(&self) -> serde_json::Value {
+        serde_json::json!({
+            "over_100ms": self.slow.load(Relaxed),
+            "peak_ms": self.worst_ms.load(Relaxed),
+            "last_utc_ms": self.last_utc_ms.load(Relaxed),
+        })
+    }
+
     const fn new(name: &'static str) -> Self {
         Self {
             name,

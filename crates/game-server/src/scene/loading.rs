@@ -15,6 +15,10 @@ pub(super) struct History {
 }
 
 impl History {
+    pub(super) fn revision(&self) -> u64 {
+        self.revision
+    }
+
     // Called only for transitions into and out of the public audience, under
     // the same lock as the membership change and the immediate notification.
     pub(super) fn record(&mut self, uid: u32, entered: bool) -> u64 {

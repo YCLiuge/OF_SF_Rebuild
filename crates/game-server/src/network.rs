@@ -23,7 +23,9 @@ use tokio::task::JoinSet;
 use tokio::time::{timeout, timeout_at, Instant};
 
 mod delay;
-pub(crate) use delay::{slow_stages, Heartbeat, HeartbeatStep};
+pub(crate) use delay::{
+    scene_snapshot, slow_stages, FurnitureStep, Heartbeat, HeartbeatStep, Transfer, TransferStep,
+};
 
 pub trait GameRuntime: Send + Sync + 'static {
     /// Return None for an invalid/expired/replayed credential. The authority
@@ -196,6 +198,7 @@ pub struct Peer {
     pub resource_version: Arc<str>,
     /// A loading hint only. Never used for admission or resource selection.
     pub(crate) recover_initial_roster: bool,
+    pub(crate) furniture_view: crate::scene::FurnitureView,
     pub(crate) last_preference: Arc<Mutex<Option<(String, String)>>>,
     pub(crate) campaign_mail: Arc<crate::management::CampaignMail>,
     pub(crate) part_time_at: Arc<std::sync::atomic::AtomicI64>,
@@ -303,6 +306,7 @@ impl Peer {
                 client_version: Arc::from(""),
                 resource_version: Arc::from(""),
                 recover_initial_roster: false,
+                furniture_view: Default::default(),
                 last_preference: Arc::default(),
                 campaign_mail: Arc::default(),
                 part_time_at: Arc::default(),
@@ -571,9 +575,6 @@ async fn writer<W: AsyncWrite + Unpin>(
         // Finish a batch already handed to the transport at a frame boundary.
         // A blocked writer still releases its permits within the write timeout.
         let started = Instant::now();
-        for queued_at in batch.iter().filter_map(|frame| frame.pong_queued_at) {
-            delay::PONG_QUEUE.record(1008, started.duration_since(queued_at));
-        }
         let result = timeout(write_timeout, async {
             write_batch(&mut socket, &batch, &mut sequence, &mut small).await?;
             socket.flush().await?;
@@ -583,7 +584,12 @@ async fn writer<W: AsyncWrite + Unpin>(
             Ok::<_, io::Error>(())
         })
         .await;
-        delay::WRITE.record(batch[0].packet.msg_id, started.elapsed());
+        let finished = Instant::now();
+        delay::WRITE.record(batch[0].packet.msg_id, finished.duration_since(started));
+        for queued_at in batch.iter().filter_map(|frame| frame.pong_queued_at) {
+            delay::PONG_QUEUE.record(1008, started.duration_since(queued_at));
+            delay::pong_complete(finished.duration_since(queued_at));
+        }
         result??;
         batch.clear();
         if final_frame.is_some() {
@@ -771,6 +777,7 @@ async fn gameplay<R: GameRuntime, S: AsyncRead + Unpin>(
         } else if packet.msg_id == auth::LOGIN_REQ {
             let request =
                 PlayerLoginReq::decode(packet.body).map_err(|_| io::ErrorKind::InvalidData)?;
+            peer.furniture_view = crate::scene::FurnitureView::for_login(&request);
             peer.client_version = version_label(request.client_version);
             peer.resource_version = version_label(request.resource_version);
             peer.recover_initial_roster = recover_initial_roster(&request.os_name);
