@@ -288,6 +288,7 @@ impl Profiles{
             work.mark(HeartbeatStep::Jobs);
             self.expire_consumables(pool,scene,p).await.map_err(io::Error::other)?;
             work.mark(HeartbeatStep::Consumables);
+            economy::recovery::refresh_energy(pool,p).await.map_err(io::Error::other)?;
             economy::life::fishing::tick(pool,scene,p).await.map_err(io::Error::other)?;
             work.mark(HeartbeatStep::Fishing);
             economy::recovery::heartbeat(pool,p).await.map_err(io::Error::other)?;

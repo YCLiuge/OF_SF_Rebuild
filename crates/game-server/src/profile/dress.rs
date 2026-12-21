@@ -198,6 +198,15 @@ impl Catalog {
                 && o.dye_schemes.get(dye as usize).is_some_and(|d| d.is_un_lock))
         })
     }
+    fn owns_tool(&self, bag: &Bag, id: u32, kind: u32) -> bool {
+        bag.get(&(true, id))
+            .and_then(|d| d.main_item.as_ref())
+            .is_some_and(|m| {
+                matches!(&m.item, Some(Item::Weapon(w))
+                    if w.weapon_id == m.item_id && w.instance_id == id
+                        && self.tools.get(&w.weapon_id) == Some(&kind))
+            })
+    }
     fn appearance(&self, bag: &Bag, legacy: &HashSet<u32>, a: &pb::CharacterAppearance) -> bool {
         let owns = |id, tag| {
             bag.get(&(false, id))
@@ -222,7 +231,9 @@ impl Catalog {
         {
             return false;
         }
-        tools(a).into_iter().all(|(id,kind,starter)|id==0 || (starter==id && legacy.contains(&id))||bag.get(&(true,id)).and_then(|d|d.main_item.as_ref()).is_some_and(|m|matches!(&m.item,Some(Item::Weapon(w)) if w.weapon_id==m.item_id && w.instance_id==id && self.tools.get(&w.weapon_id)==Some(&kind))))
+        tools(a).into_iter().all(|(id, kind, starter)| {
+            id == 0 || (starter == id && legacy.contains(&id)) || self.owns_tool(bag, id, kind)
+        })
     }
 }
 enum Choice {
@@ -410,30 +421,34 @@ impl Catalog {
                 } else {
                     *a
                 };
-                if next == original {
-                    return choice.reply(p, packet, cid, 1);
-                }
-                // A new rod choice supersedes a previously held rod. An unrelated
-                // outfit edit, or changing rods while holding a net, must not equip it.
-                if next.fishing_rod_instance_id != original.fishing_rod_instance_id
-                    && next.fishing_rod_instance_id != 0
-                    && bag.get(&(true, role.gather_weapon))
-                        .and_then(|d| d.main_item.as_ref())
-                        .is_some_and(|m| self.tools.get(&m.item_id) == Some(&18))
-                    && bag.contains_key(&(true, next.fishing_rod_instance_id))
+                // The picker can reselect the displayed rod after the hand was
+                // switched to another copy. A full outfit replay is not a selection.
+                let rod = next.fishing_rod_instance_id;
+                let picked = fields == 1 && a.fishing_rod_instance_id != 0;
+                if rod != 0
+                    && rod != role.gather_weapon
+                    && (picked || rod != original.fishing_rod_instance_id)
+                    && self.owns_tool(&bag, role.gather_weapon, 18)
+                    && self.owns_tool(&bag, rod, 18)
                 {
-                    role.gather_weapon = next.fishing_rod_instance_id;
+                    role.gather_weapon = rod;
+                }
+                if next == original && role.gather_weapon == previous.gather_weapon {
+                    return choice.reply(p, packet, cid, 1);
                 }
                 role.character_appearance = Some(next);
                 if cid==lead && next.badge!=original.badge{sqlx::query("UPDATE of_native_players SET team_leader_badge=$2 WHERE uid=$1").bind(uid).bind(i64::from(next.badge)).execute(&mut *tx).await?;}
-                if !issued.is_empty() {
+                if next != original && !issued.is_empty() {
                     sqlx::query("INSERT INTO of_native_wardrobe_starter SELECT $1,unnest($2::bigint[]) ON CONFLICT DO NOTHING").bind(uid).bind(issued).execute(&mut *tx).await?;
                 }
             }
             _ => return choice.reply(p, packet, cid, 3),
         }
         let equipment = matches!(choice, Choice::Appearance(_));
-        let event = if equipment && lead == cid {
+        let event = if equipment
+            && lead == cid
+            && role.character_appearance != previous.character_appearance
+        {
             Some(143)
         } else if !equipment && worn(&previous) != worn(&role) {
             Some(127)

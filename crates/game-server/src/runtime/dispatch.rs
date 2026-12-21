@@ -89,6 +89,9 @@ impl Runtime {
                 .await
                 .map_err(io::Error::other);
         }
+        if matches!(route, Some(Domain::Life | Domain::Recovery | Domain::Economy)) {
+            economy::recovery::refresh_energy(pool, peer).await.map_err(io::Error::other)?;
+        }
         let handled = match route {
             Some(Domain::Plaza) => {
                 crate::scene::actions::handle(pool, &self.scene, peer, &req)

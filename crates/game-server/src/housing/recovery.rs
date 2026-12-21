@@ -122,7 +122,7 @@ impl Housing {
             if msg.item_id == 5044010 {
                 s.remove_board(old, msg.furniture_id)
             }
-            s.publish_furniture(old, 1698, msg.item_id, msg.encode_to_vec().into(), None)
+            s.publish_room(old, 1698, msg.encode_to_vec().into(), None)
         }
         if !disconnect && !items.is_empty() {
             send(

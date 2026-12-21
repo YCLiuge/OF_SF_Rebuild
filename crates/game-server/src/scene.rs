@@ -9,7 +9,6 @@ mod emotes;
 mod fanout;
 pub(crate) mod federation;
 mod furniture_view;
-pub(crate) use furniture_view::FurnitureView;
 pub(crate) mod gomoku;
 mod instance;
 mod loading;
@@ -283,7 +282,6 @@ fn snapshot(room: &Room, key: Key, peer: &Peer, cursor: &Cursor) -> pb::SceneDat
         base.scene_garden_data.clone_from(&g.scene_garden_data);
         if let Some(g) = &mut base.scene_garden_data {
             g.left_like_num = cursor.like_budget;
-            peer.furniture_view.project(g);
         }
         base.room_decor_list.clone_from(&g.room_decor_list);
         base.placed_characters.clone_from(&g.placed_characters);

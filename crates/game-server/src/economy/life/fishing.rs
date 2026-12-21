@@ -80,6 +80,18 @@ pub(crate) struct Cast {
     due: Instant,
     preview: pb::FishingEventResult,
 }
+// An out-of-date client may still show the pre-spend BP or bait count.
+// Send the actual stack (including zero) before the failure, only to its owner.
+fn sync_stack(trade: &Trade, id: u32, out: &mut Frames) -> Result<(), sqlx::Error> {
+    let row = items::get()?.items.get(&id).ok_or_else(|| invalid("missing fishing cost"))?;
+    let item = trade.current(id).cloned().unwrap_or_else(|| {
+        crate::economy::grants::delta(id, 0, row.tag, row.quality)
+    });
+    let pack = pb::PackNotice { status: OK, items: vec![item], ..Default::default() };
+    out.push((1400, 0, pack.encode_to_vec()));
+    Ok(())
+}
+
 fn note_empty() -> (u32, u32, Vec<u8>) {
     let msg = pb::ChatMsgData {
         name: "系统".into(),
@@ -376,9 +388,11 @@ pub(super) async fn request(
             )
             .await?;
             if trade.balance(energy.0) < energy.1 {
-                break 'cast 827;
+                sync_stack(&trade, energy.0, &mut out)?;
+                break 'cast if energy.0 == 11 { 827 } else { 13 };
             }
             if trade.balance(input.fishing_box_id) < 1 {
+                sync_stack(&trade, input.fishing_box_id, &mut out)?;
                 break 'cast 13;
             }
             let stamp: i64 =
@@ -458,8 +472,16 @@ pub(crate) async fn tick(db: &PgPool, scene: &Scene, p: &Peer) -> Result<(), sql
         save.rollback().await?;
         result.items.clear();
         frames.clear();
-        if result.status == 2 {
-            frames.push(note_empty());
+        match result.status {
+            2 => frames.push(note_empty()),
+            827 | 13 => {
+                // The failed savepoint may have staged deductions. Only the
+                // post-rollback balance is authoritative.
+                let cost = if result.status == 827 { cast.energy.0 } else { cast.bait };
+                let inventory = Trade::load_raw(&mut tx, uid, &[cost.into()]).await?;
+                sync_stack(&inventory, cost, &mut frames)?;
+            }
+            _ => {}
         }
     }
     frames.push((1374, 0, result.encode_to_vec()));

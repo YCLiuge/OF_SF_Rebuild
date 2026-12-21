@@ -198,7 +198,6 @@ pub struct Peer {
     pub resource_version: Arc<str>,
     /// A loading hint only. Never used for admission or resource selection.
     pub(crate) recover_initial_roster: bool,
-    pub(crate) furniture_view: crate::scene::FurnitureView,
     pub(crate) last_preference: Arc<Mutex<Option<(String, String)>>>,
     pub(crate) campaign_mail: Arc<crate::management::CampaignMail>,
     pub(crate) part_time_at: Arc<std::sync::atomic::AtomicI64>,
@@ -225,6 +224,7 @@ pub struct Peer {
     pub(crate) badge_effects_checked: Arc<AtomicBool>,
     pub(crate) mp_room: Arc<std::sync::atomic::AtomicU32>,
     pub(crate) fireworks_show: Arc<std::sync::atomic::AtomicU64>,
+    pub(crate) energy_check_after: Arc<std::sync::atomic::AtomicI64>,
     pub(crate) coin_check_after: Arc<std::sync::atomic::AtomicI64>,
     pub(crate) prayer_check_after: Arc<std::sync::atomic::AtomicI64>,
     pub(crate) life_study_due: Arc<std::sync::atomic::AtomicI64>,
@@ -306,7 +306,6 @@ impl Peer {
                 client_version: Arc::from(""),
                 resource_version: Arc::from(""),
                 recover_initial_roster: false,
-                furniture_view: Default::default(),
                 last_preference: Arc::default(),
                 campaign_mail: Arc::default(),
                 part_time_at: Arc::default(),
@@ -326,6 +325,7 @@ impl Peer {
                 badge_effects_checked: Arc::default(),
                 mp_room: Arc::default(),
                 fireworks_show: Arc::default(),
+                energy_check_after: Arc::default(),
                 coin_check_after: Arc::default(),
                 prayer_check_after: Arc::default(),
                 life_study_due: Arc::new(std::sync::atomic::AtomicI64::new(-1)),
@@ -777,7 +777,6 @@ async fn gameplay<R: GameRuntime, S: AsyncRead + Unpin>(
         } else if packet.msg_id == auth::LOGIN_REQ {
             let request =
                 PlayerLoginReq::decode(packet.body).map_err(|_| io::ErrorKind::InvalidData)?;
-            peer.furniture_view = crate::scene::FurnitureView::for_login(&request);
             peer.client_version = version_label(request.client_version);
             peer.resource_version = version_label(request.resource_version);
             peer.recover_initial_roster = recover_initial_roster(&request.os_name);

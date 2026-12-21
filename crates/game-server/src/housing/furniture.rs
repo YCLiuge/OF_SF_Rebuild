@@ -2,7 +2,6 @@ use super::*;
 use super::layout::Edit;
 struct Notice {
     id: u32,
-    item: u32,
     body: Bytes,
     exclude_sender: bool,
 }
@@ -168,7 +167,7 @@ impl Housing {
         let mut r = match msg {
             2507 => {
                 let item = pb::HandingFurnitureReq::decode(packet.body.clone())?.item_id;
-                if absent(item) || !p.furniture_view.allows(item) {
+                if absent(item) {
                     ResultFrame::id(msg, 12, 0)
                 } else if let Some((fid, v)) = held {
                     if i64::from(item) == v {
@@ -218,9 +217,7 @@ impl Housing {
                     "SELECT item,points FROM of_native_home_furniture WHERE room=$1 AND player=$2 AND fid=$3"
                 ).bind(ch).bind(uid).bind(req.furniture_id).fetch_optional(&mut *tx).await?;
                 if let Some((item, points)) = saved {
-                    if !req.is_put_in_package && !p.furniture_view.allows(item as u32) {
-                        ResultFrame::id(msg, 12, 0)
-                    } else if !req.is_put_in_package && held.is_some() {
+                    if !req.is_put_in_package && held.is_some() {
                         ResultFrame::id(msg, 1521, 0)
                     } else {
                         let mut r = ResultFrame::id(msg, 1, req.furniture_id);
@@ -254,7 +251,6 @@ impl Housing {
                         }
                         r.notice = Some(Notice {
                             id: 1698,
-                            item: item as u32,
                             body: pb::SceneGardenFurnitureRemoveNotice {
                                 status: 1,
                                 furniture_id: req.furniture_id,
@@ -341,7 +337,7 @@ impl Housing {
             Ok(p.send(msg + 1, packet.packet_id, r.body)?)
         })();
         if let Some(n) = r.notice {
-            s.publish_furniture(key, n.id, n.item, n.body, n.exclude_sender.then_some(p.player.uid))
+            s.publish_room(key, n.id, n.body, n.exclude_sender.then_some(p.player.uid))
         }
         delivered
     }
@@ -360,7 +356,7 @@ impl Housing {
         if req.furniture_id < 0 || item == 0 {
             return fail(3);
         }
-        if absent(item) || !p.furniture_view.allows(item) {
+        if absent(item) {
             return fail(12);
         }
         let Some(&points) = self.furniture.get(&item) else {
@@ -467,7 +463,6 @@ impl Housing {
             }),
             notice: changed.then(|| Notice {
                 id: 1696,
-                item,
                 body: pb::SceneGardenFurnitureUpdateNotice {
                     status: 1,
                     furniture_info: Some(detail),

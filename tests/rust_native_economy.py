@@ -105,13 +105,23 @@ def run(args):
             stream,uid=entered(access["ticket"])
             if args.fishing:
                 from rust_native_fishing import prepare, verify
+                # A pristine starter must record today's BP reset before first use.
+                reset = f"uid={uid} AND kind='energy_reset' AND key='11'"
+                today = "((CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai') - interval '5 hours')::date"
+                assert query(f"SELECT value::date={today} FROM of_native_recovery WHERE {reset}") == ["t"]
+                query(f"UPDATE of_native_recovery SET value=to_char({today}-1,'YYYY-MM-DD') WHERE {reset}")
                 with closing(stream):
+                    call(stream, "PlayerMainData", 71000)
+                    assert query(f"SELECT value::date={today} FROM of_native_recovery WHERE {reset}") == ["t"]
                     prepare(pb, stream, uid, call, query)
                 _, fresh = new_ticket("login")
                 stream, same = entered(fresh["ticket"])
                 assert same == uid
                 with closing(stream):
                     verify(pb, MsgId, stream, uid, call, query, amount)
+                from native_energy_rollover import verify_rollover
+                verify_rollover(pb, MsgId, uid, call, query,
+                                lambda: login(game, new_ticket("login")[1]["ticket"]))
                 return
             if args.equipment_boxes:
                 from rust_native_equipment_boxes import verify

@@ -7,6 +7,9 @@ use serde_json::Value;
 use sqlx::PgPool;
 use std::{collections::BTreeMap, sync::{atomic::Ordering, OnceLock}, time::{SystemTime, UNIX_EPOCH}};
 
+mod energy;
+pub(crate) use energy::refresh as refresh_energy;
+
 type Offer = (u32, i64, i64);
 struct Config {
     caps: BTreeMap<i32, [i64; 2]>,
@@ -47,6 +50,7 @@ pub(super) fn configure(globals: &Value, levels: &Value) -> Result<(), sqlx::Err
     let cfg=Config{caps,offers:[options("Player_Vitality_Buy_Times")?,options("Player_Energy_Buy_Times")?],
         refresh_hour:scalar("SystemRefreshTime")?,vitality_interval:scalar("Player_Recover_Vitality_Second")?,
         coin_interval:scalar("GameCoinTimeRecover")?,coin_max:scalar("GameCoinMax")?,coin_initial:scalar("GameCoinIni")?,coin_offer:offer(&values("GameCoinBuy")?)?};
+    if !(0..24).contains(&cfg.refresh_hour) {return Err(invalid("invalid daily reset hour"))}
     if cfg.coin_interval<=0 || cfg.vitality_interval<=0 {return Err(invalid("invalid recovery interval"))}
     let _=CONFIG.set(cfg);
     Ok(())
@@ -123,17 +127,22 @@ async fn settle(tx:&mut Tx<'_>,uid:i64,item:u32)->Result<(i64,Option<pb::PackNot
 }
 pub(super) async fn settle_vitality(tx:&mut Tx<'_>,uid:i64)->Result<(),sqlx::Error>{settle(tx,uid,10).await.map(|_|())}
 pub(crate) async fn on_login(pool:&PgPool,p:&Peer,fresh_inventory:bool)->anyhow::Result<()>{
-    if fresh_inventory {
-        // Both bundled starter balances exceed the original regeneration caps.
-        p.coin_check_after.store(now()+config()?.coin_interval,Ordering::Relaxed);
-        return Ok(())
-    }
     let uid=i64::from(p.player.uid);
     let mut tx=pool.begin().await?;
     operation_session(&mut tx,uid,p.player.epoch).await?;
-    settle_vitality(&mut tx,uid).await?;
-    let (next,pack)=settle(&mut tx,uid,117).await?;
+    // Profile entry sends one authoritative inventory after this transaction.
+    let cycle=energy::Cycle::current()?;
+    energy::settle(&mut tx,uid,cycle).await?;
+    let (next,pack)=if fresh_inventory {
+        // A starter can remain untouched for days. Refresh its BP marker even
+        // when the bundled balances need no timed regeneration.
+        (now()+config()?.coin_interval,None)
+    } else {
+        settle_vitality(&mut tx,uid).await?;
+        settle(&mut tx,uid,117).await?
+    };
     tx.commit().await?;
+    cycle.arm(p);
     p.coin_check_after.store(next,Ordering::Relaxed);
     if let Some(pack)=pack{p.send(1400,0,pack.encode_to_vec().into())?}
     Ok(())

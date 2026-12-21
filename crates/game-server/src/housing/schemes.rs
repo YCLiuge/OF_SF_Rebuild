@@ -141,7 +141,6 @@ impl Housing {
                         .unwrap_or_default()
                         .into_iter()
                         .map(|v| v.furniture_item_id)
-                        .filter(|&item| p.furniture_view.allows(item))
                         .collect()
                 } else {
                     Vec::new()
@@ -216,7 +215,7 @@ impl Housing {
                     } else {
                         Ok(())
                     };
-                    s.publish_layout(key, result.layout);
+                    s.publish_room(key, 2614, result.layout.encode_to_vec().into(), None);
                     delivered?;
                 } else {
                     tx.rollback().await?;
