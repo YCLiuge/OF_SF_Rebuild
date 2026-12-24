@@ -10,6 +10,25 @@ use std::{
 };
 
 type Reward = (u32, String, String, u32, u32);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum RewardUse {
+    Mail,
+    Inventory,
+    Code,
+}
+
+impl RewardUse {
+    pub(super) fn maximum(self, row: &Reward) -> u32 {
+        match self {
+            // The catalog shares its bulk tier with direct inventory grants.
+            // Leave disabled items, outfits and individually allocated items at 0/1/20.
+            Self::Mail if row.3 == 1_000_000 => u32::MAX,
+            Self::Mail | Self::Inventory => row.3,
+            Self::Code => row.4,
+        }
+    }
+}
 // Sorted from the original realm_reward_catalog.catalog(), including the original
 // localized operator labels, groups, per-channel eligibility and per-item limits.
 static REWARDS: LazyLock<Vec<Reward>> = LazyLock::new(|| {
@@ -228,7 +247,7 @@ pub(super) async fn mutate(db: &PgPool, actor: &str, v: &Value) -> Result<Value,
     };
     let mut frames = vec![];
     if action == "grant" {
-        let items = super::codes::amounts(&json!({"rewards":v["items"]}), true)?;
+        let items = super::codes::amounts(&json!({"rewards":v["items"]}), RewardUse::Inventory)?;
         if items.is_empty() {
             return Err(Fault::bad());
         }
@@ -313,15 +332,15 @@ pub(super) fn rewards(v: &Value) -> Result<Value, Fault> {
         selected.groups.get(group).map(Vec::as_slice).unwrap_or_default()
     };
     let mut items = Vec::new();
-    let maximum = |r: &Reward| if channel == "mail" { r.3 } else { r.4 };
-    let item = |r: &Reward| json!({"id":r.0,"name":r.1,"group":r.2,"maximum":maximum(r)});
+    let usage = if channel == "mail" { RewardUse::Mail } else { RewardUse::Code };
+    let item = |r: &Reward| json!({"id":r.0,"name":r.1,"group":r.2,"maximum":usage.maximum(r)});
     let total = if query.is_empty() {
         items.extend(rows.iter().skip(offset).take(24).map(|&i| item(&REWARDS[i])));
         rows.len()
     } else if query.bytes().all(|b| b.is_ascii_digit()) {
         // Preserve the original exact decimal ID match, including leading zeros.
         let row = query.parse::<u32>().ok().filter(|id| id.to_string() == query)
-            .and_then(lookup).filter(|r| maximum(r) != 0 && (group.is_empty() || group == r.2));
+            .and_then(lookup).filter(|r| usage.maximum(r) != 0 && (group.is_empty() || group == r.2));
         if let Some(r) = row.filter(|_| offset == 0) {
             items.push(item(r));
         }

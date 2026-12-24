@@ -115,10 +115,10 @@ pub(in crate::management) async fn client(
     };
     let sock = sock.get_mut();
     let mut etag = String::new();
-    let mut stop_after_response = false;
+    let mut transition_after_response = false;
     let (code, body, cookie) = match output {
         Ok(r) => {
-            stop_after_response = r.stop_after_response;
+            transition_after_response = r.transition_after_response;
             if let Some(tag) = r.etag {
                 etag = format!("ETag: {tag}\r\n");
             }
@@ -162,8 +162,8 @@ pub(in crate::management) async fn client(
         sock.shutdown().await
     })
     .await;
-    if stop_after_response {
-        service.shutdown.notify_one()
+    if transition_after_response {
+        service.control.acknowledge()
     }
     written?
 }

@@ -381,7 +381,7 @@ impl Teams {
             return Ok(failure(12));
         };
         let uid = i64::from(p.player.uid);
-        let Some(avatar) = roster::avatar(tx, uid, r.character_id).await? else {
+        let Some(avatar) = roster::selected(tx, s, p, r.character_id).await? else {
             return Ok(failure(1607));
         };
         let team:Team=sqlx::query_as("INSERT INTO of_native_mp_teams(name,leader,mode,sub) VALUES($1,$2,$3,$4) RETURNING id,name,leader,mode,sub").bind(name).bind(uid).bind(i64::from(r.mode_id)).bind(i64::from(mode.sub)).fetch_one(&mut **tx).await?;
@@ -428,7 +428,7 @@ impl Teams {
         if size >= base.max_members as usize {
             return Ok(failure(1610));
         }
-        let Some(avatar) = roster::avatar(tx, uid, r.character_id).await? else {
+        let Some(avatar) = roster::selected(tx, s, p, r.character_id).await? else {
             return Ok(failure(1607));
         };
         roster::add(tx, team.0, uid, avatar.character_id).await?;
@@ -604,7 +604,7 @@ impl Teams {
             }
             2412 => {
                 let cid = pb::MpSwapCharacterReq::decode(q.body.clone())?.character_id;
-                let Some(avatar) = roster::avatar(tx, uid, cid).await?.filter(|_| cid != 0) else {
+                let Some(avatar) = roster::selected(tx, s, p, cid).await?.filter(|_| cid != 0) else {
                     return Ok(failure(1607));
                 };
                 let changed = sqlx::query(

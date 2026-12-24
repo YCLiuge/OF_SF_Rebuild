@@ -103,7 +103,7 @@ export function installNavigation(router) {
   el('live-pill').onclick = () => router.open('overview');
   el('global-refresh').onclick = router.refresh;
   document.addEventListener('keydown', e => {
-    if (!state.identity || document.querySelector('dialog[open]')) return;
+    if (!state.identity || el('workspace').hidden || document.querySelector('dialog[open]')) return;
     if (!el('cmd-modal').hidden) {
       if (e.key === 'Escape') { e.preventDefault(); commands.close(); }
       return;

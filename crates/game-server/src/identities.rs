@@ -6,7 +6,7 @@ mod publication;
 mod tests;
 mod translate;
 use prost::bytes::Bytes;
-pub(crate) use publication::{commit, reload, watch_changes};
+pub(crate) use publication::{commit, refresh, reload, watch_changes};
 use std::{collections::HashMap, io};
 
 #[derive(Clone, Copy)]
@@ -80,6 +80,18 @@ pub(crate) fn key_for_public(label: u32) -> Option<u32> {
 }
 pub(crate) fn wire_id(key: u32) -> u32 {
     publication::with_index(|idx| idx.map_or(key, |ids| ids.number(key, false, Direction::Output)))
+}
+/// Check all four mappings in one generation before admitting a player.
+pub(crate) fn published(key: u32, wire: u32, label: u32) -> bool {
+    publication::with_index(|idx| match idx {
+        None => key == wire && key == label,
+        Some(ids) => {
+            ids.number(key, false, Direction::Output) == wire
+                && ids.number(key, true, Direction::Output) == label
+                && ids.number(wire, false, Direction::Input) == key
+                && ids.number(label, true, Direction::Input) == key
+        }
+    })
 }
 pub(crate) fn packet(id: u32, bytes: Bytes, direction: Direction) -> io::Result<Bytes> {
     publication::with_index(|idx| {

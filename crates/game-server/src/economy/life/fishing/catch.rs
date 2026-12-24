@@ -141,21 +141,28 @@ pub(super) async fn settle(
             catches.push((fish.i_d, 1u32))
         }
     }
-    let mut keys = vec![(cast.energy.0, -cast.energy.1), (cast.bait, -1)];
+    let costs = [cast.energy, (cast.bait, 1)];
+    let mut rewards = Vec::with_capacity(catches.len());
     for &(fish, n) in &catches {
         add(
-            &mut keys,
+            &mut rewards,
             num(&career.recipes[&fish], "item_i_d", 0),
             i64::from(n),
         );
     }
+    let keys: Vec<_> = costs.iter().chain(&rewards).copied().collect();
     let mut trade = Trade::load(
         tx,
         uid,
         &keys.iter().map(|p| i64::from(p.0)).collect::<Vec<_>>(),
     )
     .await?;
-    for &(id, diff) in &keys {
+    // A pending cast reserves no BP. Other life actions can use the last
+    // point before the hook resolves, so use the same debit rules here.
+    if let Err(status) = pay(&mut trade, &costs) {
+        return Ok(status);
+    }
+    for (id, diff) in rewards {
         if let Err(s) = trade.change(id, diff) {
             return Ok(s);
         }

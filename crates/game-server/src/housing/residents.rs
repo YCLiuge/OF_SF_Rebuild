@@ -1,5 +1,28 @@
 use super::*;
 
+fn resident_request_allowed(req: &pb::GardenPlaceCharacterReq, label: &str) -> bool {
+    use crate::profile::roster::{explorer_enabled, EXPLORER};
+    // No authored resident qualification. A stale placement can still be
+    // recalled by an owner who has opted in.
+    req.character_id != 0 && (req.character_id != EXPLORER || (req.is_remove && explorer_enabled(label)))
+}
+
+#[test]
+fn explorer_home_placement_is_blocked_even_when_enabled() {
+    let mut req = pb::GardenPlaceCharacterReq {
+        character_id: crate::profile::roster::EXPLORER, ..Default::default()
+    };
+    let enabled = "5099-03-01-06-20-13";
+    assert!(!resident_request_allowed(&req, enabled));
+    assert!(!resident_request_allowed(&req, ""));
+    req.is_remove = true;
+    assert!(resident_request_allowed(&req, enabled));
+    assert!(!resident_request_allowed(&req, "5099-03-01-06-20-12"));
+    req.character_id = 101001;
+    req.is_remove = false;
+    assert!(resident_request_allowed(&req, ""));
+}
+
 pub(super) struct Catalog {
     pub(super) fixed: anchors::Anchors,
     furniture: HashMap<u32, i32>,
@@ -252,7 +275,7 @@ impl Housing {
         packet: &Packet,
     ) -> Result<()> {
         let q = pb::GardenPlaceCharacterReq::decode(packet.body.clone())?;
-        if q.character_id == 0 {
+        if !resident_request_allowed(&q, &p.resource_version) {
             return send(
                 p,
                 2626,
@@ -302,6 +325,9 @@ impl Housing {
                     tx.commit().await?;
                     rsp.furniture_id = was.furniture_id;
                     rsp.seat_id = was.seat_id;
+                    s.patch_garden(home, &[], |data| {
+                        data.placed_characters.retain(|v| v.character_id != q.character_id);
+                    });
                     recall_notice(s, p, home, q.character_id);
                 }
             } else {
@@ -352,6 +378,13 @@ impl Housing {
                         .execute(&mut *tx)
                         .await?;
                     tx.commit().await?;
+                    s.patch_garden(home, &[], |data| {
+                        let residents = &mut data.placed_characters;
+                        match residents.binary_search_by_key(&v.character_id, |c| c.character_id) {
+                            Ok(i) => residents[i] = v.clone(),
+                            Err(i) => residents.insert(i, v.clone()),
+                        }
+                    });
                     s.publish_room(
                         home,
                         2628,

@@ -1,5 +1,5 @@
 //! Both management listeners share one dedicated Tokio runtime, SQL pools and admission budget.
-use super::{endpoint::Endpoint, identity, protocol, status};
+use super::{endpoint::Endpoint, identity, lifecycle::Control, protocol, status};
 use crate::runtime::Runtime;
 use anyhow::{ensure, Context, Result};
 use sha2::{Digest, Sha256};
@@ -14,11 +14,11 @@ use tokio_rustls::TlsAcceptor;
 
 const MAX_CLIENTS: usize = 16;
 
+#[derive(Clone)]
 struct HttpsSettings {
     listen: SocketAddr,
-    endpoint: Endpoint,
-    cert: PathBuf,
-    key: PathBuf,
+    endpoint: Arc<Endpoint>,
+    tls: TlsAcceptor,
 }
 impl HttpsSettings {
     fn from_env() -> Result<Option<Self>> {
@@ -39,11 +39,14 @@ impl HttpsSettings {
             listen.port() != 0,
             "OFSF_ADMIN_HTTPS_LISTEN requires a nonzero port"
         );
+        let cert = PathBuf::from(value(NAMES[2])?);
+        let key = PathBuf::from(value(NAMES[3])?);
         Ok(Some(Self {
             listen,
-            endpoint: Endpoint::https(listen.port(), &value(NAMES[1])?)?,
-            cert: value(NAMES[2])?.into(),
-            key: value(NAMES[3])?.into(),
+            endpoint: Arc::new(Endpoint::https(listen.port(), &value(NAMES[1])?)?),
+            tls: rebuild_gateway::tls(&cert, &key)
+                .map_err(anyhow::Error::from_boxed)
+                .context("management TLS certificate and key")?,
         }))
     }
 }
@@ -58,20 +61,35 @@ pub(crate) struct ManagerListener {
     finished: oneshot::Receiver<Result<()>>,
 }
 
+// Retain the validated management TLS configuration in the host. A broken
+// replacement certificate must not strand an administrator after a failed boot.
+pub(crate) struct Bindings(u16, Option<HttpsSettings>);
+impl Bindings {
+    pub(crate) fn load() -> Result<Option<Self>> {
+        let port = env::var("OF_ADMIN_PORT")
+            .unwrap_or_else(|_| "0".into())
+            .parse::<u16>()
+            .context("invalid OF_ADMIN_PORT")?;
+        let https = HttpsSettings::from_env()?;
+        Ok((port != 0 || https.is_some()).then_some(Self(port, https)))
+    }
+
+    pub(crate) async fn standby(&self, control: Arc<Control>, stop: watch::Receiver<bool>) -> Result<()> {
+        let (ingress, service) = open(control, self.0, self.1.clone(), None, None).await?;
+        accept(ingress, service, stop).await
+    }
+}
+
 pub(crate) async fn prepare(
     rt: Arc<Runtime>,
     admission: Arc<rebuild_gateway::Admission>,
-    shutdown: Arc<tokio::sync::Notify>,
+    control: Arc<Control>,
     listeners: (SocketAddr, SocketAddr),
+    handoff: Option<crate::supervisor::Handoff>,
 ) -> Result<Option<ManagerListener>> {
-    let port = env::var("OF_ADMIN_PORT")
-        .unwrap_or_else(|_| "0".into())
-        .parse::<u16>()
-        .context("invalid OF_ADMIN_PORT")?;
-    let https = HttpsSettings::from_env()?;
-    if port == 0 && https.is_none() {
+    let Some(Bindings(port, https)) = Bindings::load()? else {
         return Ok(None);
-    }
+    };
     let threads = env::var("OFSF_ADMIN_WORKER_THREADS")
         .unwrap_or_else(|_| "1".into())
         .parse::<usize>()
@@ -101,17 +119,8 @@ pub(crate) async fn prepare(
                 }
             };
             let outcome = scheduler.block_on(async move {
-                match open(
-                    rt,
-                    admission,
-                    shutdown,
-                    listeners,
-                    port,
-                    https,
-                    game_threads,
-                )
-                .await
-                {
+                let live = live_service(rt, admission, listeners, game_threads);
+                match open(control, port, https, Some(live), handoff).await {
                     Ok((listener, service)) => {
                         // Main opens player ingress only after the management listener is ready.
                         if ready.send(Ok(())).is_ok() {
@@ -152,13 +161,11 @@ pub(crate) async fn serve(
 }
 
 async fn open(
-    rt: Arc<Runtime>,
-    admission: Arc<rebuild_gateway::Admission>,
-    shutdown: Arc<tokio::sync::Notify>,
-    listeners: (std::net::SocketAddr, std::net::SocketAddr),
+    control: Arc<Control>,
     port: u16,
     https: Option<HttpsSettings>,
-    game_threads: usize,
+    live: Option<protocol::Live>,
+    handoff: Option<crate::supervisor::Handoff>,
 ) -> Result<(Vec<Ingress>, Arc<protocol::Service>)> {
     let token = env::var("OF_ADMIN_TOKEN").context("management requires OF_ADMIN_TOKEN")?;
     ensure!(
@@ -168,6 +175,11 @@ async fn open(
                 .all(|b| b.is_ascii_alphanumeric() || b"-._~".contains(&b)),
         "OF_ADMIN_TOKEN requires 32..256 URL-safe characters"
     );
+    let identity =
+        identity::Authority::open(Sha256::digest(format!("Bearer {token}")).into(), live.is_some()).await?;
+    if let Some(handoff) = handoff {
+        handoff.take_over().await?;
+    }
     let mut ingress = Vec::new();
     if port != 0 {
         let listener = TcpListener::bind(("127.0.0.1", port))
@@ -180,20 +192,24 @@ async fn open(
         });
     }
     if let Some(https) = https {
-        let tls = rebuild_gateway::tls(&https.cert, &https.key)
-            .map_err(anyhow::Error::from_boxed)
-            .context("management TLS certificate and key")?;
         let listener = TcpListener::bind(https.listen)
             .await
             .context("HTTPS management bind")?;
         ingress.push(Ingress {
             listener,
-            endpoint: Arc::new(https.endpoint),
-            tls: Some(tls),
+            endpoint: https.endpoint,
+            tls: Some(https.tls),
         });
     }
-    let identity =
-        identity::Authority::open(Sha256::digest(format!("Bearer {token}")).into()).await?;
+    Ok((ingress, Arc::new(protocol::Service { live, identity, control })))
+}
+
+fn live_service(
+    rt: Arc<Runtime>,
+    admission: Arc<rebuild_gateway::Admission>,
+    listeners: (SocketAddr, SocketAddr),
+    game_threads: usize,
+) -> protocol::Live {
     let connect = rt
         .accounts
         .pool
@@ -216,13 +232,10 @@ async fn open(
     };
     let write = pool().connect_lazy_with(connect.clone());
     let read = pool().connect_lazy_with(connect.options([("default_transaction_read_only", "on")]));
-    let service = Arc::new(protocol::Service {
+    protocol::Live {
         reader: status::Manager::new(rt, read, admission, listeners, game_threads),
-        identity,
         write,
-        shutdown,
-    });
-    Ok((ingress, service))
+    }
 }
 
 async fn accept(

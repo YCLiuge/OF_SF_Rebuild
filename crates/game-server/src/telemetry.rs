@@ -22,13 +22,14 @@ const FANOUT_IDS: [u32; 22] = [
     1206, 1208, 1696, 1698, 1802, 1910, 1916, 1922, 1926, 1936, 1970, 1972, 1976, 1980,
     2002, 2006, 2008, 2160, 2212, 2424, 2614, 2746,
 ];
-const REPLAY_IDS: [u32; 8] = [1203, 1681, 1911, 1919, 1967, 1977, 1999, 2673];
+const REPLAY_IDS: [u32; 9] = [1203, 1681, 1911, 1919, 1967, 1977, 1999, 2507, 2673];
 #[repr(align(64))]
 #[derive(Default)]
 struct FanoutCounters {
     notices: [AtomicU64; FANOUT_IDS.len()],
     offers: [AtomicU64; FANOUT_IDS.len()],
     repeats: [AtomicU64; REPLAY_IDS.len()],
+    idle_self_echoes: AtomicU64,
     oversized_recorders: AtomicU64,
 }
 static FANOUT: std::sync::LazyLock<[FanoutCounters; 64]> =
@@ -45,6 +46,9 @@ pub(crate) fn action_repeat(uid: u32, msg: u32) {
     if let Ok(index) = REPLAY_IDS.binary_search(&msg) {
         FANOUT[uid as usize % FANOUT.len()].repeats[index].fetch_add(1, Relaxed);
     }
+}
+pub(crate) fn idle_echo(uid: u32) {
+    FANOUT[uid as usize % FANOUT.len()].idle_self_echoes.fetch_add(1, Relaxed);
 }
 pub(crate) fn oversized_recorder(uid: u32) {
     FANOUT[uid as usize % FANOUT.len()]
@@ -70,7 +74,9 @@ pub(crate) fn room_activity() -> serde_json::Value {
         .iter()
         .map(|s| s.oversized_recorders.load(Relaxed))
         .sum::<u64>();
-    serde_json::json!({"notices":notices, "repeated_requests":repeats, "unrepresentable_recorders":oversized})
+    let idle = FANOUT.iter().map(|s| s.idle_self_echoes.load(Relaxed)).sum::<u64>();
+    serde_json::json!({"notices":notices, "repeated_requests":repeats, "unrepresentable_recorders":oversized,
+        "idle_self_echoes":idle})
 }
 impl Telemetry {
     pub fn new() -> Self {

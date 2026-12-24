@@ -45,14 +45,14 @@ def run(args):
                 proc.terminate();proc.wait(timeout=20)
     users=[{"username":"home-"+k,"nickname":k,"password":secrets.token_urlsafe(24)} for k in
            ("owner","guest","watcher","stage-owner","stage-guest","plaza-guest",
-            "holder","rider","observer")]
+            "holder","rider","observer","mobile-guest")]
     def post(kind,data):
         with closing(HTTPConnection("127.0.0.1",http,timeout=35)) as c:
             c.request("POST","/local/v1/accounts/"+kind,json.dumps(data).encode(),{"Content-Type":"application/json"})
             r=c.getresponse();assert r.status in (200,201),(kind,r.status);return json.load(r)
-    def character(i,new):
+    def character(i,new,login_client=login):
         grant=post("register" if new else "login",users[i]);ticket=post("launch",{"slot":grant["slot"],"ticket":grant["ticket"]})
-        c,_,uid=login(game,ticket["ticket"],reconnect=True);main,scene=join(c)
+        c,_,uid=login_client(game,ticket["ticket"],reconnect=True);main,scene=join(c)
         return c,uid,main,scene
     def go(c,ch,status=1):
         r=call(c,"ChangeSceneChannel",30,scene_id=9999,channel_label=ch);assert r.status==status,(ch,r)
@@ -65,14 +65,12 @@ def run(args):
     def stock(query,uid,item,n):
         d=pb.ItemDetail()
         d.main_item.item_id=item
-        if item in (5041006,5043910,5044010):d.main_item.item_tag=pb.EBagItemTag_Furniture
+        if item in (5041006,5043910,5044001,5044006,5044010):d.main_item.item_tag=pb.EBagItemTag_Furniture
         d.main_item.base_item.item_id=item
         d.main_item.base_item.num=n
         payload=d.SerializeToString().hex()
         query(f"INSERT INTO of_native_econ_items(uid,instance,item_key,payload) VALUES({uid},false,{item},decode('{payload}','hex')) ON CONFLICT(uid,instance,item_key) DO UPDATE SET payload=excluded.payload")
-    def equip_support(query,client,uid,main,vehicle):
-        lead=main.team.char1
-
+    def stock_support(query,uid,vehicle):
         asset=pb.ItemDetail()
         if vehicle:
             slot=9000123
@@ -89,6 +87,10 @@ def run(args):
             asset.main_item.outfit.dye_schemes.add(is_un_lock=True)
         dbflag="true" if vehicle else "false"
         query(f"INSERT INTO of_native_econ_items(uid,instance,item_key,payload) VALUES({uid},{dbflag},{slot},decode('{asset.SerializeToString().hex()}','hex')) ON CONFLICT(uid,instance,item_key) DO UPDATE SET payload=excluded.payload")
+        return slot
+    def equip_support(query,client,uid,main,vehicle):
+        lead=main.team.char1
+        slot=stock_support(query,uid,vehicle)
         if vehicle:
             assert call(client,"UpdateCharacterAppearance",100,char_id=lead,appearance=pb.CharacterAppearance(vehicle_instance_id=slot+1)).status==3
             assert call(client,"UpdateCharacterAppearance",101,char_id=lead,appearance=pb.CharacterAppearance(vehicle_instance_id=slot)).status==1
@@ -113,6 +115,21 @@ def run(args):
                 if args.chairs_only:
                     with serving():
                         chairs(character,query,stock,count,pb,MsgId)
+                    return
+                if args.furniture_replay:
+                    from native_furniture_replay import exercise
+                    with serving():
+                        exercise(character,query,stock,count,go,pb,MsgId)
+                    return
+                if args.garden_projection:
+                    from native_garden_projection import exercise
+                    with serving():
+                        exercise(character,query,stock,stock_support,count,res,lamp,pb,MsgId)
+                    return
+                if args.mobile_furniture:
+                    from native_mobile_furniture import exercise
+                    with serving():
+                        exercise(character,query,stock,count,go,pb,MsgId)
                     return
                 if args.public_capacity:
                     from native_public_furniture_capacity import exercise as public_capacity
@@ -259,4 +276,7 @@ if __name__=="__main__":
     cli.add_argument("--stage-only",action="store_true")
     cli.add_argument("--residents", action="store_true", help="Test display eligibility and resident persistence")
     cli.add_argument("--public-capacity", action="store_true")
+    cli.add_argument("--furniture-replay", action="store_true", help="Check repeated holds in large public and private gardens")
+    cli.add_argument("--garden-projection", action="store_true", help="Compare live garden replays with same-room reloads")
+    cli.add_argument("--mobile-furniture", action="store_true", help="Check Android and Windows views of the same furniture")
     run(cli.parse_args())

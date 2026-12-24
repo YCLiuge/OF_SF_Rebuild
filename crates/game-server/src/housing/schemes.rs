@@ -53,7 +53,7 @@ impl Housing {
         key: Key,
         packet: &Packet,
     ) -> Result<()> {
-        let mut tx = db.begin().await?;
+        let mut tx = Self::begin(db).await?;
         let uid = i64::from(p.player.uid);
         let own = key == (PLAZA, p.player.uid);
         let msg = packet.msg_id;
@@ -81,7 +81,7 @@ impl Housing {
                         .schemes
                         .extend(rows.into_iter().map(|(k, n)| (k as u32, n)));
                 }
-                tx.commit().await?;
+                Self::commit(tx).await?;
                 send(p, 2624, pid, result)
             }
             2615 => {
@@ -94,7 +94,7 @@ impl Housing {
                     };
                     sqlx::query("INSERT INTO of_native_home_schemes(owner,slot,layout) VALUES($1,$2,$3) ON CONFLICT(owner,slot) DO UPDATE SET layout=EXCLUDED.layout").bind(uid).bind(slot as i32).bind(layout.encode_to_vec()).execute(&mut *tx).await?;
                 }
-                tx.commit().await?;
+                Self::commit(tx).await?;
                 send(
                     p,
                     2616,
@@ -116,7 +116,7 @@ impl Housing {
                 if valid {
                     sqlx::query("INSERT INTO of_native_home_schemes(owner,slot,name) VALUES($1,$2,$3) ON CONFLICT(owner,slot) DO UPDATE SET name=EXCLUDED.name").bind(uid).bind(r.scheme_id as i32).bind(name).execute(&mut *tx).await?;
                 }
-                tx.commit().await?;
+                Self::commit(tx).await?;
                 send(
                     p,
                     2622,
@@ -145,7 +145,7 @@ impl Housing {
                 } else {
                     Vec::new()
                 };
-                tx.commit().await?;
+                Self::commit(tx).await?;
                 send(
                     p,
                     2620,
@@ -179,11 +179,13 @@ impl Housing {
                     Replaced::new(3)
                 };
                 if result.status == 1 {
-                    tx.commit().await?;
+                    Self::commit(tx).await?;
                     for id in result.boards {
                         s.remove_board(key, id)
                     }
-                    s.vacate_chairs(key, &result.vacated);
+                    s.patch_garden(key, &result.vacated, |data| {
+                        layout::scheme(data, &result.layout, &result.removed);
+                    });
                     for id in result.removed {
                         s.publish_room(
                             key,
@@ -198,7 +200,8 @@ impl Housing {
                             None,
                         )
                     }
-                    if !result.pack.is_empty() {
+                    // The layout is committed even if the owner's queue closes.
+                    let delivered = if !result.pack.is_empty() {
                         send(
                             p,
                             1400,
@@ -208,9 +211,12 @@ impl Housing {
                                 items: result.pack,
                                 ..Default::default()
                             },
-                        )?
-                    }
+                        )
+                    } else {
+                        Ok(())
+                    };
                     s.publish_room(key, 2614, result.layout.encode_to_vec().into(), None);
+                    delivered?;
                 } else {
                     tx.rollback().await?;
                 }
@@ -319,26 +325,27 @@ impl Housing {
             }
             blocked.insert(d.furniture_id);
         }
-        let kept: HashSet<_> = target
-            .iter()
-            .map(|v| (v.furniture_id, v.furniture_item_id))
-            .collect();
+        let by_id: HashMap<_, _> = target.iter().map(|v| (v.furniture_id, v)).collect();
+        let removed_item = |v: &&pb::FurnitureDetailsInfo| {
+            by_id
+                .get(&v.furniture_id)
+                .is_none_or(|new| new.furniture_item_id != v.furniture_item_id)
+        };
         let removed: Vec<i64> = current
             .iter()
-            .filter(|v| !kept.contains(&(v.furniture_id, v.furniture_item_id)))
+            .filter(removed_item)
             .map(|v| v.furniture_id)
             .collect();
         result.boards = current
             .iter()
-            .filter(|v| {
-                v.furniture_item_id == 5044010
-                    && !kept.contains(&(v.furniture_id, v.furniture_item_id))
-            })
+            .filter(|v| v.furniture_item_id == 5044010 && removed_item(v))
             .map(|v| v.furniture_id)
             .collect();
+        // Match a single placement: moving a chair also ends the live ride.
+        // Stored residents and boards stay with an unchanged item identity.
         result.vacated = current
             .iter()
-            .filter(|v| !kept.contains(&(v.furniture_id, v.furniture_item_id)))
+            .filter(|v| by_id.get(&v.furniture_id) != Some(v))
             .flat_map(|v| self.seats.handles(v.furniture_id, v.furniture_item_id))
             .collect();
         result.removed=sqlx::query_scalar::<_,i64>("DELETE FROM of_native_home_residents WHERE owner=$1 AND fid=ANY($2) RETURNING character").bind(uid).bind(removed).fetch_all(&mut **tx).await?.into_iter().map(|id|id as u32).collect();

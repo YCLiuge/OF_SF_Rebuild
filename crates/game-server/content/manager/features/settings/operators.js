@@ -33,6 +33,8 @@ function permissions(names, initial, onChange, direct = []) {
   const none = h('p', 'muted-note', '没有匹配的权限。');
   const groups = new Map();
   for (const name of names) {
+    // Preserve a previously assigned script permission unless the owner revokes it.
+    if (name === 'realm.stop' && !selected.has(name)) continue;
     const group = groupTitle(name);
     if (!groups.has(group)) {
       const grid = h('div', 'permissions-grid');
@@ -54,6 +56,7 @@ function permissions(names, initial, onChange, direct = []) {
       },
     });
     const badge = direct.includes(name) || name.startsWith('sakura.') || name === 'mod.publish' || name === 'safety.set'
+      || ['realm.start', 'realm.standby', 'realm.stop'].includes(name)
       ? '核心管理员直授' : { read:'只读', write:'修改', operators:'委派' }[type];
     const label = h('label', { dataset:{ permission:name } }, mark, h('span', null, title), h('small', 'tag', badge));
     const {grid, items} = groups.get(group);

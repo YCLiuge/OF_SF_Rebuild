@@ -54,16 +54,10 @@ export async function renderRealmSettings(host, ctx) {
   };
 
   const backupCmd = '.\\ops\\NativeRealm.ps1 -ServerRoot (Get-Location).Path -Action Backup';
-  const stopBtn = state.operations['realm.stop'] && st.lifecycle === 'running' && h('button', {
-    type: 'button', class: 'danger-btn sm',
-    onClick: async () => {
-      if (!window.confirm('警告：确认向当前区服发送安全停服指令？\n若未配置守护任务自动拉起，停止后需在宿主机重新启动服务。')) return;
-      try {
-        await api('realm.stop', {});
-        notify('停服指令已送达，区服正在刷盘保存。');
-      } catch (err) { notify(err.message); }
-    },
-  }, '请求安全停服');
+  const stopBtn = state.operations['realm.standby'] && st.lifecycle === 'running' && h('button', {
+    type: 'button', class: 'danger-btn sm', 'data-standby': true, onClick: ctx.standby,
+    title: '停服后保留管理端，可在当前页面重新开服',
+  }, '安全停服');
 
   const livePanel = h('section', 'panel',
     h('div', 'panel-head',

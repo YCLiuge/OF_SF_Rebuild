@@ -156,6 +156,31 @@ fn validate_events(v: &Value) -> Result<(), Fault> {
     }
     Ok(())
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CalendarChange {
+    Unchanged,
+    Display,
+    Activities,
+}
+
+// Compare the normalized operator view, not the request. In particular, daily
+// windows are sorted and the absence of a fireworks override is displayed as {}.
+fn calendar_change(
+    op: &str,
+    before: &Value,
+    after: &Value,
+    initialized_since: bool,
+) -> CalendarChange {
+    if before == after && !initialized_since {
+        CalendarChange::Unchanged
+    } else if matches!(op, "events.set" | "plaza.set") {
+        CalendarChange::Activities
+    } else {
+        CalendarChange::Display
+    }
+}
+
 pub(super) async fn write(
     db: &PgPool,
     actor: &str,
@@ -164,11 +189,14 @@ pub(super) async fn write(
     expected: Option<&str>,
 ) -> Result<Value, Fault> {
     if op.starts_with("resources.") {
-        if op=="resources.features.reload" { return super::resources::reload(db,actor,v).await; }
+        if op == "resources.features.reload" {
+            return super::resources::reload(db, actor, v).await;
+        }
         return super::resources::change(db, actor, op, v, expected).await;
     }
     let _order = WRITER.lock().await;
     let mut updated_calendar = None;
+    let mut outcome = "changed";
     let mut tx = db.begin().await?;
     sqlx::query("SELECT pg_advisory_xact_lock(6177445127)")
         .execute(&mut *tx)
@@ -234,6 +262,7 @@ pub(super) async fn write(
         if expected.is_some_and(|s| s != revision(&current)) {
             return Err(Fault(412, "config_changed"));
         }
+        let mut initialized_since = false;
         let answer = if op == "events.set" {
             validate_events(v)?;
             combined["events"] = v["events"].clone();
@@ -243,6 +272,7 @@ pub(super) async fn write(
                     if combined.get("permanent_since").is_none() {
                         let now:String=sqlx::query_scalar("SELECT to_char(now() AT TIME ZONE 'Asia/Shanghai','YYYY-MM-DD HH24:MI:SS')").fetch_one(&mut *tx).await?;
                         combined["permanent_since"] = json!(now);
+                        initialized_since = true;
                     }
                 } else {
                     combined.as_object_mut().ok_or(Fault::bad())?.remove("mode");
@@ -252,22 +282,63 @@ pub(super) async fn write(
         } else {
             super::calendar::apply(op, v, &mut combined)?
         };
-        sqlx::query("INSERT INTO of_native_econ_event_policy(single,settings) VALUES(true,$1) ON CONFLICT(single) DO UPDATE SET settings=excluded.settings")
-            .bind(combined.to_string()).execute(&mut *tx).await?;
-        updated_calendar = Some(combined);
+        let change = calendar_change(op, &current, &answer, initialized_since);
+        if change == CalendarChange::Unchanged {
+            outcome = "unchanged";
+        } else {
+            sqlx::query("INSERT INTO of_native_econ_event_policy(single,settings) VALUES(true,$1) ON CONFLICT(single) DO UPDATE SET settings=excluded.settings")
+                .bind(combined.to_string()).execute(&mut *tx).await?;
+            updated_calendar = Some((combined, change));
+        }
         (answer, None)
     } else {
         return Err(Fault::unknown());
     };
-    actions::audit(&mut tx, actor, op, None, "changed", &revision(&answer)).await?;
+    actions::audit(&mut tx, actor, op, None, outcome, &revision(&answer)).await?;
     tx.commit().await?;
     if let Some(apply) = apply {
         apply()
-    } else {
-        if let Some(config) = updated_calendar {
-            super::calendar::replace(config);
+    } else if let Some((config, change)) = updated_calendar {
+        super::calendar::replace(config);
+        // Bumping the activity revision makes every online player run the
+        // economy transaction on their next heartbeat.
+        if change == CalendarChange::Activities {
+            economy::event_policy_changed()
         }
-        economy::event_policy_changed()
     }
     Ok(answer)
+}
+
+#[cfg(test)]
+mod fireworks_tests {
+    use super::{calendar_change, CalendarChange::*};
+    use crate::management::calendar;
+    use serde_json::json;
+
+    #[test]
+    fn normalized_saves_do_not_rearm_online_activities() {
+        let mut policy =
+            json!({"events":[],"mode":"permanent","permanent_since":"2025-04-01 00:00:00"});
+        let saved = policy.clone();
+        let op = "fireworks.set";
+        let input = json!({"mode":"daily","windows":[
+            {"start":"20:30","minutes":8},{"start":"20:00","minutes":10}
+        ]});
+        let before = calendar::view(op, &policy);
+        let after = calendar::apply(op, &input, &mut policy).unwrap();
+        assert_eq!(calendar_change(op, &before, &after, false), Display);
+        assert_eq!(after["windows"][0]["start"], "20:00");
+        let repeated = calendar::apply(op, &input, &mut policy).unwrap();
+        assert_eq!(calendar_change(op, &after, &repeated, false), Unchanged);
+        policy.as_object_mut().unwrap().remove("fireworks");
+        assert_eq!(policy, saved);
+        for name in ["events.set", "plaza.set"] {
+            assert_eq!(calendar_change(name, &before, &before, false), Unchanged);
+            assert_eq!(calendar_change(name, &before, &after, false), Activities);
+        }
+        assert_eq!(
+            calendar_change("events.set", &saved, &saved, true),
+            Activities
+        );
+    }
 }

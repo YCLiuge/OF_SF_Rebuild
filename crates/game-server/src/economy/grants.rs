@@ -143,29 +143,48 @@ pub(crate) async fn experience(
     if quantity == 0 {
         return Ok(None);
     }
-    let (before, stored): (i32, i64) =
-        sqlx::query_as("SELECT level,exp FROM of_native_players WHERE uid=$1")
-            .bind(uid)
-            .fetch_one(&mut **tx)
-            .await?;
-    let mut level = before;
-    let mut exp = stored
-        .checked_add(quantity)
-        .ok_or_else(|| invalid("player experience overflow"))?;
-    let cfg = catalog::get()?;
-    while cfg.levels.contains_key(&(level + 1)) {
-        let need = cfg.levels.get(&level).copied().unwrap_or(0);
+    credit_experience(tx, uid, quantity)
+        .await?
+        .map(Some)
+        .ok_or_else(|| invalid("experience exceeds native range"))
+}
+
+fn next_experience(
+    levels: &BTreeMap<i32, i64>,
+    mut level: i32,
+    stored: i64,
+    quantity: i64,
+) -> Option<(i32, u32)> {
+    let mut exp = stored.checked_add(quantity)?;
+    while levels.contains_key(&level.checked_add(1)?) {
+        let need = levels.get(&level).copied().unwrap_or(0);
         if need <= 0 || exp < need {
             break;
         }
         exp -= need;
         level += 1;
     }
-    let wire_exp = u32::try_from(exp).map_err(|_| invalid("experience exceeds native range"))?;
+    Some((level, u32::try_from(exp).ok()?))
+}
+
+async fn credit_experience(
+    tx: &mut Tx<'_>,
+    uid: i64,
+    quantity: i64,
+) -> Result<Option<PlayerLevelExpNotice>, sqlx::Error> {
+    let (before, stored): (i32, i64) =
+        sqlx::query_as("SELECT level,exp FROM of_native_players WHERE uid=$1")
+            .bind(uid)
+            .fetch_one(&mut **tx)
+            .await?;
+    let cfg = catalog::get()?;
+    let Some((level, wire_exp)) = next_experience(&cfg.levels, before, stored, quantity) else {
+        return Ok(None);
+    };
     sqlx::query("UPDATE of_native_players SET level=$2,exp=$3 WHERE uid=$1")
         .bind(uid)
         .bind(level)
-        .bind(exp)
+        .bind(i64::from(wire_exp))
         .execute(&mut **tx)
         .await?;
     for &(id, target) in &cfg.achievements {
@@ -275,6 +294,14 @@ pub(crate) async fn admin_rewards(
     nested.commit().await?;
     Ok(Ok((receipt.claim_result, frames)))
 }
+// The protobuf field is signed to carry deltas. A stored balance is an unsigned
+// 32-bit count. Each attachment must fit on top of every earlier one in this claim.
+fn stack_total(balance: i64, quantity: i64) -> Option<i64> {
+    let before = u32::try_from(balance).ok()?;
+    let add = u32::try_from(quantity).ok().filter(|n| *n > 0)?;
+    before.checked_add(add).map(i64::from)
+}
+
 async fn apply_attachments(
     tx: &mut Tx<'_>,
     uid: i64,
@@ -432,7 +459,8 @@ async fn apply_attachments(
                 else {
                     return Ok(None);
                 };
-                let Some(new) = b.num.checked_add(qty).filter(|v| *v <= i64::from(u32::MAX)) else {
+                let Some(new) = stack_total(b.num, qty) else {
+                    reply.status = 1350;
                     return Ok(None);
                 };
                 b.num = new;
@@ -528,7 +556,11 @@ async fn apply_attachments(
     if !pack.items.is_empty() {
         notices.push((1400, 0, pack.encode_to_vec()));
     }
-    if let Some(level) = experience(tx, uid, earned_exp).await? {
+    if earned_exp > 0 {
+        let Some(level) = credit_experience(tx, uid, earned_exp).await? else {
+            reply.status = 1350;
+            return Ok(None);
+        };
         notices.push((1520, 0, level.encode_to_vec()));
     }
     Ok(Some(notices))
@@ -620,4 +652,58 @@ pub async fn story_grant(
     }
     frames.push((1400, 0, pack.encode_to_vec()));
     Ok((out, frames))
+}
+
+#[cfg(test)]
+mod mail_tests {
+    use super::*;
+
+    #[test]
+    fn stack_balance_checks_existing_gold_and_every_letter_in_a_batch() {
+        let max = i64::from(u32::MAX);
+        let claim = |before, batch: &[i64]| {
+            batch.iter().try_fold(before, |n, &qty| stack_total(n, qty))
+        };
+        assert_eq!(claim(0, &[max]), Some(max));
+        assert_eq!(claim(1, &[max]), None);
+        assert_eq!(claim(19, &[max - 20, 1]), Some(max));
+        assert_eq!(claim(19, &[max - 20, 2]), None);
+        assert_eq!(claim(0, &[max, max]), None);
+        assert_eq!(claim(-1, &[1]), None);
+        assert_eq!(claim(0, &[0]), None);
+        assert_eq!(claim(0, &[i64::MAX]), None);
+    }
+
+    #[test]
+    fn player_exp_overflow_can_be_declined_after_level_costs() {
+        let levels = BTreeMap::from([(1, 100), (2, 200)]);
+        let max = i64::from(u32::MAX);
+        assert_eq!(next_experience(&levels, 1, 100, max), Some((2, u32::MAX)));
+        assert_eq!(next_experience(&levels, 2, 1, max), None);
+        assert_eq!(next_experience(&levels, 2, i64::MAX, 1), None);
+    }
+
+    #[test]
+    fn max_gold_claim_and_inventory_notices_round_trip() {
+        let max = i64::from(u32::MAX);
+        let mail = Letter {
+            data: crate::proto::MailBriefData {
+                items: vec![BaseItem { item_id: 101, num: max }],
+                ..Default::default()
+            },
+            external: false,
+        };
+        let Some(Award::Stack(id, n)) = rewards(&[&mail]).unwrap().pop() else { panic!() };
+        assert_eq!((id, n), (101, max));
+        let item = delta(id, n, 9, 1);
+        let rsp = OperateMailsRsp {
+            status: OK,
+            claim_result: vec![item.clone()],
+            ..Default::default()
+        };
+        let rsp = OperateMailsRsp::decode(rsp.encode_to_vec().as_slice()).unwrap();
+        let pack = PackNotice { status: OK, items: rsp.claim_result, ..Default::default() };
+        let pack = PackNotice::decode(pack.encode_to_vec().as_slice()).unwrap();
+        assert_eq!(pack.items, [item]);
+    }
 }

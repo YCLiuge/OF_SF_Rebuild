@@ -963,7 +963,15 @@ pub(crate) async fn handle(
     msg: u32,
     packet: u32,
     body: &[u8],
+    resource: &str,
 ) -> Result<Option<Frames>, sqlx::Error> {
+    use crate::economy::explorer;
+    // Check the current connection before returning a cached success from a
+    // previous session on the same reconnect lineage.
+    let explorer_claim = msg == 2151 && explorer::is_claim(&decode::<UseRedemptionCodeReq>(body)?.code);
+    if explorer_claim && !crate::profile::roster::explorer_enabled(resource) {
+        return Ok(Some(explorer::refuse(packet, 890)));
+    }
     let mut tx = db.begin().await?;
     let op = operation_session(
         &mut tx,
@@ -1056,6 +1064,7 @@ pub(crate) async fn handle(
             let ctx = context(&mut tx, uid).await?;
             super::staged::claim(&mut tx, uid, &ctx.now, packet, body).await?
         }
+        2151 if explorer_claim => explorer::claim(&mut tx, uid, packet).await?,
         2151 | 3001 => {
             let input = if msg == 2151 {
                 decode::<UseRedemptionCodeReq>(body)?.code

@@ -140,13 +140,6 @@ pub(super) async fn write(db: &PgPool, actor: &str, op: &str, v: &Value) -> Resu
         "incidents.review" => return super::restrictions::review(db,actor,v).await,
         _ => {}
     }
-    if op == "realm.stop" {
-        only(v, &[])?;
-        let mut tx = db.begin().await?;
-        audit(&mut tx, actor, op, None, "requested", "").await?;
-        tx.commit().await?;
-        return Ok(json!({"requested":true}));
-    }
     let mut tx = db.begin().await?;
     if op == "maintenance.set" {
         only(v, &["enabled", "reason", "revision"])?;

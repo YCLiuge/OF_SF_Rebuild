@@ -28,18 +28,10 @@ impl Runtime {
         if route == Some(Domain::Plaza) || req.msg_id == 1951 {
             self.telemetry.plaza_received(peer.player.uid, req.msg_id);
         }
-        let source = if req.msg_id == 1201 {
-            self.scene.location(peer)
-        } else {
-            None
-        };
-        let house_transfer = req.msg_id == 1201
-            && self
-                .housing
-                .transfer(&self.accounts.pool, &self.scene, peer, &req)
-                .await
-                .map_err(io::Error::other)?;
-        if route == Some(Domain::Scene) && (house_transfer || self.scene.handle(peer, &req)?) {
+        if req.msg_id == 1201 {
+            return self.change_channel(peer, &req).await.map_err(io::Error::other);
+        }
+        if route == Some(Domain::Scene) && self.scene.handle(peer, &req)? {
             if req.msg_id == 1007 {
                 use crate::network::{Heartbeat, HeartbeatStep};
                 let mut work = Heartbeat::new();
@@ -67,58 +59,13 @@ impl Runtime {
                     .after_ping(&self.accounts.pool, &self.scene, peer, &mut work)
                     .await?;
             }
-            if req.msg_id == 1201 {
-                if let Some(old) = source.filter(|old| Some(*old) != self.scene.location(peer)) {
-                    *peer.field_challenge.lock().unwrap() = None;
-                    crate::dungeon::field::depart(&self.accounts.pool, peer, old.0)
-                        .await
-                        .map_err(io::Error::other)?;
-                    crate::multiplayer::service()
-                        .map_err(io::Error::other)?
-                        .departed(&self.accounts.pool, &self.scene, peer, old, false)
-                        .await
-                        .map_err(io::Error::other)?;
-                    self.housing
-                        .leave(&self.accounts.pool, &self.scene, peer, old, false)
-                        .await
-                        .map_err(io::Error::other)?;
-                }
-                self.checkpoint(peer, self.scene.pose(peer))
-                    .await
-                    .map_err(io::Error::other)?;
-                if source.is_some_and(|(s, _)| s != 9999)
-                    && self.scene.location(peer).is_some_and(|(s, _)| s == 9999)
-                {
-                    crate::story::entered_plaza(&self.accounts.pool, peer)
-                        .await
-                        .map_err(io::Error::other)?;
-                    self.scene.plaza_hud(peer);
-                }
-                self.chat
-                    .sync_public(&self.scene, peer, 0)
-                    .await
-                    .map_err(io::Error::other)?;
-                let entered_plaza = self.scene.take_plaza_deposit(peer);
-                if let (Some((before, _)), Some((after, _))) = (source, self.scene.location(peer)) {
-                    if before != after || entered_plaza {
-                        crate::story::directory::entered(
-                            &self.accounts.pool,
-                            &self.scene,
-                            peer,
-                            before,
-                            after,
-                        )
-                        .await
-                        .map_err(io::Error::other)?;
-                    }
-                }
-                if entered_plaza {
-                    crate::dungeon::bag::on_plaza(&self.accounts.pool, peer)
-                        .await
-                        .map_err(io::Error::other)?;
-                }
-            }
             return Ok(());
+        }
+        if crate::profile::roster::blocked_request(&req, &peer.resource_version)? {
+            // All of these native replies use field one for status. Do not
+            // echo an unsupported role in a failed request or replay a receipt.
+            let reply = pb::UpdateTeamRsp { status: pb::StatusCode::BadReq as i32 };
+            return peer.send(req.msg_id + 1, req.packet_id, reply.encode_to_vec().into());
         }
         let pool = &self.accounts.pool;
         if req.msg_id == 1933
@@ -148,6 +95,9 @@ impl Runtime {
                 .await
                 .map_err(io::Error::other);
         }
+        if matches!(route, Some(Domain::Life | Domain::Recovery | Domain::Economy)) {
+            economy::recovery::refresh_energy(pool, peer).await.map_err(io::Error::other)?;
+        }
         let handled = match route {
             Some(Domain::Plaza) => {
                 crate::scene::actions::handle(pool, &self.scene, peer, &req)
@@ -164,7 +114,13 @@ impl Runtime {
                     .map_err(io::Error::other)?;
                 true
             }
-            Some(Domain::Profile) => self.profiles.handle(pool, &self.scene, peer, &req).await?,
+            Some(Domain::Profile) => {
+                let _home = match req.msg_id {
+                    1657 | 1659 | 1661 => Some(self.housing.resident_gate(peer.player.uid).await),
+                    _ => None,
+                };
+                self.profiles.handle(pool, &self.scene, peer, &req).await?
+            }
             Some(Domain::Dungeon) => {
                 let entered =
                     matches!(req.msg_id, 1335 | 1331) && self.scene.dungeon(peer).is_none();
@@ -400,7 +356,7 @@ impl Runtime {
                 .await
                 .map_err(io::Error::other)?
             } else {
-                economy::handle(pool, uid, &epoch, req.msg_id, req.packet_id, &req.body)
+                economy::handle_session(pool, uid, &epoch, req.msg_id, req.packet_id, &req.body, &peer.resource_version)
                     .await
                     .map_err(io::Error::other)?
             };

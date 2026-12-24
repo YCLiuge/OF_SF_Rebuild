@@ -9,7 +9,7 @@ export async function confirmInventoryGrant(acct, items) {
 }
 
 export function inventoryGrant(acct, reloadDetail, onRefreshList) {
-  const picker = rewardPicker('mail', () => {}, {
+  const picker = rewardPicker('inventory', () => {}, {
     title: '图鉴检索 · 直接发放到背包',
     basketLabel: '待直发物品清单',
     emptyText: '从上方勾选要直接塞入该角色背包的物品（支持货币、材料、武器、护甲、映像、时装、宠物、家具等）。',

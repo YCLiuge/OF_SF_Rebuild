@@ -245,8 +245,7 @@ impl Catalog {
                 .await?;
                 let roster = crate::economy::gear::roster(&mut tx, uid, fresh).await?;
                 if r.team_index > u32::from(m.double)
-                    || t.char1 == 0
-                    || ids.iter().collect::<HashSet<_>>().len() != ids.len()
+                    || !valid_squad(t, &p.resource_version)
                     || ids.iter().any(|id| !roster.contains_key(id))
                     || other
                         .get(&(1_i64 - i64::from(r.team_index)).try_into().unwrap_or(-1))
@@ -286,6 +285,10 @@ impl Catalog {
                         fail(p, q, 3)?;
                         return Ok(true);
                     };
+                    if !valid_squad(second, &p.resource_version) {
+                        fail(p, q, 3)?;
+                        return Ok(true);
+                    }
                     if half > 0 {
                         sqlx::query(
                             "UPDATE of_native_dungeon_clock SET half=-half WHERE uid=$1 AND did=$2",
@@ -305,10 +308,12 @@ impl Catalog {
                     .bind(uid)
                     .fetch_one(&mut *tx)
                     .await?;
-                    main.characters = crate::economy::gear::roster(&mut tx, uid, fresh)
-                        .await?
-                        .into_values()
-                        .collect();
+                    let roster = crate::economy::gear::roster(&mut tx, uid, fresh).await?;
+                    if team_ids(second).iter().any(|id| !roster.contains_key(id)) {
+                        fail(p, q, 3)?;
+                        return Ok(true);
+                    }
+                    main.characters = roster.into_values().collect();
                     let gear = crate::economy::gear::team_inventory(&mut tx, uid, &main).await?;
                     let mut team = Scene::appearance(&main, &gear).team.unwrap_or_default();
                     life::enter(&mut tx, uid, did, d.enter_times, &mut team).await?;
@@ -356,6 +361,7 @@ impl Catalog {
                         } else {
                             let pair = slots(&mut tx, uid, did, r.bonus_type).await?;
                             if (double && !pair.contains_key(&1))
+                                || pair.values().any(|&team| !valid_squad(team, &p.resource_version))
                                 || pair.get(&0).is_some_and(|x| {
                                     [x.char1, x.char2, x.char3] != [d.char1, d.char2, d.char3]
                                 })

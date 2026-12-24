@@ -23,7 +23,9 @@ use tokio::task::JoinSet;
 use tokio::time::{timeout, timeout_at, Instant};
 
 mod delay;
-pub(crate) use delay::{slow_stages, Heartbeat, HeartbeatStep};
+pub(crate) use delay::{
+    scene_snapshot, slow_stages, FurnitureStep, Heartbeat, HeartbeatStep, Transfer, TransferStep,
+};
 
 pub trait GameRuntime: Send + Sync + 'static {
     /// Return None for an invalid/expired/replayed credential. The authority
@@ -222,6 +224,7 @@ pub struct Peer {
     pub(crate) badge_effects_checked: Arc<AtomicBool>,
     pub(crate) mp_room: Arc<std::sync::atomic::AtomicU32>,
     pub(crate) fireworks_show: Arc<std::sync::atomic::AtomicU64>,
+    pub(crate) energy_check_after: Arc<std::sync::atomic::AtomicI64>,
     pub(crate) coin_check_after: Arc<std::sync::atomic::AtomicI64>,
     pub(crate) prayer_check_after: Arc<std::sync::atomic::AtomicI64>,
     pub(crate) life_study_due: Arc<std::sync::atomic::AtomicI64>,
@@ -322,6 +325,7 @@ impl Peer {
                 badge_effects_checked: Arc::default(),
                 mp_room: Arc::default(),
                 fireworks_show: Arc::default(),
+                energy_check_after: Arc::default(),
                 coin_check_after: Arc::default(),
                 prayer_check_after: Arc::default(),
                 life_study_due: Arc::new(std::sync::atomic::AtomicI64::new(-1)),
@@ -370,6 +374,9 @@ impl Peer {
         if self.draining.load(Ordering::Acquire) {
             return Ok(false);
         }
+        let Some(body) = crate::profile::roster::peer_packet(msg_id, &self.resource_version, body)? else {
+            return Ok(false);
+        };
         if msg_id == 1010 {
             if self.draining.swap(true, Ordering::AcqRel) {
                 return Ok(false);
@@ -445,6 +452,14 @@ fn version_label(mut label: String) -> Arc<str> {
         label.truncate(end);
     }
     Arc::from(label.as_str())
+}
+
+fn resource_label(label: String, opted_in: bool) -> Arc<str> {
+    if !opted_in && crate::profile::roster::explorer_enabled(&label) {
+        // Restored PC, but without the optional explorer.
+        return Arc::from("5072-07-23-21-41-38");
+    }
+    version_label(label)
 }
 
 fn recover_initial_roster(os: &str) -> bool {
@@ -571,9 +586,6 @@ async fn writer<W: AsyncWrite + Unpin>(
         // Finish a batch already handed to the transport at a frame boundary.
         // A blocked writer still releases its permits within the write timeout.
         let started = Instant::now();
-        for queued_at in batch.iter().filter_map(|frame| frame.pong_queued_at) {
-            delay::PONG_QUEUE.record(1008, started.duration_since(queued_at));
-        }
         let result = timeout(write_timeout, async {
             write_batch(&mut socket, &batch, &mut sequence, &mut small).await?;
             socket.flush().await?;
@@ -583,7 +595,12 @@ async fn writer<W: AsyncWrite + Unpin>(
             Ok::<_, io::Error>(())
         })
         .await;
-        delay::WRITE.record(batch[0].packet.msg_id, started.elapsed());
+        let finished = Instant::now();
+        delay::WRITE.record(batch[0].packet.msg_id, finished.duration_since(started));
+        for queued_at in batch.iter().filter_map(|frame| frame.pong_queued_at) {
+            delay::PONG_QUEUE.record(1008, started.duration_since(queued_at));
+            delay::pong_complete(finished.duration_since(queued_at));
+        }
         result??;
         batch.clear();
         if final_frame.is_some() {
@@ -772,7 +789,7 @@ async fn gameplay<R: GameRuntime, S: AsyncRead + Unpin>(
             let request =
                 PlayerLoginReq::decode(packet.body).map_err(|_| io::ErrorKind::InvalidData)?;
             peer.client_version = version_label(request.client_version);
-            peer.resource_version = version_label(request.resource_version);
+            peer.resource_version = resource_label(request.resource_version, peer.player.explorer);
             peer.recover_initial_roster = recover_initial_roster(&request.os_name);
             let (scene, channel) =
                 timeout_at(deadline, runtime.login_location(peer, request.is_reconnect)).await??;

@@ -4,6 +4,11 @@ export function rewardPicker(channel, onChange = () => {}, opts = {}) {
   const selected = new Map();
   const reads = readScope(opts.signal);
   const hasCatalog = !!state.operations['rewards.catalog'];
+  const inventory = channel === 'inventory';
+  const action = inventory ? 'accounts.items.mutate' : channel === 'mail' ? 'mail.send' : 'codes.issue';
+  const field = state.operations[action]?.inputSchema?.properties?.[inventory ? 'items' : 'rewards'];
+  const limit = field?.items?.properties?.quantity?.maximum ?? (channel === 'mail' ? 4294967295 : 1000000);
+  const maximum = row => Math.min(row.maximum ?? limit, limit);
   let offset = 0, pageSize = 24, generation = 0, timer = null, rows = [];
 
   const search = h('input', {
@@ -117,7 +122,7 @@ export function rewardPicker(channel, onChange = () => {}, opts = {}) {
     pageInfo.textContent = '读取中…';
     try {
       const result = await api('rewards.catalog', {
-        channel,
+        channel: inventory ? 'mail' : channel,
         offset,
         group: groupSelect.value || undefined,
         query: search.value.trim() || undefined,
@@ -126,7 +131,7 @@ export function rewardPicker(channel, onChange = () => {}, opts = {}) {
       if (groupSelect.options.length === 1) {
         for (const g of result.groups || []) groupSelect.add(new Option(g, g));
       }
-      rows = result.items || [];
+      rows = (result.items || []).map(row => ({ ...row, maximum: maximum(row) }));
       pageSize = result.page_size || 24;
       pageInfo.textContent = result.total ? `${offset + 1}–${offset + rows.length} / ${fmtNum(result.total)}` : '0 项';
       prevBtn.disabled = offset === 0;
@@ -159,7 +164,7 @@ export function rewardPicker(channel, onChange = () => {}, opts = {}) {
       const id = item.valueAsNumber;
       if (selected.has(id)) { basketList.querySelector('[data-count="' + id + '"]').focus(); return; }
       if (selected.size >= 16) { notify('最多可添加 16 种物品。'); return; }
-      selected.set(id, { id, name:'物品 ' + id, quantity:1 });
+      selected.set(id, { id, name:'物品 ' + id, quantity:1, maximum:limit });
       item.value = '';
       renderBasket();
       notifyChange();
@@ -175,6 +180,7 @@ export function rewardPicker(channel, onChange = () => {}, opts = {}) {
     h('div', 'panel-body',
       hasCatalog ? h('div', 'toolbar', search, groupSelect, prevBtn, nextBtn) : manualPicker(),
       hasCatalog && cards,
+      channel === 'mail' && h('p', 'muted-note', `领取后同一种可堆叠物品的总数不能超过 ${fmtNum(limit)}。超限时本次领取的邮件都会保留，请消耗部分余额后再领。`),
       h('div', { style: undefined }, basketTitle, basketList)
     )
   );
@@ -195,7 +201,7 @@ export function rewardPicker(channel, onChange = () => {}, opts = {}) {
           id: Number(it.id),
           name: it.name || `物品 ${it.id}`,
           group: it.group || '',
-          maximum: it.maximum,
+          maximum: maximum(it),
           quantity: it.quantity ?? 1,
         });
       }
@@ -206,8 +212,9 @@ export function rewardPicker(channel, onChange = () => {}, opts = {}) {
     addItem(row, qty = 1) {
       if (!selected.has(row.id) && selected.size >= 16) return false;
       const prev = selected.get(row.id);
-      const nextQty = Math.min((prev?.quantity || 0) + qty, row.maximum || 1000000);
-      selected.set(row.id, { ...row, quantity: nextQty });
+      const max = maximum(row);
+      const nextQty = Math.min((prev?.quantity || 0) + qty, max);
+      selected.set(row.id, { ...row, maximum: max, quantity: nextQty });
       renderBasket();
       syncChecks();
       notifyChange();

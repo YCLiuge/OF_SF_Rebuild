@@ -13,7 +13,7 @@ static RULES:OnceLock<Rules>=OnceLock::new();
 pub(crate) fn load(root:&Path)->Result<()>{
     let data=|name:&str|->Result<Value>{Ok(serde_json::from_slice(&std::fs::read(root.join("data").join(format!("{name}.json")))?)?)};
     let table=|v:Value,key:&str|->Result<Vec<Value>>{v[key]["datas"].as_array().cloned().with_context(||format!("missing {key}"))};
-    let definitions=data("Achieve")?;let book_defs=data("AchieveQuest")?;
+    let definitions=crate::economy::explorer::achievements(data("Achieve")?)?;let book_defs=data("AchieveQuest")?;
     book::load(&definitions,&book_defs,&data("Scene")?)?;
     let authored:BTreeSet<_>=table(book_defs,"achieve_quest_group")?.iter().filter_map(|r|r["achieve_quest_group_info"].as_array()).flatten()
         .filter_map(|row|row["achieve_condition_i_d"].as_i64()).collect();

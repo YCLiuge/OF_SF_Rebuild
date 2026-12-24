@@ -23,6 +23,7 @@ struct InscriptionRule {
 pub(super) struct Catalog {
     actor_weapons: BTreeMap<u32, (u32, u32)>,
     posters:std::collections::BTreeSet<u32>,
+    pub quarantined:std::collections::BTreeSet<u32>,
     pub poster_stars:BTreeMap<u32,std::collections::BTreeSet<u32>>,
     pub illustrations:BTreeMap<u32,Vec<u32>>,
     pub illustration_order: Vec<u32>,
@@ -97,6 +98,7 @@ pub(super) fn load(resources: &Path) -> Result<(), sqlx::Error> {
             .ok_or_else(|| invalid("invalid fashion boost"))
     };
     let poster=data("Poster")?;
+    let quarantined=super::poster_compat::quarantine(&poster);
     let tiers:BTreeMap<_,std::collections::BTreeSet<_>>=list(&poster["poster_property"]["datas"]).iter()
         .map(|r|(n(&r["i_d"]),list(&r["poster_property_group_info"]).iter().map(|t|n(&t["star"])).collect())).collect();
     let illustration_order: Vec<_> = list(&poster["poster_illustration"]["datas"])
@@ -111,16 +113,18 @@ pub(super) fn load(resources: &Path) -> Result<(), sqlx::Error> {
     let mut poster_stars=BTreeMap::new();
     for row in list(&poster["poster"]["datas"]){
         let id=n(&row["item_i_d"]);
+        if quarantined.contains(&id){continue;}
         if let Some(v)=illustrations.get_mut(&n(&row["illustration_i_d"])){v.push(id);}
         if let Some(stars)=tiers.get(&n(&row["property_i_d"])){poster_stars.insert(n(&row["i_d"]),stars.clone());}
     }
     RULES
         .set(Catalog {
-            actor_weapons: list(&data("Character")?["character"]["datas"])
+            actor_weapons: list(&super::explorer::characters(data("Character")?)?["character"]["datas"])
                 .iter()
                 .map(|r| (n(&r["i_d"]), (n(&r["new_weapon_system_type"]), n(&r["new_weapon_type"]))))
                 .collect(),
             posters:list(&poster["poster"]["datas"]).iter().map(|r|n(&r["i_d"])).collect(),
+            quarantined,
             poster_stars,illustrations,illustration_order,
             inscriptions:list(&data("Inscription")?["inscription"]["datas"]).iter().filter_map(|r|{
                 let tiers = list(&r["inscription_group_info"]);
@@ -168,7 +172,7 @@ impl Catalog {
     }
     pub(super) fn compatible(&self,actor:u32,kind:i32,id:u32,slot:i32)->bool{
         let Some((system,_))=self.actor_weapons.get(&actor) else{return false};
-        if kind==5{return self.posters.contains(&id)}
+        if kind==5{return self.posters.contains(&id) && !self.quarantined.contains(&id)}
         let base=if kind==2{&self.weapon}else{&self.armor};
         base.rows.get(&id).is_some_and(|r|wearable_system(*system,n(&r["new_weapon_system_type"])) && (kind!=3||n(&r["new_equip_type"]) as i32==slot))
     }

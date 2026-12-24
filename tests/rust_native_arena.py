@@ -25,6 +25,7 @@ def verify(character,sql,legacy,serving):
     def stock(uid,num):
         raw=sql(f"SELECT encode(payload,'hex') FROM of_native_econ_inventory WHERE uid={uid} AND instance=false AND item_key={num}")
         return pb.ItemDetail.FromString(bytes.fromhex(raw[0])).main_item.base_item.num if raw else 0
+    (ROOT/".local").mkdir(exist_ok=True)
     with TemporaryDirectory(dir=ROOT/".local") as temp:
         res=Path(temp)/"resources"
         def link(source,target):

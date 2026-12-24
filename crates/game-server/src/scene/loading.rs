@@ -11,13 +11,29 @@ const LOAD_WINDOW: Duration = Duration::from_secs(120);
 #[derive(Default)]
 pub(super) struct History {
     revision: u64,
+    audience: u64,
     events: VecDeque<(u32, bool)>,
 }
 
 impl History {
+    pub(super) fn audience_revision(&self) -> u64 {
+        self.audience
+    }
+
     // Called only for transitions into and out of the public audience, under
     // the same lock as the membership change and the immediate notification.
     pub(super) fn record(&mut self, uid: u32, entered: bool) -> u64 {
+        self.audience += 1;
+        self.append(uid, entered)
+    }
+
+    // An actor with a changed model must be reconstructed by viewers who
+    // missed the team notice. This does not invalidate any other idle pose.
+    pub(super) fn replace_actor(&mut self, uid: u32) -> u64 {
+        self.append(uid, false)
+    }
+
+    fn append(&mut self, uid: u32, entered: bool) -> u64 {
         if self.events.len() == HISTORY {
             self.events.pop_front();
         }
@@ -65,8 +81,9 @@ impl Loading {
                 .map(|(&uid, _)| presence_data(uid, pb::SceneActionType::Leave as i32, None));
             let mounted = passengers::vehicle_items(room);
             let restored = crate::profile::roster::restored(&peer.resource_version);
+            let explorer = crate::profile::roster::explorer_enabled(&peer.resource_version);
             let enter = |m: &Member| {
-                let actor = projected_actor(m, &mounted, restored);
+                let actor = projected_actor(m, &mounted, restored, explorer);
                 presence_data(
                     m.peer.player.uid,
                     pb::SceneActionType::Enter as i32,

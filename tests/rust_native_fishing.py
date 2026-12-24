@@ -97,6 +97,8 @@ def verify(pb, msg, stream, uid, call, query, amount):
     assert cast(1004001)[0].status == pb.StatusCode_GATHER_WEAPON_TYPE_DIFFER
     assert cast(EMPTY)[0].status == pb.StatusCode_FAIL
 
+    from native_rod_selection import verify_rod_selection
+    verify_rod_selection(pb, msg, uid, query, ask, lead, net, equip, cast, cancel, PRECISE, FULL, EMPTY)
     energy = amount(uid, 11)
     assert cast()[0].status == pb.StatusCode_OK
     for channel in (2, 1):
@@ -121,8 +123,10 @@ def verify(pb, msg, stream, uid, call, query, amount):
     ask("PlayerPing", client_time_ms=200)
     _, notices = ask("GetLifeInfo", life_type=2)
     assert notices.count(msg.FishingResultNotice) == 1, notices
-    assert amount(uid, BAIT5) == 19 and amount(uid, BAIT1) == 20 and amount(uid, 11) < energy
+    assert amount(uid, BAIT5) == 19 and amount(uid, BAIT1) == 20 and amount(uid, 11) == energy - 1
     assert inventory(pb, query, uid, FULL).main_item.weapon.durability == 1500 - event.cost_endurance
     assert inventory(pb, query, uid, EMPTY).main_item.weapon.durability == 0
     assert inventory(pb, query, uid, 31).main_item.weapon.durability == 1000
+    from native_fishing_costs import verify_costs
+    verify_costs(pb, msg, uid, ask, query, amount, FULL, BAIT5)
     print("PASS restored selection, template equip, explicit empty, changed slot, retry and single settlement")

@@ -27,11 +27,13 @@ mod scene;
 mod settings;
 mod social;
 mod story;
+mod supervisor;
 mod telemetry;
 mod training;
 mod wire;
 
 use anyhow::{Context, Result};
+use management::lifecycle::{Control, Phase};
 use std::{env, sync::Arc, time::Duration};
 use sqlx::{postgres::PgConnectOptions,Connection,PgConnection};
 use tokio::{net::TcpListener, sync::watch};
@@ -54,10 +56,24 @@ fn main() -> Result<()> {
     let config=settings::Settings::parse(env::args().skip(1))?;
     let workers=settings::Workers::configured(config.workers.as_deref())?;
     if config.info {println!("{}",serde_json::to_string(&workers)?);return Ok(())}
+    let managed = !config.import && supervisor::is_worker();
+    if !config.import && !managed {
+        if let Some(panel) = management::Bindings::load()? {
+            return tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(supervisor::host(panel));
+        }
+    }
+    let admin_stop = Control::new(Phase::Running);
+    let handoff = if managed { supervisor::watch_host(admin_stop.clone())? } else { None };
     tokio::runtime::Builder::new_multi_thread().worker_threads(workers.worker_threads)
-        .enable_all().build()?.block_on(run(config, workers))
+        .enable_all().build()?.block_on(run(config, workers, admin_stop.clone(), handoff))?;
+    // Only a clean drain and a fully dropped game runtime can ask the host to stay.
+    if managed && admin_stop.phase() == Phase::Stopping {
+        std::process::exit(supervisor::STANDBY);
+    }
+    Ok(())
 }
-async fn run(settings:settings::Settings,workers:settings::Workers) -> Result<()> {
+async fn run(settings:settings::Settings,workers:settings::Workers,
+    admin_stop:Arc<Control>,handoff:Option<supervisor::Handoff>) -> Result<()> {
     let settings::Settings{game,api,capacity,connections,import,public,cert,key,resources,..}=settings;
     let explicit_limit=capacity.is_some();
     let mut limit=capacity.unwrap_or(16384);
@@ -75,7 +91,10 @@ async fn run(settings:settings::Settings,workers:settings::Workers) -> Result<()
             .await.with_context(||source.position());
     }
     let generation=realm_lease::Generation::start(&mut lease,true).await?;
+    // Avoid opening the first concurrent gameplay connections while players
+    // are waiting on their first room transfer. Leave small pools unchanged.
     let db=generation.pool(connections,Duration::from_secs(10))
+        .min_connections(connections.div_ceil(8).min(4))
         .connect_with(options.application_name("ofsf-game")).await?;
     import::ensure_ready(&db).await?;
     let source_key = gateway_key::load(&db).await?;
@@ -113,9 +132,10 @@ async fn run(settings:settings::Settings,workers:settings::Workers) -> Result<()
         })
     });
     let world_tasks=scene::federation::start(runtime.clone(),watch.clone()).await?;
-    let admin_stop=Arc::new(tokio::sync::Notify::new());
+    if admin_stop.phase() == Phase::Exiting { return Ok(()); }
     let admin_listener=management::prepare(runtime.clone(),admissions.clone(),admin_stop.clone(),
-        (http_socket.local_addr()?,game_socket.local_addr()?)).await?;
+        (http_socket.local_addr()?,game_socket.local_addr()?),handoff).await?;
+    if admin_stop.phase() == Phase::Exiting { return Ok(()); }
     realm_lease::publish_ready(&mut lease).await?;
     let rounds_task=tokio::spawn(multiplayer::service()?.maintain(runtime.clone(),watch.clone()));
     let snapshot_task=tokio::spawn(runtime.clone().maintain(watch.clone()));
@@ -138,7 +158,8 @@ async fn run(settings:settings::Settings,workers:settings::Workers) -> Result<()
         }
     };
     let game = network::serve_tcp(game_socket, runtime.clone(), game_sessions, admissions.clone(), watch.clone());
-    let manager=management::serve(admin_listener,watch.clone());
+    let (manager_stop, manager_watch)=watch::channel(false);
+    let manager=management::serve(admin_listener,manager_watch);
     let api = http::serve(http_socket, runtime.clone(), watch, game_socket_port,source_key);
     tokio::pin!(game, api,gateway,manager);
     let lost_owner=tokio::select! {
@@ -151,18 +172,20 @@ async fn run(settings:settings::Settings,workers:settings::Workers) -> Result<()
             if !matches!(tokio::time::timeout(Duration::from_secs(4),sqlx::query("SELECT 1").execute(&mut lease)).await,Ok(Ok(_))){break}
         }} => true,
         r = async {
-            tokio::select! { _=admin_stop.notified()=>{}, r=shutdown_signal()=>r? }
+            tokio::select! { _=admin_stop.wait()=>{}, r=shutdown_signal()=>{r?;admin_stop.exit();} }
             management::announce_shutdown(&runtime.scene).await;
             Ok::<(),std::io::Error>(())
         } => {r?; false}
     };
     stop.send_replace(true);
     let lost_owner=lost_owner || !matches!(tokio::time::timeout(Duration::from_secs(4),realm_lease::withdraw_ready(&mut lease)).await,Ok(Ok(())));
-    let (g,h,t,m) = tokio::join!(game,api,gateway,manager);
+    // Keep session/status available through a requested game drain. Lost
+    // ownership and full exit still close management with the other listeners.
+    if lost_owner || admin_stop.phase() != Phase::Stopping { manager_stop.send_replace(true); }
+    let (g,h,t) = tokio::join!(game,api,gateway);
     g?;
     h?;
     t?;
-    m?;
     rounds_task.await?;
     snapshot_task.await?;
     if let Some(task) = mod_task { task.await?; }
@@ -170,6 +193,8 @@ async fn run(settings:settings::Settings,workers:settings::Workers) -> Result<()
     report_stop.send_replace(true);
     report_task.await?;
     for task in world_tasks {task.await??;}
+    manager_stop.send_replace(true);
+    manager.await?;
     anyhow::ensure!(!lost_owner,"lost PostgreSQL realm ownership");
     Ok(())
 }

@@ -1,5 +1,8 @@
 use super::*;
+use crate::profile::roster;
 use messages::{ActorRecord, MotionFrame, MovementActor, MovementNotice, Record, RecordReq};
+mod idle;
+pub(super) use idle::LastRecord;
 
 impl Scene {
     pub(super) fn record(&self, peer: &Peer, packet: &Packet) -> io::Result<()> {
@@ -8,15 +11,14 @@ impl Scene {
         let (key, room) = cursor.location.as_ref().ok_or_else(gone)?;
         let uid = peer.player.uid;
         let team = peer.room_team();
-        let (lead_id, projection) = {
-            let mut room = room.lock().unwrap();
-            let member = room.members.get_mut(&uid).ok_or_else(gone)?;
-            if packet.packet_id != 0
-                && member
-                    .last_record
-                    .as_ref()
-                    .is_some_and(|(id, body)| *id == packet.packet_id && *body == packet.body)
-            {
+        let (lead_id, ids, previous) = {
+            let room = room.lock().unwrap();
+            let member = room.members.get(&uid).ok_or_else(gone)?;
+            let matching = member
+                .last_record
+                .as_ref()
+                .filter(|last| last.matches(packet));
+            if packet.packet_id != 0 && matching.is_some_and(|last| last.id() == packet.packet_id) {
                 crate::telemetry::action_repeat(uid, 1203);
                 return Ok(());
             }
@@ -25,7 +27,11 @@ impl Scene {
                 .and_then(|team| team.char1.as_ref())
                 .ok_or_else(gone)?
                 .char_id;
-            (lead_id, crate::profile::roster::LegacyTeam::new(party))
+            (
+                lead_id,
+                roster::LegacyTeam::ids(party),
+                matching.and_then(LastRecord::window),
+            )
         };
         // The cursor pins this sender's room. Decode outside the room lock so
         // unrelated players can update their movement in parallel.
@@ -34,13 +40,15 @@ impl Scene {
         let mut has_lead = false;
         let mut casts = 0u32;
         let (mut new_position, mut new_rotation) = (None, None);
-        let mut may_need_projection = projection.changes() || record.actors.len() > 1;
+        let mut explorer = ids.contains(&roster::EXPLORER);
+        let mut legacy_only = ids.iter().copied().any(roster::hidden);
         // A single recorder can contain more than one sample for the same
         // character. Resolve each axis of the pose from its latest sample.
         for actor in record.actors.into_iter().rev() {
             let actor = ActorRecord::decode(actor).map_err(bad)?;
-            may_need_projection |= crate::profile::roster::hidden(actor.char_id);
             if actor.char_id != lead_id {
+                explorer |= actor.char_id == roster::EXPLORER;
+                legacy_only |= roster::hidden(actor.char_id);
                 continue;
             }
             // Count the controlled character only. Other party members can
@@ -93,11 +101,28 @@ impl Scene {
             crate::telemetry::oversized_recorder(uid);
             return Ok(());
         }
-        let projected = if may_need_projection {
-            crate::profile::roster::movement(&raw, &projection).map(|data| data.map(make_notice))
+        // A restored client can see the nine original IDs alongside the optional
+        // explorer. Both projections start from the same immutable recorder.
+        let ordinary = if explorer {
+            roster::movement(&raw, &roster::LegacyTeam::from_ids(ids, true))
+                .map_err(bad)?.map(make_notice)
+        } else {
+            None
+        };
+        let projected = if legacy_only {
+            roster::movement(&raw, &roster::LegacyTeam::from_ids(ids, false))
+                .map(|data| data.map(make_notice))
         } else {
             Ok(None)
         };
+        // Classify only byte-identical repeats, outside the room lock. A changed
+        // recorder, even one with the same position, is always published.
+        let idle = idle::candidate(
+            packet,
+            previous,
+            lead_id,
+            key.0 == 9999 && team == 0 && cursor.instance.is_none() && has_lead,
+        );
         let mut room = room.lock().unwrap();
         // A Mod recorder that is opaque to legacy projection can still be
         // delivered untouched to a room containing only restored clients.
@@ -108,6 +133,7 @@ impl Scene {
             }
             Err(_) => None,
         };
+        let revision = room.history.audience_revision();
         let member = room.members.get_mut(&uid).ok_or_else(gone)?;
         let lead = member
             .view
@@ -117,14 +143,21 @@ impl Scene {
             .ok_or_else(gone)?;
         lead.pos = new_position.or(lead.pos);
         lead.rot = new_rotation.or(lead.rot);
-        // Packet zero and different sequence IDs can carry legitimate new
-        // animation events, even when the current position is identical.
-        member.last_record = (packet.packet_id != 0 && packet.body.len() <= 4096)
-            .then(|| (packet.packet_id, packet.body.clone()));
+        let (last, echo_only) = LastRecord::remember(packet, idle, revision);
+        member.last_record = last;
+        let restored = member.restored;
         if has_lead {
             cursor.ready(&room, *key, peer)?;
         }
-        let recipients = room.offer_views(team, None, &notice, legacy.as_ref());
+        let recipients = if echo_only {
+            // The sender's own timing and legacy projection are unchanged.
+            let frame = fanout::select(peer, restored, &notice, ordinary.as_ref(), legacy.as_ref());
+            frame.offer(peer);
+            crate::telemetry::idle_echo(uid);
+            1
+        } else {
+            room.offer_views(team, None, &notice, ordinary.as_ref(), legacy.as_ref())
+        };
         drop(room);
         if key.0 == 1 && cursor.instance.is_none() {
             if let Some(pos) = new_position {

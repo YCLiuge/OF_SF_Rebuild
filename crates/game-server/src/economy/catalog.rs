@@ -29,7 +29,7 @@ pub(super) fn load(resources: &Path) -> Result<(), sqlx::Error> {
         let raw = std::fs::read(resources.join("data").join(name))?;
         serde_json::from_slice(&raw).map_err(|_| invalid("invalid economy resource JSON"))
     };
-    let catalog = read("Item.json")?;
+    let catalog = super::explorer::items(read("Item.json")?)?;
     let mut items = BTreeMap::new();
     for row in catalog["item"]["datas"]
         .as_array()

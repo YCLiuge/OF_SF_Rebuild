@@ -58,6 +58,18 @@ export function renderGranted(mount, ctx, opts = {}) {
     ? '玩家「' + opts.target + '」' : '';
   function show() {
     const spec = state.operations[choice.value], schema = spec.inputSchema;
+    if (choice.value === 'realm.standby' || choice.value === 'realm.start') {
+      const stop = choice.value === 'realm.standby';
+      form.replaceChildren(h('h2', null, operationTitle(choice.value)),
+        h('p', 'muted-note', stop
+          ? '停止游戏服务后，管理端仍可登录。获得开服权限的管理员可以在此重新开服。'
+          : '区服正在运行。停服完成后，此页面会自动显示开服按钮。'),
+        h('div', 'op-submit', stop
+          ? h('button', { type:'button', class:'danger-btn', 'data-standby':true, onClick:ctx.standby }, '安全停服')
+          : h('button', { type:'button', class:'ghost-btn',
+              onClick:() => document.dispatchEvent(new Event('manager-check-lifecycle')) }, '刷新区服状态')));
+      return;
+    }
     const dedicated = editorFor(choice.value);
     if (dedicated) {
       if (dedicated.tab === 'safety' && !ctx.canVisit('duty','safety')) {

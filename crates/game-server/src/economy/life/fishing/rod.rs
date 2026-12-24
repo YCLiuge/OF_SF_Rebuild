@@ -23,10 +23,14 @@ pub(super) async fn weapon(
     raw.as_deref().map(decode).transpose()
 }
 fn rod(item: &pb::ItemDetail, config: &Resources) -> Option<Rod> {
-    let pb::item_info::Item::Weapon(w) = item.main_item.as_ref()?.item.as_ref()? else {
+    let main = item.main_item.as_ref()?;
+    let pb::item_info::Item::Weapon(w) = main.item.as_ref()? else {
         return None;
     };
-    (num(config.weapons.get(&w.weapon_id)?, "new_weapon_type", 0) == 18).then_some(Rod {
+    if w.instance_id == 0 || main.item_id != w.weapon_id || !is_rod(config, w.weapon_id) {
+        return None;
+    }
+    Some(Rod {
         template: w.weapon_id,
         instance: w.instance_id,
         remaining: w.durability,
@@ -76,8 +80,13 @@ pub(super) async fn equipped(
     if request == 0 {
         return Ok(None);
     }
-    if let Some(item) = weapon(tx, uid, request).await? {
-        return Ok(rod(&item, cfg).filter(|w| w.instance == request));
+    let direct = weapon(tx, uid, request).await?;
+    if let Some(w) = direct
+        .as_ref()
+        .and_then(|i| rod(i, cfg))
+        .filter(|w| w.instance == request)
+    {
+        return Ok(Some(w));
     }
     if !is_rod(cfg, request) {
         return Ok(None);
@@ -88,6 +97,11 @@ pub(super) async fn equipped(
     };
     if let Some(found) = owned(tx, uid, actor.as_ref(), request, cfg).await? {
         return Ok(Some(found));
+    }
+    // An unrelated instance may share a template number. It must neither hide
+    // an owned rod nor qualify as a historical template-only entitlement.
+    if direct.is_some() {
+        return Ok(None);
     }
     let legacy = [&team.char1, &team.char2, &team.char3]
         .into_iter()
@@ -132,7 +146,7 @@ async fn owned(
         if let Some(w) = items
             .get(&key)
             .and_then(|i| rod(i, cfg))
-            .filter(|w| w.template == request)
+            .filter(|w| w.instance == key && w.template == request)
         {
             return Ok(Some(w));
         }
@@ -143,8 +157,9 @@ async fn owned(
     let baseline = starter_rods()?.get(&request);
     let mut empty = None;
     if let Some(keys) = baseline {
-        for item in gear::items(tx, uid, true, keys).await?.values() {
-            if let Some(w) = rod(item, cfg).filter(|w| w.template == request) {
+        for (key, item) in gear::items(tx, uid, true, keys).await? {
+            if let Some(w) = rod(&item, cfg).filter(|w| w.instance == key && w.template == request)
+            {
                 if w.remaining > 0 {
                     return Ok(Some(w));
                 }

@@ -188,16 +188,15 @@ pub(super) struct Updates {
 
 pub(super) struct Frames {
     original: Vec<Broadcast>,
+    ordinary: Option<Vec<Broadcast>>,
     legacy: Option<Vec<Broadcast>>,
 }
 
 impl Frames {
     pub(super) fn offer(&self, peer: &Peer, restored: bool) {
-        let frames = if restored {
-            &self.original
-        } else {
-            self.legacy.as_ref().unwrap_or(&self.original)
-        };
+        let frames = super::super::fanout::select(
+            peer, restored, &self.original, self.ordinary.as_ref(), self.legacy.as_ref(),
+        );
         for frame in frames {
             frame.offer(peer);
         }
@@ -250,6 +249,23 @@ impl Updates {
 
     pub fn frames(mut self) -> Frames {
         let original = self.encode();
+        // Federation carries only the lead. Project its ENTER and position
+        // records together before applying the nine older retail fallbacks.
+        let mut optional = false;
+        for change in self.changes.iter_mut().flat_map(|row| &mut row.server_data) {
+            if let Some(player) = &mut change.player {
+                optional |= roster::project_player(player, true);
+            }
+        }
+        for character in self.movement.iter_mut().flat_map(|actor| &mut actor.data)
+            .flat_map(|record| &mut record.char_recorder_data_lst)
+        {
+            if character.char_id == roster::EXPLORER {
+                character.char_id = roster::EXPLORER_FALLBACK;
+                optional = true;
+            }
+        }
+        let ordinary = optional.then(|| self.encode());
         let mut changed = false;
         for change in self.changes.iter_mut().flat_map(|row| &mut row.server_data) {
             if let Some(player) = &mut change.player {
@@ -264,7 +280,7 @@ impl Updates {
             character.char_id = retail;
         }
         let legacy = changed.then(|| self.encode());
-        Frames { original, legacy }
+        Frames { original, ordinary, legacy }
     }
 
     fn encode(&self) -> Vec<Broadcast> {
@@ -295,6 +311,92 @@ mod tests {
     use crate::auth::Player;
 
     #[test]
+    fn explorer_federated_model_and_positions_follow_the_receiver() {
+        let uid = 2000001;
+        let lead = pb::SceneCharacter { char_id: roster::EXPLORER, ..Default::default() };
+        let actor = Actor::capture(uid, (9999, 1), "remote", &lead);
+        let previous: View = [(uid, actor)].into();
+        let mut next = previous.clone();
+        next.get_mut(&uid).unwrap().position[0] = 818;
+        let mut entered = Updates::default();
+        entered.compare(&View::default(), &previous);
+        let arrivals = entered.frames();
+        let mut moved = Updates::default();
+        moved.compare(&previous, &next);
+        let poses = moved.frames();
+        for (label, expected) in [
+            ("", roster::EXPLORER_FALLBACK),
+            ("5000-01-01-00-00-00", roster::EXPLORER_FALLBACK),
+            ("5099-03-01-06-20-13", roster::EXPLORER),
+        ] {
+            let (mut viewer, mut out) = crate::scene::tests::peer(1000001, 1, 1);
+            viewer.resource_version = std::sync::Arc::from(label);
+            arrivals.offer(&viewer, roster::restored(label));
+            poses.offer(&viewer, roster::restored(label));
+            let entered = pb::ServerSceneSyncDataNotice::decode(out.try_recv().unwrap().body).unwrap();
+            let actor = entered.data[0].server_data[0].player.as_ref().unwrap();
+            let model = actor.team.as_ref().unwrap().char1.as_ref().unwrap();
+            assert_eq!(model.char_id, expected);
+            let outfit = model.outfit_preset.as_ref().unwrap();
+            assert!(outfit.hair != 0 && outfit.clothes != 0);
+            assert_eq!(*outfit, roster::issued_outfit(roster::EXPLORER_FALLBACK));
+            let moved = pb::PlayerSceneSyncDataNotice::decode(out.try_recv().unwrap().body).unwrap();
+            let record = &moved.data[0].data[0].char_recorder_data_lst[0];
+            assert_eq!((record.char_id, record.pos.unwrap().x), (expected, 818));
+            assert!(out.try_recv().is_err());
+        }
+    }
+
+    #[test]
+    fn explorer_federation_keeps_all_uids_and_slot_variants_across_frame_boundaries() {
+        use crate::scene::tests::{drain, peer};
+        let uid = 35000001;
+        let previous: View = (0..129).map(|i| {
+            let char_id = if i % 2 == 0 { roster::EXPLORER } else { 202003 };
+            let lead = pb::SceneCharacter { char_id, ..Default::default() };
+            (uid + i, Actor::capture(uid + i, (9999, 1), "remote", &lead))
+        }).collect();
+        let mut entered = Updates::default();
+        entered.compare(&View::default(), &previous);
+        let arrivals = entered.frames();
+        let mut next = previous.clone();
+        for (&id, actor) in &mut next {
+            actor.position[0] = id as i32;
+        }
+        let mut movement = Updates::default();
+        movement.compare(&previous, &next);
+        let positions = movement.frames();
+        for (label, models) in [
+            ("", [roster::EXPLORER_FALLBACK, 202001]),
+            ("5000-01-01-00-00-00", [roster::EXPLORER_FALLBACK, 202003]),
+            ("5099-03-01-06-20-13", [roster::EXPLORER, 202003]),
+        ] {
+            let (mut viewer, mut out) = peer(1000001, 1, 1);
+            viewer.resource_version = std::sync::Arc::from(label);
+            arrivals.offer(&viewer, roster::restored(label));
+            positions.offer(&viewer, roster::restored(label));
+            let packets = drain(&mut out);
+            assert_eq!(packets.iter().map(|p| p.msg_id).collect::<Vec<_>>(), [1208, 1208, 1206, 1206]);
+            let entered: Vec<_> = packets[..2].iter().flat_map(|p| {
+                pb::ServerSceneSyncDataNotice::decode(p.body.clone()).unwrap().data
+            }).collect();
+            let moved: Vec<_> = packets[2..].iter().flat_map(|p| {
+                pb::PlayerSceneSyncDataNotice::decode(p.body.clone()).unwrap().data
+            }).collect();
+            assert_eq!((entered.len(), moved.len()), (129, 129));
+            for (i, (arrival, position)) in entered.iter().zip(moved).enumerate() {
+                let id = uid + i as u32;
+                let model = models[i % 2];
+                let actor = arrival.server_data[0].player.as_ref().unwrap();
+                let lead = actor.team.as_ref().unwrap().char1.as_ref().unwrap();
+                let pose = &position.data[0].char_recorder_data_lst[0];
+                assert_eq!((arrival.player_id, actor.player_id, position.player_id), (id, id, id));
+                assert_eq!((lead.char_id, pose.char_id, pose.pos.unwrap().x), (model, model, id as i32));
+            }
+        }
+    }
+
+    #[test]
     fn world_presence_and_motion_use_the_same_recipient_model() {
         let player = |uid| Player {
             uid,
@@ -302,6 +404,7 @@ mod tests {
             name: format!("viewer-{uid}"),
             registered_at: 1,
             epoch: 1,
+            explorer: false,
             timezone: 0,
             scene: 9999,
             channel: 1,

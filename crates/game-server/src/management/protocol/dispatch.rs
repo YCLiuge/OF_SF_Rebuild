@@ -1,10 +1,10 @@
-use super::{request, Fault, Principal, Reply, Service};
+use super::{request, Fault, Live, Principal, Reply, Service};
 use crate::management::{
     self as admin,
     registry::{self, Access, Handler, Read, Write},
     Page,
 };
-use serde_json::Value;
+use serde_json::{json, Value};
 
 fn page(v: &Value) -> Result<Page, Fault> {
     let page = Page {
@@ -49,16 +49,18 @@ async fn read(
 async fn write(
     kind: Write,
     s: &Service,
+    live: &Live,
     user: &Principal,
     name: &str,
     v: &Value,
     expected: Option<&str>,
 ) -> Result<Value, Fault> {
-    let db = &s.write;
+    let db = &live.write;
     let actor = &user.name;
     match kind {
         Write::Banner => admin::banners::change(db, actor, name, v).await,
-        Write::Actions | Write::Stop => admin::actions::write(db, actor, name, v).await,
+        Write::Actions => admin::actions::write(db, actor, name, v).await,
+        Write::Lifecycle => Err(Fault::unknown()),
         Write::Configuration => admin::configuration::write(db, actor, name, v, expected).await,
         Write::Account => admin::directory::change(db, actor, name, v).await,
         Write::Items => admin::directory::mutate(db, actor, v).await,
@@ -73,8 +75,8 @@ async fn write(
         Write::Notice => admin::notices::write(db, actor, name, v).await,
         Write::ResolveReport => admin::reports::resolve(db, actor, v).await,
         Write::WithdrawPhoto => admin::photos::withdraw(db, actor, v).await,
-        Write::Resize => s.reader.resize(db, actor, v).await,
-        Write::Warn => s.reader.warn_update(db, actor, v).await,
+        Write::Resize => live.reader.resize(db, actor, v).await,
+        Write::Warn => live.reader.warn_update(db, actor, v).await,
         Write::Rules => {
             let mut tx = db.begin().await?;
             let v = admin::rules::change(&mut tx, actor, name, v, expected).await?;
@@ -116,7 +118,20 @@ pub(super) async fn execute(
                 return Err(Fault::bad());
             }
             let input = request::query(&op.input, query)?;
-            let v = read(kind, &s.reader, user, name, &input).await?;
+            let mut v = match &s.live {
+                Some(live) => read(kind, &live.reader, user, name, &input).await?,
+                None => match name {
+                    "realm.status" => json!({"state":"postgresql","initialized":true}),
+                    "realm.telemetry" => json!({"status":{"state":"postgresql","initialized":true},
+                        "runtime":{"engine":"rust","pid":std::process::id()}}),
+                    _ => return Err(Fault(409, "realm_not_running")),
+                }
+            };
+            match name {
+                "realm.status" => v["lifecycle"] = json!(s.control.phase().label()),
+                "realm.telemetry" => v["status"]["lifecycle"] = json!(s.control.phase().label()),
+                _ => (),
+            }
             let etag = op.versioned.then(|| admin::configuration::revision(&v));
             Ok(Reply {
                 etag,
@@ -133,7 +148,16 @@ pub(super) async fn execute(
             if query.is_some() || expected.is_some_and(|v| !op.versioned || !valid_revision(v)) {
                 return Err(Fault::bad());
             }
-            let v = write(kind, s, user, name, body, expected).await?;
+            if kind == Write::Lifecycle {
+                let value = s.control.request(&s.identity, user, name, body,
+                    s.live.as_ref().map(|live| &live.write)).await?;
+                return Ok(Reply { transition_after_response: true, ..Reply::new(value) });
+            }
+            let live = s.live.as_ref().ok_or(Fault(409, "realm_not_running"))?;
+            if s.control.phase() != admin::lifecycle::Phase::Running {
+                return Err(Fault(409, "state_busy"));
+            }
+            let v = write(kind, s, live, user, name, body, expected).await?;
             let invalidate = match kind {
                 Write::ModPublish => body["action"] == "publish",
                 Write::Delivery => body["action"] == "set",
@@ -141,12 +165,9 @@ pub(super) async fn execute(
                 _ => true,
             };
             if invalidate {
-                s.reader.invalidate().await;
+                live.reader.invalidate().await;
             }
-            Ok(Reply {
-                stop_after_response: kind == Write::Stop,
-                ..Reply::new(v)
-            })
+            Ok(Reply::new(v))
         }
     }
 }

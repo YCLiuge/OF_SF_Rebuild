@@ -132,9 +132,14 @@ pub(super) async fn grant(
     id: u32,
     random: bool,
 ) -> Result<Result<ItemDetail, i32>, sqlx::Error> {
+    let template = if id == crate::profile::roster::EXPLORER {
+        crate::profile::roster::EXPLORER_FALLBACK
+    } else {
+        id
+    };
     let blueprint = rules
         .roster
-        .get(&id)
+        .get(&template)
         .ok_or_else(|| invalid("missing native actor blueprint"))?;
     let outfit = blueprint
         .outfit_presets
@@ -170,7 +175,7 @@ pub(super) async fn grant(
             .bind(uid)
             .fetch_optional(&mut **tx)
             .await?;
-    let out = match issue(
+    let mut out = match issue(
         blueprint.clone(),
         equipment::get()?,
         &mut bag.high,
@@ -182,6 +187,12 @@ pub(super) async fn grant(
         Ok(out) => out,
         Err(code) => return Ok(Err(code)),
     };
+    if id != template {
+        // The blueprint supplies defaults only. The allocator already issued
+        // a fresh weapon, so Fei's own instances and loadouts stay untouched.
+        out.actor.character_id = id;
+        weapon_mut(&mut out.weapon).map_err(|_| invalid("invalid explorer weapon"))?.wearer_id = id;
+    }
     let quality = bag.cfg.items[&id].quality;
     let mut result = ItemDetail {
         extra_quality: quality,

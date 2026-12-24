@@ -116,8 +116,10 @@ async fn retail_wire_and_bound_only_mode() -> anyhow::Result<()> {
         return Ok(());
     }
     let base = std::env::var("OFSF_DATABASE_URL")?.parse::<PgConnectOptions>()?;
-    let legacy = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../OverField-Server")
+    let legacy = std::env::var_os("OFSF_RESOURCES")
+        .map(PathBuf::from)
+        .and_then(|root| root.parent().map(PathBuf::from))
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../OverField-Server"))
         .canonicalize()?;
     if let Ok(database) = std::env::var("OFSF_TEST_SDK_RESTART_DB") {
         anyhow::ensure!(

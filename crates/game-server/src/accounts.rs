@@ -1,5 +1,9 @@
 pub mod challenge;
 mod password_workers;
+mod registration;
+mod recovered;
+mod fresh_launch;
+use registration::Work;
 pub(crate) mod import;
 pub(crate) mod sdk;
 pub(crate) mod gifts;
@@ -18,6 +22,8 @@ const RESUME_GRACE: Duration = Duration::from_secs(15 * 60);
 pub struct Accounts {
     pub pool: PgPool,
     hashes: password_workers::PasswordWorkers,
+    registrations: registration::Limit,
+    fresh_launches: fresh_launch::Limit,
     open: bool,
     local_registration: bool,
     challenges:challenge::Challenges,
@@ -120,7 +126,10 @@ impl Accounts {
         };
         let local_registration = policy("OF_REGISTRATION", true)?;
         let open = policy("OF_ACCOUNT_REGISTRATION", local_registration)?;
-        Ok(Self {pool,hashes:password_workers::PasswordWorkers::configured()?,open,local_registration,challenges:Default::default(),require_challenge:std::env::var("OFSF_REQUIRE_ACCOUNT_CHALLENGE").as_deref()==Ok("1"),failed_releases:Default::default()})
+        let hashes=password_workers::PasswordWorkers::configured()?;
+        let registrations=registration::Limit::configured(hashes.capacity())?;
+        let fresh_launches=fresh_launch::Limit::configured()?;
+        Ok(Self {pool,hashes,registrations,fresh_launches,open,local_registration,challenges:Default::default(),require_challenge:std::env::var("OFSF_REQUIRE_ACCOUNT_CHALLENGE").as_deref()==Ok("1"),failed_releases:Default::default()})
     }
     pub(crate) async fn release_resume(&self, player: &Player) {
         let uid = i64::from(player.uid);
@@ -139,13 +148,16 @@ impl Accounts {
         self.failed_releases.lock().expect("resume releases").retain(|_, at| at.elapsed() < RESUME_GRACE);
     }
     pub(crate) fn password_workers(&self)->Value{self.hashes.telemetry()}
+    pub(crate) fn registration_limits(&self)->Value{self.registrations.telemetry()}
+    pub(crate) fn fresh_launch_limits(&self)->Value{self.fresh_launches.telemetry()}
     pub(crate) fn registration_open(&self) -> bool { self.open }
-    async fn hash(&self,password:&str,salt:Vec<u8>)->Result<Vec<u8>>{
+    async fn hash(&self,password:&str,salt:Vec<u8>,work:Work)->Result<Vec<u8>>{
         if !(8..=128).contains(&password.chars().count()){return Err(Failure(400,"invalid_password"))}
+        let registration=self.registrations.admit(work)?;
         let permit=self.hashes.acquire().await?;
         let pass=password.as_bytes().to_vec();
         tokio::task::spawn_blocking(move ||{
-            let _permit=permit;
+            let _permits=(permit,registration);
             derive_legacy(&pass,&salt).map(|v|v.to_vec()).map_err(|_|Failure(500,"hash_failed"))
         }).await.map_err(|_| Failure(500,"hash_failed"))?
     }
@@ -182,7 +194,7 @@ impl Accounts {
         let name=field(v,"nickname")?.trim();
         let key=name_key(name)?;
         let salt=rand::random::<[u8;16]>().to_vec();
-        let hash=self.hash(field(v,"password")?,salt.clone()).await?;
+        let hash=self.hash(field(v,"password")?,salt.clone(),Work::Existing).await?;
         let mut tx=self.pool.begin().await?;
         sqlx::query("SELECT pg_advisory_xact_lock_shared(0,3951)").execute(&mut *tx).await?;
         let bound:Option<i64>=sqlx::query_scalar("UPDATE of_native_legacy_profiles SET needs_binding=false WHERE uid=$1 AND needs_binding AND $2=ANY(key_hashes) RETURNING uid")
@@ -196,7 +208,7 @@ impl Accounts {
         tx.commit().await?;
         Ok((201,reply))
     }
-    pub async fn request(&self,action:&str,v:Value,source:Option<&str>)->Result<(u16,Value)>{
+    pub async fn request(&self,action:&str,v:Value,source:Option<&challenge::VerifiedSource>)->Result<(u16,Value)>{
         if matches!(action,"import-preview"|"import-apply"|"import-undo"){return import::request(&self.pool,action,v).await}
         if action=="launch" {return Ok((200,self.launch(&v).await?))}
         if action=="check-nickname" {
@@ -211,7 +223,7 @@ impl Accounts {
         let normalized:String=field(&v,"username")?.nfkc().collect();
         let user=normalized.as_str();
         if !(3..=40).contains(&user.chars().count()) || !user.chars().all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c) || ('\u{3400}'..='\u{9fff}').contains(&c)) {return Err(Failure(400,"invalid_username"))}
-        let bucket=source.unwrap_or("local");
+        let bucket=source.map_or("local",|s|s.bucket.as_str());
         let subject=user.to_lowercase();
         if action=="challenge"{
             return Ok((200,self.challenges.issue(bucket,&subject,field(&v,"purpose")?)?));
@@ -225,6 +237,7 @@ impl Accounts {
             return Ok((200,self.challenges.proof(bucket,&subject,used)?));
         }
         let pwd=field(&v,"password")?;
+        let mut label_changed=false;
         let (mut tx,uid,slot,mut name,mut birthday)=if action=="register"{
             if !self.open{return Err(Failure(403,"registration_closed"))}
             let slot=format!("ofp_{:032x}",rand::random::<u128>());
@@ -232,16 +245,18 @@ impl Accounts {
             let name=if name.is_empty(){format!("队长{:012x}",rand::random::<u64>()>>16)}else{name.to_owned()};
             let key=name_key(&name)?;
             let salt=rand::random::<[u8;16]>().to_vec();
-            let hash=self.hash(pwd,salt.clone()).await?;
+            let hash=self.hash(pwd,salt.clone(),Work::Register(source.and_then(|s|s.individual))).await?;
             let mut tx=self.pool.begin().await?;
+            let pending=recovered::prepare(&mut tx).await?;
             let uid=sqlx::query_scalar("INSERT INTO of_native_players(uid,username,slot,name,name_key,salt,verifier) VALUES(of_native_next_uid(),$1,$2,$3,$4,$5,$6) RETURNING uid")
                 .bind(user).bind(&slot).bind(&name).bind(key).bind(salt).bind(hash).fetch_one(&mut *tx).await?;
+            if pending {label_changed=recovered::claim(&mut tx,uid,"register").await?;}
             economy::enroll_starter(&mut tx,uid).await?;
             (tx,uid,slot,name,String::new())
         }else{
             let row=sqlx::query("SELECT uid,salt,verifier FROM of_native_players WHERE lower(username)=lower($1)").bind(user).fetch_optional(&self.pool).await?;
             let salt=row.as_ref().map_or_else(||vec![0;16],|r|r.get("salt"));
-            let computed=self.hash(pwd,salt).await?;
+            let computed=self.hash(pwd,salt,Work::Existing).await?;
             let row=row.ok_or_else(invalid)?;
             let previous:Vec<u8>=row.get("verifier");
             if !bool::from(subtle::ConstantTimeEq::ct_eq(previous.as_slice(),computed.as_slice())){return Err(invalid())}
@@ -250,7 +265,7 @@ impl Accounts {
                 let next=field(&v,"new_password")?;
                 if next==pwd{return Err(Failure(400,"password_unchanged"))}
                 let salt=rand::random::<[u8;16]>().to_vec();
-                Some((self.hash(next,salt.clone()).await?,salt))
+                Some((self.hash(next,salt.clone(),Work::Existing).await?,salt))
             }else{None};
             let mut tx=self.pool.begin().await?;
             if v.get("first_profile").is_some(){sqlx::query("SELECT pg_advisory_xact_lock_shared(0,3951)").execute(&mut *tx).await?;}
@@ -286,7 +301,7 @@ impl Accounts {
         let ticket=issue(&mut tx,uid,"login","oft_",300).await?;
         let mut reply=json!({"realm":REALM,"nickname":name,"slot":slot,"first_profile_required":birthday.is_empty() && !is_local_origin,"ticket":ticket,"expires_in":300});
         access_tokens(&mut tx,uid,&mut reply).await?;
-        tx.commit().await?;
+        recovered::finish(&self.pool,tx,label_changed).await?;
         if action=="register"{reply["created"]=Value::Bool(true);}
         Ok((if action=="register"{201}else{200},reply))
     }
@@ -300,9 +315,12 @@ impl Accounts {
         let mut waited = false;
         let (mut tx, uid, grant) = loop {
             let mut tx=self.pool.begin().await?;
-            let owner=sqlx::query("SELECT uid,of_native_admission(uid) AS admission FROM of_native_players WHERE slot=$1 FOR UPDATE").bind(slot).fetch_optional(&mut *tx).await?.ok_or_else(invalid)?;
+            let owner=sqlx::query("SELECT uid,of_native_admission(uid) AS admission,
+                birthday='' AS incomplete,level,exp,registered_at,extract(epoch FROM now())::bigint AS clock,
+                source_local_uid IS NULL AND main_snapshot IS NULL AND party IS NULL AND world_selected IS NULL AS untouched
+                FROM of_native_players WHERE slot=$1 FOR UPDATE").bind(slot).fetch_optional(&mut *tx).await?.ok_or_else(invalid)?;
             let uid:i64=owner.get("uid");
-            let grant=sqlx::query("SELECT epoch,economic_session,coalesce(reconnect_until>now(),false) AS in_grace,extract(epoch FROM expires-now())::int AS ttl FROM of_native_tickets WHERE uid=$1 AND digest=$2 AND kind=$3 AND expires>now() FOR UPDATE")
+            let grant=sqlx::query("SELECT epoch,economic_session,explorer,coalesce(reconnect_until>now(),false) AS in_grace,extract(epoch FROM expires-now())::int AS ttl FROM of_native_tickets WHERE uid=$1 AND digest=$2 AND kind=$3 AND expires>now() FOR UPDATE")
                 .bind(uid).bind(digest(value)).bind(kind).fetch_optional(&mut *tx).await?.ok_or_else(invalid)?;
             if kind == "resume" {
                 if let Some(epoch) = grant.get::<Option<i64>, _>("epoch") {
@@ -325,31 +343,58 @@ impl Accounts {
                 }
             }
             Self::check_admission(owner.get("admission"))?;
+            // The validated grant and its owner are locked. Refusing a fresh
+            // launch here preserves the ticket, pending grant and live session.
+            self.fresh_launches.check(&mut tx,key,uid,&owner).await?;
             break (tx,uid,grant);
         };
         sqlx::query("DELETE FROM of_native_tickets WHERE digest=$1").bind(digest(value)).execute(&mut *tx).await?;
+        // Negotiate a capability for one launch only. A stale game cache or
+        // reconnect must never opt in a previously ordinary session.
+        let explorer = v.get("explorer").and_then(Value::as_u64)
+            == Some(u64::from(crate::profile::roster::EXPLORER))
+            && (kind == "login" || grant.get::<bool, _>("explorer"));
         if key=="prepare" {
             sqlx::query("DELETE FROM of_native_tickets WHERE uid=$1 AND kind='pending'").bind(uid).execute(&mut *tx).await?;
-            let pending=issue(&mut tx,uid,"pending","ofh_",3600).await?;tx.commit().await?;
+            let pending=issue(&mut tx,uid,"pending","ofh_",3600).await?;
+            if explorer {
+                sqlx::query("UPDATE of_native_tickets SET explorer=true WHERE uid=$1 AND kind='pending'")
+                    .bind(uid).execute(&mut *tx).await?;
+            }
+            tx.commit().await?;
             return Ok(json!({"realm":REALM,"slot":slot,"pending":pending,"expires_in":3600}));
         }
         sqlx::query("DELETE FROM of_native_tickets WHERE uid=$1 AND kind IN ('game','resume','pending')").bind(uid).execute(&mut *tx).await?;
         let game=issue(&mut tx,uid,"game","oft_",300).await?;
         let lineage=if kind=="resume"{grant.get::<Option<i64>,_>("economic_session")}else{None};
         let resume=issue(&mut tx,uid,"resume","ofr_",if kind=="resume"{grant.get("ttl")}else{28800}).await?;
-        sqlx::query("UPDATE of_native_tickets SET economic_session=$2,continued=(kind='game' AND $3),epoch=CASE WHEN kind='resume' THEN 0 ELSE NULL END WHERE uid=$1 AND kind IN ('game','resume')")
-            .bind(uid).bind(lineage).bind(kind=="resume").execute(&mut *tx).await?;
+        sqlx::query("UPDATE of_native_tickets SET explorer=$4,economic_session=$2,continued=(kind='game' AND $3),epoch=CASE WHEN kind='resume' THEN 0 ELSE NULL END WHERE uid=$1 AND kind IN ('game','resume')")
+            .bind(uid).bind(lineage).bind(kind=="resume").bind(explorer).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(json!({"realm":REALM,"slot":slot,"ticket":game,"resume":resume,"expires_in":300}))
     }
     pub async fn consume(&self,token:&str,slot:Option<&str>)->std::result::Result<Option<Player>,sqlx::Error>{
-        let mut tx=self.pool.begin().await?;
-        let uid:Option<i64>=sqlx::query_scalar("SELECT p.uid FROM of_native_players p JOIN of_native_tickets t USING(uid) WHERE t.digest=$1 AND t.kind='game' AND t.expires>now() AND ($2::text IS NULL OR slot=$2) AND of_native_admission(p.uid) IS NULL FOR UPDATE OF p")
-            .bind(digest(token)).bind(slot).fetch_optional(&mut *tx).await?;
-        let Some(uid)=uid else{return Ok(None)};
-        let grant:Option<(bool,Option<i64>)>=sqlx::query_as("DELETE FROM of_native_tickets WHERE digest=$1 AND uid=$2 AND kind='game' AND expires>now() RETURNING continued,economic_session")
+        // Another process may have committed a registration or an import
+        // since our last journal refresh. Preserve the one-time grant until
+        // this process publishes the same mapping as the locked player row.
+        let mut refreshed = false;
+        let (mut tx,uid) = loop {
+            let mut tx=self.pool.begin().await?;
+            let identity:Option<(i64,i64,i64)>=sqlx::query_as("SELECT p.uid,coalesce(p.wire_id,p.uid),coalesce(p.public_label,p.uid)
+                FROM of_native_players p JOIN of_native_tickets t USING(uid)
+                WHERE t.digest=$1 AND t.kind='game' AND t.expires>now()
+                AND ($2::text IS NULL OR slot=$2) AND of_native_admission(p.uid) IS NULL FOR UPDATE OF p")
+                .bind(digest(token)).bind(slot).fetch_optional(&mut *tx).await?;
+            let Some((uid,wire,label))=identity else{return Ok(None)};
+            if crate::identities::published(uid as u32,wire as u32,label as u32) {break (tx,uid)}
+            tx.rollback().await?;
+            if refreshed {return Ok(None)}
+            crate::identities::refresh(&self.pool).await?;
+            refreshed = true;
+        };
+        let grant:Option<(bool,Option<i64>,bool)>=sqlx::query_as("DELETE FROM of_native_tickets WHERE digest=$1 AND uid=$2 AND kind='game' AND expires>now() RETURNING continued,economic_session,explorer")
             .bind(digest(token)).bind(uid).fetch_optional(&mut *tx).await?;
-        let Some((continued,lineage))=grant else{return Ok(None)};
+        let Some((continued,lineage,explorer))=grant else{return Ok(None)};
         // Reject only this new admission. Consuming a one-time grant must not
         // reserve a new epoch or change the current owner's reconnect lineage.
         if !crate::moderation::admission(uid as u32, crate::auth::VERIFY_REQ) {
@@ -362,7 +407,7 @@ impl Accounts {
         sqlx::query("UPDATE of_native_tickets SET epoch=$2,economic_session=$3 WHERE uid=$1 AND kind='resume'")
             .bind(uid).bind(epoch).bind(row.get::<i64,_>("reserved_economic_session")).execute(&mut *tx).await?;
         tx.commit().await?;
-        Ok(Some(Player{uid:uid as u32,slot:row.get("slot"),name:row.get("name"),registered_at:row.get("registered_at"),timezone:28800,scene:row.get::<i32,_>("scene") as u32,channel:row.get::<i64,_>("channel") as u32,epoch}))
+        Ok(Some(Player{uid:uid as u32,slot:row.get("slot"),name:row.get("name"),registered_at:row.get("registered_at"),timezone:28800,scene:row.get::<i32,_>("scene") as u32,channel:row.get::<i64,_>("channel") as u32,epoch,explorer}))
     }
 }
 pub(crate) mod secondary;

@@ -1,6 +1,7 @@
 mod activation;
 mod maintenance;
 mod dispatch;
+mod transfer;
 
 use crate::{accounts::Accounts,auth::Player,economy,mods::Mods,network::{GameRuntime,Peer},profile::Profiles,scene::{ChatStore,Scene},wire::Packet};
 use sqlx::{PgPool,Row};
@@ -100,7 +101,7 @@ impl GameRuntime for Runtime {
     async fn disconnected(&self,p:&Peer){
         if let (Ok(teams),Some(old))=(crate::multiplayer::service(),self.scene.location(p)){if let Err(e)=teams.departed(&self.accounts.pool,&self.scene,p,old,true).await{eprintln!("team disconnect uid={} failed: {e}",p.player.uid)}}
         let pose=self.scene.pose(p);
-        if let Some(old)=self.scene.location(p){if let Err(e)=self.housing.leave(&self.accounts.pool,&self.scene,p,old,true).await{eprintln!("private home cleanup uid={} failed: {e}",p.player.uid)}}
+        if let Some(old)=self.housing.active_room(p.player.uid){if let Err(e)=self.housing.leave(&self.accounts.pool,&self.scene,p,old,true).await{eprintln!("private home cleanup uid={} failed: {e}",p.player.uid)}}
         self.scene.leave(p);
         if let Err(e)=self.checkpoint(p,pose).await{eprintln!("position checkpoint uid={} failed: {e}",p.player.uid)}
         self.accounts.release_resume(&p.player).await;

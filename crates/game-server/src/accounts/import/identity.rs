@@ -47,7 +47,13 @@ async fn uid_status(tx: &mut Tx<'_>, owner: i64, v: &Value) -> Result<&'static s
     if !(1_000_001..4_294_967_295).contains(&label) {
         return Ok("invalid");
     }
-    let taken:bool=sqlx::query_scalar("SELECT EXISTS(SELECT FROM of_native_players WHERE uid<>$1 AND (uid=$2 OR public_label=$2 OR wire_id=$2 OR source_local_uid=$2) UNION ALL SELECT FROM of_native_import_uid_holds WHERE uid<>$1 AND label=$2)").bind(owner).bind(label).fetch_one(&mut **tx).await?;
+    let taken:bool=sqlx::query_scalar("SELECT EXISTS(
+        SELECT FROM of_native_players WHERE uid<>$1 AND (uid=$2 OR public_label=$2 OR wire_id=$2 OR source_local_uid=$2)
+        UNION ALL SELECT FROM of_native_import_uid_holds WHERE uid<>$1 AND label=$2
+        UNION ALL SELECT FROM of_native_recovered_labels r WHERE (r.label=$2 OR r.claimed_uid=$2)
+            AND r.claimed_uid IS DISTINCT FROM $1
+            AND NOT EXISTS(SELECT FROM of_native_players p WHERE p.uid=$1 AND coalesce(p.public_label,p.uid)=$2)
+        )").bind(owner).bind(label).fetch_one(&mut **tx).await?;
     Ok(if taken { "taken" } else { "available" })
 }
 async fn name_status(tx: &mut Tx<'_>, owner: i64, v: &Value) -> Result<&'static str> {

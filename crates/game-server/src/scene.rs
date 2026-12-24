@@ -71,7 +71,7 @@ struct Member {
     restored: bool,
     seat: Option<(i64, i32)>,
     mount: Option<passengers::Mount>,
-    last_record: Option<(u32, Bytes)>,
+    last_record: Option<movement::LastRecord>,
     view: pb::ScenePlayer,
 }
 #[derive(Default)]
@@ -123,6 +123,21 @@ struct Hud {
     awaiting_collection: bool,
     furniture: bool,
     replay_on_ping: bool,
+    sent_posters: crate::profile::SentPosters,
+}
+impl Hud {
+    fn collection(&mut self) -> (bool, Option<crate::profile::SentPosters>) {
+        let ready = std::mem::take(&mut self.awaiting_collection);
+        self.replay_on_ping |= ready && self.furniture;
+        let sent = (ready && !self.furniture).then(|| std::mem::take(&mut self.sent_posters));
+        (self.tutorial, sent)
+    }
+    fn ping(&mut self) -> (bool, Option<crate::profile::SentPosters>) {
+        let unlock = std::mem::take(&mut self.furniture);
+        let sent = std::mem::take(&mut self.replay_on_ping)
+            .then(|| std::mem::take(&mut self.sent_posters));
+        (unlock, sent)
+    }
 }
 struct Connection {
     generation: u64,
@@ -237,13 +252,13 @@ fn spawn(scene: u32) -> Option<(pb::Vector3, pb::Vector3)> {
         },
     ))
 }
-fn projected_actor(m: &Member, mounted: &HashMap<u32, u32>, restored: bool) -> pb::ScenePlayer {
+fn projected_actor(m: &Member, mounted: &HashMap<u32, u32>, restored: bool, explorer: bool) -> pb::ScenePlayer {
     let mut actor = m.view.clone();
     if let Some(template) = mounted.get(&m.peer.player.uid) {
         actor.vehicle_item_id = *template;
     }
-    if !restored {
-        crate::profile::roster::scene_player(&mut actor);
+    if !explorer {
+        crate::profile::roster::project_player(&mut actor, restored);
     }
     actor
 }
@@ -291,6 +306,18 @@ fn snapshot(room: &Room, key: Key, peer: &Peer, cursor: &Cursor) -> pb::SceneDat
     }
     let mounted = passengers::snapshot(room, team, &mut base);
     let restored = crate::profile::roster::restored(&peer.resource_version);
+    let explorer = crate::profile::roster::explorer_enabled(&peer.resource_version);
+    if !explorer {
+        // A recalled optional resident must never remove another seated actor.
+        base.placed_characters.retain(|a| a.character_id != crate::profile::roster::EXPLORER);
+        for dungeon in &mut base.dungeons {
+            let ids = [dungeon.char1, dungeon.char2, dungeon.char3];
+            if ids.contains(&crate::profile::roster::EXPLORER) {
+                [dungeon.char1, dungeon.char2, dungeon.char3] =
+                    crate::profile::roster::owner_team(ids, restored);
+            }
+        }
+    }
     if !restored {
         crate::profile::roster::residents(&mut base.placed_characters);
     }
@@ -348,15 +375,19 @@ fn snapshot(room: &Room, key: Key, peer: &Peer, cursor: &Cursor) -> pb::SceneDat
                 .collect(),
             players: own
                 .chain(others)
-                .map(|m| projected_actor(m, &mounted, restored))
+                .map(|m| projected_actor(m, &mounted, restored, explorer))
                 .collect(),
             ..base
         }),
     }
 }
 fn send_snapshot(room: &Room, key: Key, peer: &Peer, cursor: &Cursor) -> io::Result<()> {
+    let started = std::time::Instant::now();
     let snapshot = snapshot(room, key, peer, cursor);
-    peer.send(1016, 0, snapshot.encode_to_vec().into())?;
+    let body = snapshot.encode_to_vec();
+    let size = body.len();
+    peer.send(1016, 0, body.into())?;
+    crate::network::scene_snapshot(size, started.elapsed());
     cursor.snapshot_tod.set(snapshot.data.as_ref().unwrap().tod_time);
     crate::management::fireworks::snapshot_sent(
         peer,
@@ -600,11 +631,11 @@ impl Scene {
         let (_, room) = cursor.location.as_ref().ok_or_else(gone)?;
         let room = room.lock().unwrap();
         let member = room.members.get(&peer.player.uid).ok_or_else(gone)?;
-        peer.send(
-            1208,
-            0,
-            presence(peer.player.uid, 1, Some(member.view.clone())),
-        )?;
+        let mut actor = member.view.clone();
+        if !crate::profile::roster::explorer_enabled(&peer.resource_version) {
+            crate::profile::roster::project_player(&mut actor, member.restored);
+        }
+        peer.send(1208, 0, presence(peer.player.uid, 1, Some(actor)))?;
         // An in-progress show supplies its own clock in 1016. Sending the
         // ordinary world clock here would undo it until the show ends.
         let mut clock = presence_data(0, 20, None);
@@ -821,12 +852,13 @@ impl Scene {
             }
         }
     }
-    pub fn start_hud(&self, peer: &Peer, tutorial: bool) -> io::Result<()> {
+    pub fn start_hud(&self, peer: &Peer, tutorial: bool, sent_posters: crate::profile::SentPosters) -> io::Result<()> {
         self.entry(peer)?.cursor.lock().unwrap().hud = Hud {
             tutorial,
             awaiting_collection: true,
             furniture: !tutorial,
             replay_on_ping: false,
+            sent_posters,
         };
         Ok(())
     }
@@ -839,19 +871,16 @@ impl Scene {
             }
         }
     }
-    pub fn collection_view(&self, peer: &Peer) -> (bool, bool) {
+    pub fn collection_view(&self, peer: &Peer) -> (bool, Option<crate::profile::SentPosters>) {
         let Ok(e) = self.entry(peer) else {
-            return (false, false);
+            return (false, None);
         };
         let mut cursor = e.cursor.lock().unwrap();
-        let hud = &mut cursor.hud;
-        let ready = std::mem::take(&mut hud.awaiting_collection);
-        hud.replay_on_ping |= ready && hud.furniture;
-        (hud.tutorial, ready && !hud.furniture)
+        cursor.hud.collection()
     }
-    pub fn ping_hud(&self, peer: &Peer) -> io::Result<(bool, bool)> {
+    pub fn ping_hud(&self, peer: &Peer) -> io::Result<(bool, Option<crate::profile::SentPosters>)> {
         let Ok(e) = self.entry(peer) else {
-            return Ok((false, false));
+            return Ok((false, None));
         };
         let mut cursor = e.cursor.lock().unwrap();
         cursor.retry_loading(peer, std::time::Instant::now())?;
@@ -866,10 +895,7 @@ impl Scene {
                 cursor.refresh_moons(peer, day)?;
             }
         }
-        Ok((
-            std::mem::take(&mut cursor.hud.furniture),
-            std::mem::take(&mut cursor.hud.replay_on_ping),
-        ))
+        Ok(cursor.hud.ping())
     }
     pub fn remember_intro_device(&self, peer: &Peer, state: i32) -> io::Result<()> {
         self.entry(peer)?.cursor.lock().unwrap().intro_device = Some(state);
@@ -974,9 +1000,28 @@ impl Scene {
         let cursor = connection.cursor.lock().unwrap();
         let (_, room) = cursor.location.as_ref().ok_or_else(gone)?;
         let mut room = room.lock().unwrap();
-        let own = room.members.get_mut(&peer.player.uid).ok_or_else(gone)?;
+        let uid = peer.player.uid;
+        let own = room.members.get_mut(&uid).ok_or_else(gone)?;
+        let team_change = kind == pb::SceneActionType::UpdateTeam as i32;
+        let previous = (team_change && cursor.instance.is_none() && peer.room_team() == 0)
+            .then(|| crate::profile::roster::LegacyTeam::ids(own.view.team.as_ref()));
         if !update(&mut own.view) {
             return Ok(());
+        }
+        // Changing a teammate can change the projected leader on an older
+        // client. Keep transport retry detection but send the next pose.
+        if team_change {
+            if let Some(record) = &mut own.last_record {
+                record.reset_audience();
+            }
+            if let Some(before) = previous {
+                use crate::profile::roster::{LegacyTeam, EXPLORER};
+                let after = LegacyTeam::ids(own.view.team.as_ref());
+                if before != after && (before.contains(&EXPLORER) || after.contains(&EXPLORER)) {
+                    let visit = room.history.replace_actor(uid);
+                    room.members.get_mut(&uid).unwrap().public_visit = visit;
+                }
+            }
         }
         passengers::refresh(&mut room, peer.player.uid);
         publish_actor(&room, peer, kind, exclude_owner)

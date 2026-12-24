@@ -213,6 +213,8 @@ impl Manager {
                     json!({"status":status,"capacity":capacity,"database":s.database,
                     "runtime":{"engine":"rust","backend":"tokio-postgresql","pid":std::process::id(),
                         "registration":if self.rt.accounts.registration_open() {"open"} else {"closed"},
+                        "registration_limits":self.rt.accounts.registration_limits(),
+                        "fresh_launch_limits":self.rt.accounts.fresh_launch_limits(),
                         "bind":self.listeners.0.ip().to_string(),"http_port":self.listeners.0.port(),"game_port":self.listeners.1.port(),
                         "worker_threads":self.game_threads,
                         "admin_worker_threads":tokio::runtime::Handle::current().metrics().num_workers(),

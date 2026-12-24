@@ -260,7 +260,19 @@ def exercise(args):
             starts = next(s for s in result["scene_fanout"]["notices"] if s["id"] == 2160)
             assert starts["notices"] == starts["recipient_offers"] == 2 * len(players), starts
             metrics["fireworks"] = starts
-            assert set(result["network"]["slow_stages"]) == {"dispatch", "session_gate", "socket_write", "pong_queue"}
+            stages = result["network"]["slow_stages"]
+            assert set(stages) == {"dispatch", "session_gate", "socket_write", "pong_queue"}
+            dispatch = stages["dispatch"]
+            assert set(dispatch["transfer"]) == {"destination", "departure", "checkpoint",
+                                                "plaza", "chat", "story", "deposit"}
+            snapshot = dispatch["scene_snapshot"]
+            assert snapshot["count"] >= len(players)
+            assert snapshot["body_bytes"] >= snapshot["largest_body_bytes"] > 0
+            for stage in (*dispatch["transfer"].values(), dispatch["furniture_begin"],
+                          dispatch["furniture_commit"], dispatch["furniture_room_wait"], dispatch["furniture_db_wait"],
+                          snapshot, stages["pong_queue"]["through_batch_flush"]):
+                assert all(stage[k] >= 0 for k in ("over_100ms", "peak_ms", "last_utc_ms"))
+            assert result["scene_fanout"]["idle_self_echoes"] >= 0
         if args.output:
             args.output.write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
 

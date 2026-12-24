@@ -1,4 +1,4 @@
-//! Render the original PC's nine restored characters for clients with older resources.
+//! Project character views for retail, restored and opt-in resource catalogues.
 use crate::proto as pb;
 use prost::{
     bytes::Bytes,
@@ -6,6 +6,19 @@ use prost::{
     Message,
 };
 use std::{collections::HashMap, sync::OnceLock};
+
+pub(crate) const EXPLORER: u32 = 101099;
+// Fei is the only retail character using weapon type 15.
+pub(crate) const EXPLORER_FALLBACK: u32 = 101001;
+
+mod peer;
+pub(crate) use peer::peer_packet;
+mod owner;
+pub(crate) use owner::{blocked_request, inventory_view, owner_team};
+
+pub(crate) fn explorer_enabled(label: &str) -> bool {
+    label == "5099-03-01-06-20-13"
+}
 
 pub fn restored(label: &str) -> bool {
     let b = label.as_bytes();
@@ -37,7 +50,10 @@ pub(crate) fn issued_outfit(id: u32) -> pb::SceneCharacterOutfitPreset {
             .filter_map(|c| Some((c.character_id, *c.outfit_presets.first()?)))
             .collect()
     });
-    let preset = presets.get(&id).copied().unwrap_or_default();
+    // A WORLD/1 guest has no wardrobe and the optional explorer is absent
+    // from the bundled starter roster. Borrow only Fei's base clothing.
+    let outfit = if id == EXPLORER { EXPLORER_FALLBACK } else { id };
+    let preset = presets.get(&outfit).copied().unwrap_or_default();
     pb::SceneCharacterOutfitPreset {
         hat: preset.hat,
         hair: preset.hair,
@@ -63,13 +79,39 @@ pub fn hidden(id: u32) -> bool {
     !models(id).is_empty()
 }
 
+/// A resource catalogue is independent of which roles the account owns.
+/// Never treat an existing row in the saved roster as session opt-in.
+pub(crate) fn available(id: u32, label: &str) -> bool {
+    if id == EXPLORER {
+        explorer_enabled(label)
+    } else {
+        !hidden(id) || restored(label)
+    }
+}
+
+// Keep the nine retail exclusions separate from the optional explorer.
+// A regular restored PC still needs a substitute for the latter.
+fn choices(id: u32, restored: bool) -> &'static [u32] {
+    if id == EXPLORER {
+        &[EXPLORER_FALLBACK]
+    } else if restored {
+        &[]
+    } else {
+        models(id)
+    }
+}
+
 pub(crate) fn retail_id(id: u32) -> u32 {
     models(id).first().copied().unwrap_or(id)
 }
 
 pub fn main_view(main: &mut pb::PlayerMainDataRsp, label: &str) {
-    if !restored(label) {
-        main.characters.retain(|c| !hidden(c.character_id));
+    let restored = restored(label);
+    let enabled = explorer_enabled(label);
+    if !enabled {
+        main.characters.retain(|c| c.character_id != EXPLORER && (restored || !hidden(c.character_id)));
+        for c in &mut main.characters { owner::rewards(c); }
+        main.placed_characters.retain(|&id| id != EXPLORER);
     }
     let owns = |id| main.characters.iter().any(|c| c.character_id == id);
     let team = main.team.get_or_insert_default();
@@ -107,16 +149,25 @@ pub fn main_view(main: &mut pb::PlayerMainDataRsp, label: &str) {
 pub(crate) struct LegacyTeam {
     source: [u32; 3],
     display: [u32; 3],
+    restored: bool,
 }
 
 impl LegacyTeam {
-    pub(crate) fn new(team: Option<&pb::SceneTeam>) -> Self {
-        let source = team.map_or([0; 3], |t| {
+    pub(crate) fn ids(team: Option<&pb::SceneTeam>) -> [u32; 3] {
+        team.map_or([0; 3], |t| {
             [&t.char1, &t.char2, &t.char3].map(|slot| slot.as_ref().map_or(0, |c| c.char_id))
-        });
-        let mut display = source.map(|id| if hidden(id) { 0 } else { id });
+        })
+    }
+
+    pub(crate) fn from_ids(source: [u32; 3], restored: bool) -> Self {
+        let options = source.map(|id| choices(id, restored));
+        let mut display = [0; 3];
         for (slot, id) in source.into_iter().enumerate() {
-            let choices = models(id);
+            if options[slot].is_empty() && !display[..slot].contains(&id) {
+                display[slot] = id;
+            }
+        }
+        for (slot, choices) in options.into_iter().enumerate() {
             if let Some(&candidate) = choices.iter().find(|c| !display.contains(c)) {
                 display[slot] = candidate;
             } else if slot == 0 {
@@ -128,7 +179,7 @@ impl LegacyTeam {
                 }
             }
         }
-        Self { source, display }
+        Self { source, display, restored }
     }
 
     pub(crate) fn changes(&self) -> bool {
@@ -139,13 +190,29 @@ impl LegacyTeam {
         if let Some(slot) = self.source.iter().position(|&source| source == id) {
             return (self.display[slot] != 0).then_some(self.display[slot]);
         }
-        (!hidden(id)).then_some(id)
+        // Keep a late Fei sample from moving the projected explorer.
+        let stale_fei = id == EXPLORER_FALLBACK
+            && self.source.contains(&EXPLORER)
+            && self.display.contains(&id);
+        (choices(id, self.restored).is_empty() && !stale_fei).then_some(id)
     }
 }
 
 pub fn scene_player(view: &mut pb::ScenePlayer) -> bool {
+    project_player(view, false)
+}
+
+pub(crate) fn project_ids(ids: [u32; 3], restored: bool) -> [u32; 3] {
+    LegacyTeam::from_ids(ids, restored).display
+}
+
+pub(crate) fn project_player(view: &mut pb::ScenePlayer, restored: bool) -> bool {
     let Some(team) = &mut view.team else { return false };
-    let projection = LegacyTeam::new(Some(team));
+    let ids = LegacyTeam::ids(Some(team));
+    if restored && !ids.contains(&EXPLORER) {
+        return false;
+    }
+    let projection = LegacyTeam::from_ids(ids, restored);
     for (slot, member) in [&mut team.char1, &mut team.char2, &mut team.char3].into_iter().enumerate() {
         let (source, visible) = (projection.source[slot], projection.display[slot]);
         if source == visible {
@@ -171,7 +238,7 @@ pub fn residents(actors: &mut [pb::ScenePlacedCharacter]) {
 }
 
 /// Keep retained records byte-for-byte apart from their projected character ID.
-/// All nine IDs and donors fit three varint octets, including padded encodings.
+/// Every projected ID fits three varint octets, including padded encodings.
 pub fn movement(raw: &Bytes, projection: &LegacyTeam) -> Result<Option<Bytes>, prost::DecodeError> {
     let mut output: Option<Vec<u8>> = None;
     let mut copied = 0;
@@ -224,4 +291,69 @@ pub fn movement(raw: &Bytes, projection: &LegacyTeam) -> Result<Option<Bytes>, p
         out.extend_from_slice(&raw[copied..]);
         out.into()
     }))
+}
+
+#[cfg(test)]
+mod projection_tests {
+    use super::*;
+
+    fn team(ids: [u32; 3]) -> pb::SceneTeam {
+        let [char1, char2, char3] = ids.map(|char_id| {
+            (char_id != 0).then(|| pb::SceneCharacter { char_id, ..Default::default() })
+        });
+        pb::SceneTeam { char1, char2, char3 }
+    }
+
+    fn sample(id: u32, x: i32) -> Vec<u8> {
+        // ActorRecorder field 1 contains ID, position and an opaque extension.
+        // Unknown fields on the outer recorder must also survive filtering.
+        let mut actor = vec![8];
+        prost::encoding::encode_varint(u64::from(id), &mut actor);
+        actor.push(26);
+        pb::Vector3 { x, ..Default::default() }.encode_length_delimited(&mut actor).unwrap();
+        actor.extend([88, 37]);
+        let mut record = vec![10, actor.len() as u8];
+        record.extend(actor);
+        record
+    }
+
+    #[test]
+    fn explorer_every_starter_party_projects_the_same_models_and_recorder_slots() {
+        let mut candidates = vec![0];
+        candidates.extend(pb::PlayerMainDataRsp::decode(crate::profile::INTRO).unwrap()
+            .characters.into_iter().map(|c| c.character_id).filter(|&id| id != EXPLORER));
+        assert!(candidates.contains(&EXPLORER_FALLBACK));
+        for &a in &candidates {
+            for &b in &candidates {
+                if a == b && a != 0 { continue; }
+                for ids in [[EXPLORER, a, b], [a, EXPLORER, b], [a, b, EXPLORER]] {
+                    if ids[0] == 0 { continue; }
+                    let raw = |slots: [u32; 3]| slots.into_iter().enumerate()
+                        .filter(|&(_, id)| id != 0)
+                        .flat_map(|(i, id)| sample(id, i as i32 + 1))
+                        .collect::<Vec<u8>>();
+                    let source = Bytes::from(raw(ids));
+                    for restored in [false, true] {
+                        let mut actor = pb::ScenePlayer { team: Some(team(ids)), ..Default::default() };
+                        assert!(project_player(&mut actor, restored));
+                        let shown = LegacyTeam::ids(actor.team.as_ref());
+                        assert_ne!(shown[0], 0);
+                        assert!(!shown.contains(&EXPLORER));
+                        assert!(restored || !shown.iter().copied().any(hidden));
+                        assert_eq!(shown.iter().filter(|&&id| id == EXPLORER_FALLBACK).count(), 1);
+                        for (i, &id) in shown.iter().enumerate() {
+                            assert!(id == 0 || !shown[..i].contains(&id));
+                            if ids[i] == EXPLORER {
+                                let suppressed = i != 0 && ids.contains(&EXPLORER_FALLBACK);
+                                assert_eq!(id, if suppressed { 0 } else { EXPLORER_FALLBACK });
+                            }
+                        }
+                        assert!(!project_player(&mut actor, restored));
+                        let projected = movement(&source, &LegacyTeam::from_ids(ids, restored)).unwrap().unwrap();
+                        assert_eq!(projected.as_ref(), raw(shown).as_slice(), "{ids:?}");
+                    }
+                }
+            }
+        }
+    }
 }

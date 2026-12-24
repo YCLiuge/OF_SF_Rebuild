@@ -33,6 +33,30 @@ fn fail(p: &Peer, q: &Packet, status: i32) -> Result<()> {
         pb::GomokuOnlinePlayerReadyRsp { status },
     )
 }
+fn valid_squad(team: pb::Team, label: &str) -> bool {
+    let ids = [team.char1, team.char2, team.char3];
+    team.char1 != 0 && ids.iter().enumerate().all(|(i, &id)| {
+        id == 0 || (!ids[..i].contains(&id) && crate::profile::roster::available(id, label))
+    })
+}
+
+#[test]
+fn explorer_dungeon_and_saved_abyss_squads_must_fit_this_session() {
+    use crate::profile::roster::EXPLORER;
+    for [char1, char2, char3] in [
+        [EXPLORER, 101001, 0],
+        [101001, EXPLORER, 0],
+        [101001, 0, EXPLORER],
+    ] {
+        let team = pb::Team { char1, char2, char3 };
+        assert!(!valid_squad(team, ""));
+        assert!(!valid_squad(team, "5099-03-01-06-20-12"));
+        assert!(valid_squad(team, "5099-03-01-06-20-13"));
+    }
+    let repeated = pb::Team { char1: EXPLORER, char2: EXPLORER, char3: 0 };
+    assert!(!valid_squad(repeated, "5099-03-01-06-20-13"));
+    assert!(!valid_squad(pb::Team::default(), "5099-03-01-06-20-13"));
+}
 async fn data(tx: &mut Tx<'_>, uid: i64, did: u32) -> Result<pb::DungeonData> {
     let raw: Option<Vec<u8>> =
         sqlx::query_scalar("SELECT data FROM of_native_dungeons WHERE uid=$1 AND did=$2")
@@ -256,17 +280,32 @@ impl Catalog {
                 fail(p, q, 302)?;
                 return Ok(true);
             }
-            let ids: Vec<u32> = [selected.char1, selected.char2, selected.char3]
-                .into_iter()
-                .filter(|id| *id != 0)
-                .collect();
-            if selected.char1 == 0
-                || ids.iter().collect::<HashSet<_>>().len() != ids.len()
-                || (!crate::profile::roster::restored(&p.resource_version)
-                    && ids.iter().any(|id| crate::profile::roster::hidden(*id)))
-            {
+            let requested = pb::Team { char1: selected.char1, char2: selected.char2, char3: selected.char3 };
+            if !valid_squad(requested, &p.resource_version) {
                 fail(p, q, 3)?;
                 return Ok(true);
+            }
+            let mut d = data(&mut tx, uid, did).await?;
+            let repeat = active.is_some() && q.msg_id != 1331;
+            if !repeat {
+                d.enter_times = d.enter_times.saturating_add(1);
+                d.last_enter_time = stamp();
+                (d.char1, d.char2, d.char3) = (selected.char1, selected.char2, selected.char3);
+                d.pos = Some(selected.pos.unwrap_or_default());
+                d.rot = Some(selected.rot.unwrap_or_default());
+            }
+            // The saved second abyss squad can differ from the packet. Load
+            // both sets of owned actors in one query before committing entry.
+            let chosen = abyss::used_team(&mut tx, uid, &d).await?;
+            if !valid_squad(chosen, &p.resource_version) {
+                fail(p, q, 3)?;
+                return Ok(true);
+            }
+            let mut ids = Vec::with_capacity(6);
+            for id in [requested.char1, requested.char2, requested.char3, chosen.char1, chosen.char2, chosen.char3] {
+                if id != 0 && !ids.contains(&id) {
+                    ids.push(id);
+                }
             }
             let raw: Option<Vec<u8>> =
                 sqlx::query_scalar("SELECT main_snapshot FROM of_native_players WHERE uid=$1")
@@ -290,17 +329,10 @@ impl Catalog {
                 fail(p, q, 3)?;
                 return Ok(true);
             }
-            let mut d = data(&mut tx, uid, did).await?;
-            let repeat = active.is_some() && q.msg_id != 1331;
             if !repeat {
-                d.enter_times = d.enter_times.saturating_add(1);
-                d.last_enter_time = stamp();
-                (d.char1, d.char2, d.char3) = (selected.char1, selected.char2, selected.char3);
-                d.pos = Some(selected.pos.unwrap_or_default());
-                d.rot = Some(selected.rot.unwrap_or_default());
                 save(&mut tx, uid, &d).await?;
             }
-            main.team = Some(abyss::used_team(&mut tx,uid,&d).await?);
+            main.team = Some(chosen);
             let gear = crate::economy::gear::team_inventory(&mut tx, uid, &main).await?;
             let mut team = Scene::appearance(&main, &gear).team.unwrap_or_default();
             life::enter(&mut tx,uid,did,d.enter_times,&mut team).await?;

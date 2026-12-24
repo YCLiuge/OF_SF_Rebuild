@@ -74,7 +74,7 @@ pub(crate) async fn reload(db: &PgPool) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
-async fn refresh(db: &PgPool) -> Result<(), sqlx::Error> {
+pub(crate) async fn refresh(db: &PgPool) -> Result<(), sqlx::Error> {
     let mut watermark = CURSOR.lock().await;
     let rows:Vec<(i64,i64,i64,i64)>=sqlx::query_as("SELECT revision,uid,wire,label FROM of_native_identity_changes WHERE revision>$1 ORDER BY revision").bind(*watermark).fetch_all(db).await?;
     let Some(&(last, ..)) = rows.last() else {

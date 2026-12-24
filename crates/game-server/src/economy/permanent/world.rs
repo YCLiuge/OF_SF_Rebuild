@@ -57,9 +57,21 @@ pub(super) struct Directory {
     claims: BTreeMap<String, Vec<i64>>,
     counts: Vec<(i64, i64)>,
 }
+pub(super) fn explorer_goal(id: u32) -> u32 {
+    assert!((41010010..=41010017).contains(&id), "unexpected Fei achievement");
+    id - 41010010 + 41010990
+}
+
 pub(super) static DIRECTORY: LazyLock<Directory> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../content/permanent-progress.json"))
-        .expect("national progression directory")
+    use crate::profile::roster::{EXPLORER, EXPLORER_FALLBACK as FEI};
+    let mut directory: Directory = serde_json::from_str(include_str!("../../../content/permanent-progress.json"))
+        .expect("national progression directory");
+    let (goals, tiers) = &directory.actors[&FEI];
+    let goals = goals.iter().copied().map(explorer_goal).collect();
+    let track = directory.actor_tracks[&FEI].explorer();
+    assert!(directory.actors.insert(EXPLORER, (goals, tiers.clone())).is_none());
+    assert!(directory.actor_tracks.insert(EXPLORER, track).is_none());
+    directory
 });
 pub(super) async fn save(tx: &mut Tx<'_>, uid: i64, frames: &mut Frames) -> Result<()> {
     let c = &*DIRECTORY;

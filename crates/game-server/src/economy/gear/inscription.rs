@@ -6,7 +6,7 @@ fn weapon(d:&mut pb::ItemDetail)->Option<&mut pb::WeaponInstance>{
 fn stone(d:&mut pb::ItemDetail)->Option<&mut pb::Inscription>{
     match d.main_item.as_mut()?.item.as_mut()?{Item::Inscription(i)=>Some(i),_=>None}
 }
-pub(super) async fn update(tx:&mut Tx<'_>,uid:i64,key:u32,incoming:Option<u32>)->Result<ResultFrame,sqlx::Error>{
+pub(super) async fn update(tx:&mut Tx<'_>,uid:i64,key:u32,incoming:Option<u32>,explorer:bool)->Result<ResultFrame,sqlx::Error>{
     let response=|code,target,detail:pb::WeaponInscriptionInlaidRsp| {
         if incoming.is_some(){ResultFrame::new(code,detail)}
         else{ResultFrame::new(code,pb::WeaponInscriptionRemoveRsp{weapon_instance_id:target,..Default::default()})}
@@ -14,6 +14,7 @@ pub(super) async fn update(tx:&mut Tx<'_>,uid:i64,key:u32,incoming:Option<u32>)-
     let empty=pb::WeaponInscriptionInlaidRsp::default;
     let Some(mut target)=items(tx,uid,true,&[key].into()).await?.remove(&key) else{return Ok(response(3,0,empty()))};
     let Some(slot)=weapon(&mut target) else{return Ok(response(3,0,empty()))};
+    if !explorer && slot.wearer_id == crate::profile::roster::EXPLORER { return Ok(response(3,key,empty())) }
     let prior=slot.inscription1;
     if incoming==Some(0){return Ok(response(3,key,empty()))}
     let dest=incoming.unwrap_or(0);
@@ -36,6 +37,7 @@ pub(super) async fn update(tx:&mut Tx<'_>,uid:i64,key:u32,incoming:Option<u32>)-
         if old_key!=0 && old_key!=key{
             let Some(mut other)=items(tx,uid,true,&[old_key].into()).await?.remove(&old_key) else{return Ok(response(3,key,empty()))};
             let Some(previous)=weapon(&mut other).filter(|w|w.inscription1==dest) else{return Ok(response(3,key,empty()))};
+            if !explorer && previous.wearer_id == crate::profile::roster::EXPLORER { return Ok(response(3,key,empty())) }
             previous.inscription1=0;changed.push((old_key,true,other));
         }
         ins.weapon_instance_id=key;changed.push((dest,false,next));

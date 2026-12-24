@@ -1,18 +1,18 @@
-use super::{actions, configuration, directory, Fault};
+use super::{actions, configuration, directory::{self, RewardUse}, Fault};
 use crate::{economy, proto as pb};
 use prost::Message;
 use serde_json::{json, Value};
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use std::collections::BTreeMap;
 
-pub(super) fn amounts(v: &Value, mail: bool) -> Result<BTreeMap<u32, i64>, Fault> {
+pub(super) fn amounts(v: &Value, usage: RewardUse) -> Result<BTreeMap<u32, i64>, Fault> {
     let mut items = BTreeMap::new();
     let entries = match v.get("rewards") {
         Some(s) => s.as_array().ok_or(Fault::bad())?.as_slice(),
-        None if mail => &[],
+        None if usage == RewardUse::Mail => &[],
         _ => return Err(Fault::bad()),
     };
-    if entries.len() > 16 || (!mail && entries.is_empty()) {
+    if entries.len() > 16 || (usage != RewardUse::Mail && entries.is_empty()) {
         return Err(Fault::bad());
     }
     for item in entries {
@@ -22,7 +22,7 @@ pub(super) fn amounts(v: &Value, mail: bool) -> Result<BTreeMap<u32, i64>, Fault
             .and_then(|n| u32::try_from(n).ok())
             .ok_or(Fault::bad())?;
         let row = directory::lookup(id).ok_or(Fault::bad())?;
-        let max = if mail { row.3 } else { row.4 };
+        let max = usage.maximum(row);
         let n = item["quantity"]
             .as_i64()
             .filter(|n| (1..=i64::from(max)).contains(n))
@@ -51,7 +51,8 @@ pub(super) async fn change(db: &PgPool, actor: &str, op: &str, v: &Value) -> Res
             .map_or(Some("redemption"), Value::as_str)
             .filter(|k| matches!(*k, "redemption" | "inherit"))
             .ok_or(Fault::bad())?;
-        if matches!(key.as_str(), "OFALLITEMS" | "OFFULLSAVE" | "OFMAXROSTER" | "OFALLITEMS-PROMOTION") {
+        if crate::economy::explorer::is_claim(&key)
+            || matches!(key.as_str(), "OFALLITEMS" | "OFFULLSAVE" | "OFMAXROSTER" | "OFALLITEMS-PROMOTION") {
             return Err(Fault::bad());
         }
         let quota = v["quota"]
@@ -68,7 +69,7 @@ pub(super) async fn change(db: &PgPool, actor: &str, op: &str, v: &Value) -> Res
                     .ok_or(Fault::bad())?,
             )
         };
-        let rewards = json!(amounts(v, false)?).to_string();
+        let rewards = json!(amounts(v, RewardUse::Code)?).to_string();
         let inserted=sqlx::query("INSERT INTO of_native_codes(code,kind,quota,expires_at,rewards) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING")
             .bind(&key).bind(kind).bind(quota).bind(expiry).bind(rewards).execute(&mut *tx).await?.rows_affected();
         if inserted == 0 {

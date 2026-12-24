@@ -285,7 +285,7 @@
     "access": "operator",
     "availability": "any",
     "description": "Publish one immutable mail batch to the selected audience.",
-    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"body": {"minLength": 1, "type": "string"}, "days": {"maximum": 365, "minimum": 1, "type": "integer"}, "request_id": {"minLength": 1, "type": "string"}, "rewards": {"items": {"additionalProperties": false, "properties": {"item": {"minimum": 1, "type": "integer"}, "quantity": {"maximum": 1000000, "minimum": 1, "type": "integer"}}, "required": ["item", "quantity"], "type": "object"}, "maxItems": 16, "type": "array"}, "scope": {"enum": ["account", "existing", "ongoing"], "type": "string"}, "sender": {"minLength": 1, "type": "string"}, "title": {"minLength": 1, "type": "string"}, "username": {"minLength": 1, "type": "string"}}, "required": ["request_id", "scope", "title", "body"], "type": "object"}
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"body": {"minLength": 1, "type": "string"}, "days": {"maximum": 365, "minimum": 1, "type": "integer"}, "request_id": {"minLength": 1, "type": "string"}, "rewards": {"items": {"additionalProperties": false, "properties": {"item": {"minimum": 1, "type": "integer"}, "quantity": {"maximum": 4294967295, "minimum": 1, "type": "integer"}}, "required": ["item", "quantity"], "type": "object"}, "maxItems": 16, "type": "array"}, "scope": {"enum": ["account", "existing", "ongoing"], "type": "string"}, "sender": {"minLength": 1, "type": "string"}, "title": {"minLength": 1, "type": "string"}, "username": {"minLength": 1, "type": "string"}}, "required": ["request_id", "scope", "title", "body"], "type": "object"}
   },
   "maintenance.get": {
     "handler": {"read": "actions"},
@@ -425,11 +425,25 @@
     "description":"Cancel a pending in-game scrolling notice.",
     "inputSchema":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string","pattern":"^[1-9][0-9]*$"}},"required":["id"]}
   },
-  "realm.stop": {
-    "handler": {"write": "stop"},
+  "realm.standby": {
+    "handler": {"write": "lifecycle"},
     "access": "operator",
     "availability": "running",
-    "description": "Request graceful shutdown. Online players receive a two-minute in-game warning before drain.",
+    "description": "安全关闭游戏服务，保留当前管理地址。在线玩家会提前收到两分钟通知。",
+    "inputSchema": {"additionalProperties": false, "properties": {}, "required": [], "type": "object"}
+  },
+  "realm.start": {
+    "handler": {"write": "lifecycle"},
+    "access": "operator",
+    "availability": "standby",
+    "description": "按本机原有配置启动当前区服。仅限待命或上次启动失败时执行。",
+    "inputSchema": {"additionalProperties": false, "properties": {}, "required": [], "type": "object"}
+  },
+  "realm.stop": {
+    "handler": {"write": "lifecycle"},
+    "access": "operator",
+    "availability": "any",
+    "description": "供宿主机维护脚本使用。安全关闭游戏和管理服务，需从宿主机重新启动。",
     "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {}, "required": [], "type": "object"}
   },
   "realm.telemetry": {
