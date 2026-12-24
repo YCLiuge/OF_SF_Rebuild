@@ -11,6 +11,7 @@ fn player() -> Player {
     Player {
         uid: 1000001,
         epoch: 1,
+        explorer: false,
         slot: "private-role".into(),
         name: "Native".into(),
         registered_at: 123,
@@ -430,6 +431,83 @@ fn oversized_utf8_mod_label_is_accepted_with_bounded_retained_metadata() {
     assert!(large.starts_with(&*retained));
     assert_eq!(retained.len(), VERSION_LABEL_BYTES / 3 * 3);
     assert_eq!(&*version_label("community-build".into()), "community-build");
+}
+
+#[tokio::test]
+async fn explorer_login_and_resume_require_a_matching_ticket_and_resource_label() {
+    use crate::{profile::roster, proto as pb};
+    const ENABLED: &str = "5099-03-01-06-20-13";
+    const HERO: u32 = roster::EXPLORER;
+
+    // Exercise the real 1001/1003 socket path. Only the ticket store and
+    // the database-backed character and friend queries are substituted.
+    struct Launches(Mutex<HashMap<String, Player>>);
+    impl GameRuntime for Launches {
+        async fn consume_ticket(&self, token: &str, _: Option<&str>) -> io::Result<Option<Player>> {
+            Ok(self.0.lock().unwrap().remove(token))
+        }
+        async fn dispatch(&self, peer: &Peer, packet: Packet) -> io::Result<()> {
+            assert_eq!(packet.msg_id, 1005);
+            let mut main = pb::PlayerMainDataRsp::decode(
+                include_bytes!("../../content/starter-main.pb").as_slice()
+            ).unwrap();
+            main.characters.push(pb::Character { character_id: HERO, ..Default::default() });
+            main.team = Some(pb::Team { char1: HERO, char2: 101002, char3: 0 });
+            roster::main_view(&mut main, &peer.resource_version);
+            peer.send(1006, packet.packet_id, main.encode_to_vec().into())?;
+            let public = pb::FriendSearchRsp {
+                status: 1,
+                data: Some(pb::PlayerBriefInfo { player_id: 1000002, character_id: HERO, ..Default::default() }),
+                ..Default::default()
+            };
+            peer.send(1728, 0, public.encode_to_vec().into())
+        }
+        async fn disconnected(&self, _: &Peer) {}
+    }
+    timeout(Duration::from_secs(10), async {
+        let cases = [
+            (true, ENABLED, 37),
+            (false, ENABLED, 36), // Previous resource cache, new ordinary launch.
+            (true, "5099-03-01-06-20-12", 36),
+            (false, "5072-07-23-21-41-38", 36),
+            (true, "5099-03-01-06-20-13 ", 27),
+            (true, "", 27),
+            (false, "", 27),
+            (true, ENABLED, 37),
+        ];
+        let tickets = cases.iter().enumerate().map(|(i, &(explorer, _, _))| {
+            (format!("launch-{i}"), Player { epoch: i as i64 + 1, explorer, ..player() })
+        }).collect();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (stop, shutdown) = watch::channel(false);
+        let server = tokio::spawn(serve(listener, Arc::new(Launches(Mutex::new(tickets))), 8, shutdown));
+        for (i, (_, label, count)) in cases.into_iter().enumerate() {
+            let mut socket = TcpStream::connect(addr).await.unwrap();
+            assert_eq!(verify(&mut socket, &format!("launch-{i}")).await, auth::verified(Some(&player())));
+            let login = PlayerLoginReq {
+                resource_version: label.into(),
+                client_version: ENABLED.into(),
+                os_name: if label.is_empty() { "Android" } else { "Windows" }.into(),
+                is_reconnect: i != 0,
+                ..Default::default()
+            };
+            send(&mut socket, 1003, 72, login.encode_to_vec().into()).await;
+            assert_eq!(receive(&mut socket).await.0.msg_id, 1004);
+            send(&mut socket, 1005, 73, Bytes::new()).await;
+            let (h, data) = receive(&mut socket).await;
+            assert_eq!((h.msg_id, h.packet_id), (1006, 73));
+            let main = pb::PlayerMainDataRsp::decode(data.as_slice()).unwrap();
+            assert_eq!(main.characters.len(), count, "launch {i}");
+            assert_eq!(main.team.unwrap().char1, if count == 37 { HERO } else { 101002 });
+            let (h, data) = receive(&mut socket).await;
+            assert_eq!(h.msg_id, 1728);
+            let public = pb::FriendSearchRsp::decode(data.as_slice()).unwrap().data.unwrap();
+            assert_eq!(public.character_id, if count == 37 { HERO } else { roster::EXPLORER_FALLBACK });
+        }
+        stop.send(true).unwrap();
+        server.await.unwrap().unwrap();
+    }).await.unwrap();
 }
 
 impl GameRuntime for BlockedTransaction {

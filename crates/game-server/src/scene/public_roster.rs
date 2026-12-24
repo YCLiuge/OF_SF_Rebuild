@@ -54,6 +54,7 @@ impl PublicRoster {
                 .then(|| presence_data(id, pb::SceneActionType::Leave as i32, None))
             });
         let restored = crate::profile::roster::restored(&peer.resource_version);
+        let explorer = crate::profile::roster::explorer_enabled(&peer.resource_version);
         let mounted = passengers::vehicle_items(room);
         let added = room.audience(0, Some(peer.player.uid)).filter_map(|m| {
             let id = m.peer.player.uid;
@@ -65,7 +66,7 @@ impl PublicRoster {
             {
                 return None;
             }
-            let actor = projected_actor(m, &mounted, restored);
+            let actor = projected_actor(m, &mounted, restored, explorer);
             Some(presence_data(
                 id,
                 pb::SceneActionType::Enter as i32,

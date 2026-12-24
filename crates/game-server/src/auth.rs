@@ -12,6 +12,7 @@ pub const ARCHIVE_REQ: u32 = 1213;
 pub struct Player {
     pub uid: u32,
     pub epoch: i64,
+    pub explorer: bool,
     pub slot: String,
     pub name: String,
     pub registered_at: i64,

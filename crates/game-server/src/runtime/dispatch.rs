@@ -61,6 +61,12 @@ impl Runtime {
             }
             return Ok(());
         }
+        if crate::profile::roster::blocked_request(&req, &peer.resource_version)? {
+            // All of these native replies use field one for status. Do not
+            // echo an unsupported role in a failed request or replay a receipt.
+            let reply = pb::UpdateTeamRsp { status: pb::StatusCode::BadReq as i32 };
+            return peer.send(req.msg_id + 1, req.packet_id, reply.encode_to_vec().into());
+        }
         let pool = &self.accounts.pool;
         if req.msg_id == 1933
             && crate::management::gm_command(pool, &self.scene, peer, &req).await?
@@ -350,7 +356,7 @@ impl Runtime {
                 .await
                 .map_err(io::Error::other)?
             } else {
-                economy::handle(pool, uid, &epoch, req.msg_id, req.packet_id, &req.body)
+                economy::handle_session(pool, uid, &epoch, req.msg_id, req.packet_id, &req.body, &peer.resource_version)
                     .await
                     .map_err(io::Error::other)?
             };

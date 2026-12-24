@@ -11,7 +11,7 @@ pub(crate) use posters::gallery;
 pub(super) use posters::gallery_claims_regression;
 mod disassemble;
 use super::{
-    decode, equipment,
+    decode, equipment, poster_compat,
     payments::{pay, Receipt},
     Tx,
 };
@@ -187,6 +187,7 @@ async fn equipped(
     let result = items(tx, uid, true, &keys)
         .await?
         .into_iter()
+        .filter(|(_,d)| poster_compat::deliver(d))
         .filter_map(|(id, d)| {
             let (_, _, k) = kind(&d)?;
             expected[&id].contains(&k).then_some(d)
@@ -385,6 +386,7 @@ pub(crate) async fn handle(
         Ok(true)
     };
     let fresh = row.get("fresh");
+    let explorer = crate::profile::roster::explorer_enabled(&p.resource_version);
     if r.msg_id == 1415 {
         pb::GetAllCharacterEquipReq::decode(r.body.clone())?;
         let actors = roster(&mut tx, uid, fresh).await?;
@@ -396,17 +398,17 @@ pub(crate) async fn handle(
     }
     let result = match r.msg_id {
         1417=>{let q=pb::CharacterEquipUpdateReq::decode(r.body.clone())?;
-            loadouts::update(&mut tx,uid,q.char_id,fresh,loadouts::Request::Edit(q.equipment_preset)).await?}
+            loadouts::update(&mut tx,uid,q.char_id,fresh,loadouts::Request::Edit(q.equipment_preset),explorer).await?}
         1419=>{let q=pb::CharacterEquipPresetSwitchReq::decode(r.body.clone())?;
-            loadouts::update(&mut tx,uid,q.char_id,fresh,loadouts::Request::Switch(q.preset_index)).await?}
+            loadouts::update(&mut tx,uid,q.char_id,fresh,loadouts::Request::Switch(q.preset_index),explorer).await?}
         1427 => lock_item(&mut tx, uid, pb::LockEquipReq::decode(r.body.clone())?).await?,
         1421 => posters::upgrade(&mut tx,uid,fresh,decode(&r.body)?).await?,
         1425 => posters::claim(&mut tx,uid,decode(&r.body)?).await?,
         1701 => {
             let q=pb::WeaponInscriptionInlaidReq::decode(r.body.clone())?;
-            inscription::update(&mut tx,uid,q.weapon_instance_id,Some(q.inscription_id)).await?
+            inscription::update(&mut tx,uid,q.weapon_instance_id,Some(q.inscription_id),explorer).await?
         }
-        1703 => inscription::update(&mut tx,uid,pb::WeaponInscriptionRemoveReq::decode(r.body.clone())?.weapon_instance_id,None).await?,
+        1703 => inscription::update(&mut tx,uid,pb::WeaponInscriptionRemoveReq::decode(r.body.clone())?.weapon_instance_id,None,explorer).await?,
         1955 => {
             gather(
                 &mut tx,

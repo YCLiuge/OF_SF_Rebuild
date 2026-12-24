@@ -56,7 +56,10 @@ export async function render({ body, draft, navigate, signal }) {
                         sender: b.sender || '区服管理',
                         body: b.body,
                         days: Math.round((b.expires - b.issued) / 86400) || 30,
-                        rewards: (b.rewards || []).map(r => ({ id: r.item, name: names[r.item] || `物品 ${r.item}`, quantity: r.quantity })),
+                        rewards: (b.rewards || []).map(r => ({
+                          id: r.item, name: names[r.item] || `物品 ${r.item}`,
+                          maximum: res.item_maximums?.[r.item], quantity: r.quantity,
+                        })),
                       };
                       navigate('mail');
                     },

@@ -10,7 +10,26 @@ struct Grant{source:String,user:String,purpose:String,answer:Option<[u8;32]>,exp
 #[derive(Default)]
 pub struct Challenges(Mutex<HashMap<String,Grant>>);
 
-pub fn source(header:&str,key:&[u8;32],path:&str,body:&[u8])->Option<String>{
+pub struct VerifiedSource {
+    pub(super) bucket: String,
+    pub(super) individual: Option<[u8; 32]>,
+}
+
+// Both supported gateways attest their socket peer. A local relay identifies
+// the whole relay, even though its signed bucket must still bind the CAPTCHA.
+fn individual(key: &[u8; 32], bucket: &str) -> Option<[u8; 32]> {
+    use std::net::{Ipv4Addr, Ipv6Addr};
+    let value: [u8; 32] = hex::decode(bucket).ok()?.try_into().ok()?;
+    for ip in [Ipv4Addr::LOCALHOST.octets().as_slice(), Ipv6Addr::LOCALHOST.octets().as_slice()] {
+        let mut h = Hmac::<Sha256>::new_from_slice(key).ok()?;
+        h.update(b"limit-source\0");
+        h.update(ip);
+        if h.verify_slice(&value).is_ok() { return None; }
+    }
+    Some(value)
+}
+
+pub fn source(header:&str,key:&[u8;32],path:&str,body:&[u8])->Option<VerifiedSource>{
     let mut fields=header.split('.');
     let time=fields.next()?;let source=fields.next()?;let mac=fields.next()?;
     if fields.next().is_some() || source.len()!=64 || !source.bytes().all(|b|b.is_ascii_hexdigit()) || mac.len()!=64{return None}
@@ -19,7 +38,37 @@ pub fn source(header:&str,key:&[u8;32],path:&str,body:&[u8])->Option<String>{
     let digest=Sha256::digest(body);
     let data=format!("OF-SF-account-rate/1\nPOST\n{path}\n{digest:x}\n{time}\n{source}");
     let mut h=Hmac::<Sha256>::new_from_slice(key).ok()?;h.update(data.as_bytes());h.verify_slice(&hex::decode(mac).ok()?).ok()?;
-    Some(source.into())
+    let individual=if path=="/local/v1/accounts/register"{individual(key,source)}else{None};
+    Some(VerifiedSource{bucket:source.into(),individual})
+}
+
+#[cfg(test)]
+#[test]
+fn registration_classifies_authenticated_proxy_buckets_without_changing_challenges() {
+    use std::net::{Ipv4Addr, Ipv6Addr};
+    let key = [7; 32];
+    for (ip, shared) in [
+        (Ipv4Addr::LOCALHOST.octets().to_vec(), true),
+        (Ipv6Addr::LOCALHOST.octets().to_vec(), true),
+        (Ipv4Addr::new(192, 0, 2, 1).octets().to_vec(), false),
+    ] {
+        let mut h = Hmac::<Sha256>::new_from_slice(&key).unwrap();
+        h.update(b"limit-source\0");
+        h.update(&ip);
+        let bucket = hex::encode(h.finalize().into_bytes());
+        let path = "/local/v1/accounts/register";
+        let body = b"{}";
+        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+        let digest = Sha256::digest(body);
+        let data = format!("OF-SF-account-rate/1\nPOST\n{path}\n{digest:x}\n{stamp}\n{bucket}");
+        let mut h = Hmac::<Sha256>::new_from_slice(&key).unwrap();
+        h.update(data.as_bytes());
+        let header = format!("{stamp}.{bucket}.{}", hex::encode(h.finalize().into_bytes()));
+        let verified = source(&header, &key, path, body).unwrap();
+        assert_eq!(verified.bucket, bucket);
+        assert_eq!(verified.individual.is_none(), shared);
+        assert!(source(&header, &key, path, b"changed").is_none());
+    }
 }
 impl Challenges{
     fn put(&self,source:&str,user:&str,purpose:&str,answer:Option<[u8;32]>)->Result<String>{

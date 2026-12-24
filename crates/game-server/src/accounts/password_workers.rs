@@ -11,6 +11,10 @@ pub(super) struct PasswordWorkers {
     queue_limit: usize,
 }
 impl PasswordWorkers {
+    pub(super) fn capacity(&self) -> usize {
+        self.limit
+    }
+
     pub(super) fn configured() -> anyhow::Result<Self> {
         let limit = match std::env::var("OFSF_PASSWORD_JOBS") {
             Ok(value) => value.parse::<NonZeroUsize>()?.get(),

@@ -209,7 +209,7 @@ pub(super) async fn upgrade(
         total = total.saturating_add(material.star).min(max);
     }
     poster.star = total;
-    let character = actors
+    let mut character: Vec<_> = actors
         .into_values()
         .filter(|c| {
             c.character_id == poster.wearer_id
@@ -219,6 +219,9 @@ pub(super) async fn upgrade(
                     .any(|s| s.poster_id == key)
         })
         .collect();
+    let refs = poster_compat::referenced(character.iter()).collect();
+    let worn = items(tx, uid, true, &refs).await?;
+    poster_compat::mask(&mut character, &poster_compat::omitted(worn.values()));
     let ids: Vec<_> = consume.into_iter().map(i64::from).collect();
     sqlx::query("WITH removed AS (DELETE FROM of_native_econ_items WHERE uid=$1 AND instance AND item_key=ANY($2))
         INSERT INTO of_native_econ_removed(uid,instance,item_key) SELECT $1,true,unnest($2::bigint[]) ON CONFLICT DO NOTHING")

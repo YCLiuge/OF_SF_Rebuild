@@ -1,5 +1,7 @@
 use super::*;
 use std::{collections::HashSet, sync::LazyLock};
+mod posters;
+pub(crate) use posters::SentPosters;
 
 pub(super) const FURNITURE: u32 = 100000040;
 pub(super) fn panel(id: u32) -> bool {
@@ -21,15 +23,17 @@ pub(crate) fn menu(main: &mut pb::PlayerMainDataRsp, tutorial: bool) {
 }
 pub(super) fn publish(
     peer: &Peer,
-    items: Vec<pb::ItemDetail>,
+    mut items: Vec<pb::ItemDetail>,
     tutorial: bool,
     initial: bool,
-) -> io::Result<()> {
+) -> io::Result<SentPosters> {
+    // Project before splitting poster pages and recording their replay keys.
+    roster::inventory_view(&mut items, &peer.resource_version);
     let mut indices = HashMap::new();
     let mut groups = Vec::<Vec<_>>::new();
     for item in items {
         if let Some(m) = &item.main_item {
-            if tutorial && panel(m.item_id) {
+            if !economy::poster_compat::deliver(&item) || (tutorial && panel(m.item_id)) {
                 continue;
             }
             let group = indices.entry(m.item_tag).or_insert_with(|| {
@@ -49,12 +53,19 @@ pub(super) fn publish(
         let target = 80usize.saturating_sub(groups.len()).max(1);
         batch = batch.max(groups.iter().map(Vec::len).sum::<usize>().div_ceil(target));
     }
-    for group in groups {
+    let mut sent = SentPosters::default();
+    for mut group in groups {
+        if initial && !tutorial && group.first().and_then(|d| d.main_item.as_ref()).is_some_and(|i| i.item_tag == 5) {
+            if let Some((page, keys)) = posters::split(&mut group, economy::plain_poster) {
+                send(peer, 1406, 0, page)?;
+                sent = keys;
+            }
+        }
         for items in group.chunks(batch) {
             part(peer, items)?
         }
     }
-    Ok(())
+    Ok(sent)
 }
 fn part(peer: &Peer, items: &[pb::ItemDetail]) -> io::Result<()> {
     let packet = pb::PackNotice {
@@ -75,11 +86,12 @@ fn part(peer: &Peer, items: &[pb::ItemDetail]) -> io::Result<()> {
     part(peer, a)?;
     part(peer, b)
 }
-pub(super) async fn replay(pool: &PgPool, peer: &Peer, tutorial: bool) -> io::Result<()> {
+pub(super) async fn replay(pool: &PgPool, peer: &Peer, tutorial: bool, sent: SentPosters) -> io::Result<()> {
     let mut items = economy::inventory(pool, i64::from(peer.player.uid))
         .await
         .map_err(io::Error::other)?;
     let reserved=crate::housing::reserved(pool,i64::from(peer.player.uid)).await.map_err(io::Error::other)?;
     crate::housing::add_reserved(&mut items,&reserved);
-    publish(peer, items, tutorial, false)
+    sent.retain_changes(&mut items);
+    publish(peer, items, tutorial, false).map(|_| ())
 }

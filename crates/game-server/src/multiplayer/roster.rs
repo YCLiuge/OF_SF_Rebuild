@@ -1,4 +1,6 @@
 use super::*;
+use crate::profile::roster::{explorer_enabled, EXPLORER};
+
 fn starter() -> &'static HashMap<u32, pb::Character> {
     static START: OnceLock<HashMap<u32, pb::Character>> = OnceLock::new();
     START.get_or_init(|| {
@@ -10,10 +12,54 @@ fn starter() -> &'static HashMap<u32, pb::Character> {
             .collect()
     })
 }
-pub(super) async fn avatar(
+// An explicit choice requires support on the selecting socket. With no
+// choice, an older client may have logged in with a repaired party while
+// the saved leader remains the optional explorer. Use the live leader then
+// and still look up the owner's real character, never a relabelled copy.
+fn selection(
+    id: u32,
+    explicit: bool,
+    label: &str,
+    live_lead: impl FnOnce() -> Option<u32>,
+) -> Option<u32> {
+    if id != EXPLORER || explorer_enabled(label) {
+        return Some(id);
+    }
+    if explicit {
+        return None;
+    }
+    live_lead().filter(|&lead| lead != 0 && lead != EXPLORER)
+}
+
+#[test]
+fn explorer_selection_obeys_the_session_without_modifying_the_saved_party() {
+    let no_lookup = || -> Option<u32> { panic!("unexpected scene read") };
+    for label in ["", "5099-03-01-06-20-14"] {
+        assert_eq!(selection(EXPLORER, true, label, no_lookup), None);
+        assert_eq!(selection(EXPLORER, false, label, || Some(101002)), Some(101002));
+        assert_eq!(selection(EXPLORER, false, label, || Some(EXPLORER)), None);
+        assert_eq!(selection(EXPLORER, false, label, || None), None);
+        assert_eq!(selection(101001, true, label, no_lookup), Some(101001));
+    }
+    for explicit in [false, true] {
+        assert_eq!(selection(EXPLORER, explicit, "5099-03-01-06-20-13", no_lookup), Some(EXPLORER));
+    }
+}
+
+pub(super) async fn selected(
+    tx: &mut Tx<'_>,
+    scene: &Scene,
+    peer: &Peer,
+    requested: u32,
+) -> Result<Option<pb::Character>> {
+    avatar(tx, i64::from(peer.player.uid), requested, Some((scene, peer))).await
+}
+
+async fn avatar(
     tx: &mut Tx<'_>,
     uid: i64,
     requested: u32,
+    selecting: Option<(&Scene, &Peer)>,
 ) -> Result<Option<pb::Character>> {
     let (party, profile): (Option<Vec<u8>>, Option<Vec<u8>>) =
         sqlx::query_as("SELECT party,main_snapshot FROM of_native_players WHERE uid=$1")
@@ -32,6 +78,17 @@ pub(super) async fn avatar(
     } else {
         101001
     };
+    // Read existing members verbatim. Their appearance is projected only
+    // when the recipient of the team snapshot or update is known.
+    let id = if let Some((scene, peer)) = selecting {
+        let live_lead = || Some(scene.actor_snapshot(peer)?.team?.char1?.char_id);
+        let Some(id) = selection(id, requested != 0, &peer.resource_version, live_lead) else {
+            return Ok(None);
+        };
+        id
+    } else {
+        id
+    };
     let item: Option<Vec<u8>> = sqlx::query_scalar(
         "SELECT payload FROM of_native_econ_characters WHERE uid=$1 AND character_id=$2",
     )
@@ -40,7 +97,8 @@ pub(super) async fn avatar(
     .fetch_optional(&mut **tx)
     .await?;
     if let Some(b) = item {
-        Ok(Some(pb::Character::decode(b.as_slice())?))
+        let character = pb::Character::decode(b.as_slice())?;
+        Ok((character.character_id == id).then_some(character))
     } else if let Some(b) = profile {
         Ok(pb::PlayerMainDataRsp::decode(b.as_slice())?
             .characters
@@ -148,7 +206,7 @@ impl Teams {
                     .context("missing starter team member")?
                     .clone()
             } else {
-                avatar(tx, uid, cid)
+                avatar(tx, uid, cid, None)
                     .await?
                     .context("missing imported team member")?
             };

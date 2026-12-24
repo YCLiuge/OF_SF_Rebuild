@@ -366,6 +366,16 @@ impl Catalog {
         let active = run.info.challenge_end_time != 0
             && (0..c.courses.len() as i32).contains(&run.info.current_stage_index);
         let index = run.info.current_stage_index as usize;
+        // A reconnect can resume a saved checkpoint without sending a new
+        // 2705. Keep the run intact until a compatible session resumes it.
+        if active && matches!(q.msg_id, 2707 | 2709)
+            && matches!(run.phase.as_str(), "entered" | "fighting")
+            && run.info.stage_infos.get(index).and_then(|s| s.teams.last())
+                .is_some_and(|team| team.characters.iter()
+                    .any(|&id| !crate::profile::roster::available(id, &p.resource_version)))
+        {
+            return Ok(bad(470));
+        }
         let mut changed = true;
         let result = match q.msg_id {
             2701 => {
@@ -430,6 +440,9 @@ impl Catalog {
             }
             2705 => {
                 let r = pb::BossRushEnterStageReq::decode(q.body.clone())?;
+                if r.characters.iter().any(|&id| !crate::profile::roster::available(id, &p.resource_version)) {
+                    return Ok(bad(3));
+                }
                 if !active {
                     return Ok(bad(471));
                 };

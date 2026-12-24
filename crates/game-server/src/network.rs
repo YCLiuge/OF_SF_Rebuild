@@ -374,6 +374,9 @@ impl Peer {
         if self.draining.load(Ordering::Acquire) {
             return Ok(false);
         }
+        let Some(body) = crate::profile::roster::peer_packet(msg_id, &self.resource_version, body)? else {
+            return Ok(false);
+        };
         if msg_id == 1010 {
             if self.draining.swap(true, Ordering::AcqRel) {
                 return Ok(false);
@@ -449,6 +452,14 @@ fn version_label(mut label: String) -> Arc<str> {
         label.truncate(end);
     }
     Arc::from(label.as_str())
+}
+
+fn resource_label(label: String, opted_in: bool) -> Arc<str> {
+    if !opted_in && crate::profile::roster::explorer_enabled(&label) {
+        // Restored PC, but without the optional explorer.
+        return Arc::from("5072-07-23-21-41-38");
+    }
+    version_label(label)
 }
 
 fn recover_initial_roster(os: &str) -> bool {
@@ -778,7 +789,7 @@ async fn gameplay<R: GameRuntime, S: AsyncRead + Unpin>(
             let request =
                 PlayerLoginReq::decode(packet.body).map_err(|_| io::ErrorKind::InvalidData)?;
             peer.client_version = version_label(request.client_version);
-            peer.resource_version = version_label(request.resource_version);
+            peer.resource_version = resource_label(request.resource_version, peer.player.explorer);
             peer.recover_initial_roster = recover_initial_roster(&request.os_name);
             let (scene, channel) =
                 timeout_at(deadline, runtime.login_location(peer, request.is_reconnect)).await??;

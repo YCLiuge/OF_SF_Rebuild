@@ -1,4 +1,5 @@
 use super::*;
+use crate::profile::roster;
 use messages::{ActorRecord, MotionFrame, MovementActor, MovementNotice, Record, RecordReq};
 mod idle;
 pub(super) use idle::LastRecord;
@@ -10,7 +11,7 @@ impl Scene {
         let (key, room) = cursor.location.as_ref().ok_or_else(gone)?;
         let uid = peer.player.uid;
         let team = peer.room_team();
-        let (lead_id, projection, previous) = {
+        let (lead_id, ids, previous) = {
             let room = room.lock().unwrap();
             let member = room.members.get(&uid).ok_or_else(gone)?;
             let matching = member
@@ -28,7 +29,7 @@ impl Scene {
                 .char_id;
             (
                 lead_id,
-                crate::profile::roster::LegacyTeam::new(party),
+                roster::LegacyTeam::ids(party),
                 matching.and_then(LastRecord::window),
             )
         };
@@ -39,13 +40,15 @@ impl Scene {
         let mut has_lead = false;
         let mut casts = 0u32;
         let (mut new_position, mut new_rotation) = (None, None);
-        let mut may_need_projection = projection.changes() || record.actors.len() > 1;
+        let mut explorer = ids.contains(&roster::EXPLORER);
+        let mut legacy_only = ids.iter().copied().any(roster::hidden);
         // A single recorder can contain more than one sample for the same
         // character. Resolve each axis of the pose from its latest sample.
         for actor in record.actors.into_iter().rev() {
             let actor = ActorRecord::decode(actor).map_err(bad)?;
-            may_need_projection |= crate::profile::roster::hidden(actor.char_id);
             if actor.char_id != lead_id {
+                explorer |= actor.char_id == roster::EXPLORER;
+                legacy_only |= roster::hidden(actor.char_id);
                 continue;
             }
             // Count the controlled character only. Other party members can
@@ -98,8 +101,17 @@ impl Scene {
             crate::telemetry::oversized_recorder(uid);
             return Ok(());
         }
-        let projected = if may_need_projection {
-            crate::profile::roster::movement(&raw, &projection).map(|data| data.map(make_notice))
+        // A restored client can see the nine original IDs alongside the optional
+        // explorer. Both projections start from the same immutable recorder.
+        let ordinary = if explorer {
+            roster::movement(&raw, &roster::LegacyTeam::from_ids(ids, true))
+                .map_err(bad)?.map(make_notice)
+        } else {
+            None
+        };
+        let projected = if legacy_only {
+            roster::movement(&raw, &roster::LegacyTeam::from_ids(ids, false))
+                .map(|data| data.map(make_notice))
         } else {
             Ok(None)
         };
@@ -121,7 +133,7 @@ impl Scene {
             }
             Err(_) => None,
         };
-        let revision = room.history.revision();
+        let revision = room.history.audience_revision();
         let member = room.members.get_mut(&uid).ok_or_else(gone)?;
         let lead = member
             .view
@@ -139,16 +151,12 @@ impl Scene {
         }
         let recipients = if echo_only {
             // The sender's own timing and legacy projection are unchanged.
-            let frame = if restored {
-                &notice
-            } else {
-                legacy.as_ref().unwrap_or(&notice)
-            };
+            let frame = fanout::select(peer, restored, &notice, ordinary.as_ref(), legacy.as_ref());
             frame.offer(peer);
             crate::telemetry::idle_echo(uid);
             1
         } else {
-            room.offer_views(team, None, &notice, legacy.as_ref())
+            room.offer_views(team, None, &notice, ordinary.as_ref(), legacy.as_ref())
         };
         drop(room);
         if key.0 == 1 && cursor.instance.is_none() {

@@ -1,5 +1,7 @@
 mod hot_paths;
+mod explorer;
 mod idle;
+mod poster_hud;
 mod visibility;
 
 use super::*;
@@ -34,6 +36,7 @@ pub(super) fn peer(uid: u32, generation: u64, channel: u32) -> (Peer, TestOutbox
             name: format!("native {uid}"),
             registered_at: 1,
             epoch: 1,
+            explorer: false,
             timezone: 0,
             scene: 9999,
             channel,

@@ -19,6 +19,9 @@ fn render<'a>(
     let status = if end > 0 && start > end { 3 } else { 1 };
     if status == 1 {
         for detail in items {
+            if kind == 1405 && !super::poster_compat::deliver(detail) {
+                continue;
+            }
             let Some(info) = detail.main_item.as_ref() else {
                 continue;
             };

@@ -375,6 +375,7 @@ mod tests {
                     name: "test".into(),
                     registered_at: 1,
                     epoch: 1,
+                    explorer: false,
                     timezone: 0,
                     scene: 9999,
                     channel: 1,

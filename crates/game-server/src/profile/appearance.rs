@@ -64,13 +64,37 @@ pub(super) fn overlay(row:&sqlx::postgres::PgRow,main:&mut pb::PlayerMainDataRsp
     if let Some(raw)=row.get::<Option<Vec<u8>>,_>("party"){main.team=Some(pb::Team::decode(raw.as_slice()).map_err(io::Error::other)?);}
     Ok(())
 }
+// An older client can echo the visible team on login. Preserve the saved
+// explorer and its badge until the player chooses a different lineup.
+fn projected_echo(main: &mut pb::PlayerMainDataRsp, requested: pb::Team, label: &str) -> bool {
+    if roster::explorer_enabled(label)
+        || !main.team.is_some_and(|t| [t.char1, t.char2, t.char3].contains(&roster::EXPLORER))
+    {
+        return false;
+    }
+    roster::main_view(main, label);
+    main.team == Some(requested)
+}
+
+#[test]
+fn explorer_projected_echo_is_not_a_saved_team_edit() {
+    let mut saved = pb::PlayerMainDataRsp::decode(INTRO).unwrap();
+    saved.team = Some(pb::Team { char1: roster::EXPLORER, char2: 202003, char3: 101002 });
+    let old = pb::Team { char1: 101002, ..Default::default() };
+    let pc = pb::Team { char1: 202003, char2: 101002, char3: 0 };
+    assert!(projected_echo(&mut saved.clone(), old, ""));
+    assert!(projected_echo(&mut saved.clone(), pc, "5099-03-01-06-20-12"));
+    assert!(!projected_echo(&mut saved.clone(), old, "5099-03-01-06-20-12"));
+    assert!(!projected_echo(&mut saved, pc, "5099-03-01-06-20-13"));
+}
+
 async fn team(db:&PgPool,scene:&Scene,p:&Peer,r:&Packet)->io::Result<()>{
     let q=pb::UpdateTeamReq::decode(r.body.clone()).map_err(io::Error::other)?;
     let slots=[q.char1,q.char2,q.char3];
     let members:Vec<_>=slots.into_iter().filter(|v|*v!=0).collect();
     let fail=|status|send(p,1642,r.packet_id,pb::UpdateTeamRsp{status});
     if q.char1==0 || (q.char2!=0 && (q.char1==q.char2 || q.char2==q.char3)) || q.char1==q.char3 || scene.location(p).is_none(){return fail(3)}
-    if !roster::restored(&p.resource_version) && members.iter().any(|i|roster::hidden(*i)){return fail(430)}
+    if members.iter().any(|&id|!roster::available(id,&p.resource_version)){return fail(430)}
     let uid=i64::from(p.player.uid);
     let mut tx=db.begin().await.map_err(io::Error::other)?;
     let (raw,saved):(Option<Vec<u8>>,Option<Vec<u8>>)=sqlx::query_as("SELECT main_snapshot,party FROM of_native_players WHERE uid=$1 AND epoch=$2 FOR NO KEY UPDATE")
@@ -86,7 +110,9 @@ async fn team(db:&PgPool,scene:&Scene,p:&Peer,r:&Packet)->io::Result<()>{
     }
     if !members.iter().all(|i|main.characters.iter().any(|c|c.character_id==*i)){return fail(430)}
     let party=pb::Team{char1:q.char1,char2:q.char2,char3:q.char3};
-    let previous=saved.as_deref().map(pb::Team::decode).transpose().map_err(io::Error::other)?.or(main.team).map_or(0,|t|t.char1);
+    main.team=saved.as_deref().map(pb::Team::decode).transpose().map_err(io::Error::other)?.or(main.team);
+    let previous=main.team.map_or(0,|t|t.char1);
+    if projected_echo(&mut main,party,&p.resource_version){return fail(1)}
     main.team=Some(party);
     let items=crate::economy::gear::team_inventory(&mut tx,uid,&main).await.map_err(io::Error::other)?;
     let mut fresh=Scene::appearance(&main,&items).team.unwrap_or_default();

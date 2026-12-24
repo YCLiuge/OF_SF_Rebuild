@@ -246,7 +246,7 @@ async fn serve_one(
                 Ok(v) if path=="/local/v1/accounts/claim-gift"=>crate::accounts::gifts::claim(&rt.accounts.pool,&rt.scene,v).await.unwrap_or_else(|Failure(code,why)|(code,json!({"error":why}))),
                 Ok(v)=>{
                     let action=&path["/local/v1/accounts/".len()..];
-                    match rt.accounts.request(action,v,source.as_deref()).await {
+                    match rt.accounts.request(action,v,source.as_ref()).await {
                         Ok((code,mut reply))=>{
                             if matches!(action,"login"|"register") && reply.get("ticket").is_some(){
                                 reply["plaza_scenery"]=crate::management::calendar::client_scenery();

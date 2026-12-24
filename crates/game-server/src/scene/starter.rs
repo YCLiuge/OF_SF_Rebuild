@@ -233,7 +233,7 @@ impl Scene {
                 Item::Outfit(i) => (false,i.outfit_id),
                 Item::Weapon(i) => (true,i.instance_id),
                 Item::Armor(i) => (true,i.instance_id),
-                Item::Poster(i) => (true,i.instance_id),
+                Item::Poster(i) if !crate::economy::poster_compat::blocked(i.poster_id) => (true,i.instance_id),
                 Item::Inscription(i) => (false,i.inscription_id),
                 _ => continue,
             };

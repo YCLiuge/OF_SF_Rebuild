@@ -14,8 +14,15 @@ pub(crate) mod blessing;
 pub(crate) mod admin;
 pub(crate) use banners::prepare_recruit_policy;
 mod catalog;
+pub(crate) mod explorer;
 pub(crate) fn item_tag(id: u32) -> Result<Option<i32>, sqlx::Error> {
     Ok(catalog::get()?.items.get(&id).map(|item| item.tag))
+}
+// A 1406 entry carries only PosterInstance. The client derives the omitted
+// item type and quality from its table, so only canonical rows are eligible.
+pub(crate) fn plain_poster(id: u32, quality: u32) -> bool {
+    catalog::get().is_ok_and(|c| c.items.get(&id).is_some_and(|t| t.tag == 5 && t.quality == quality))
+        && equipment::get().is_ok_and(|c| c.poster_stars.get(&id).is_some_and(|s| s.contains(&1)))
 }
 pub use banners::import_recruit_policy;
 pub use shop::event_policy_changed;
@@ -41,6 +48,7 @@ pub(crate) use shop::{offer_login_peer,sign_heartbeat};
 #[cfg(test)]
 use shop::staged_login;
 mod equipment;
+pub(crate) mod poster_compat;
 pub(crate) use equipment::wearable_system;
 pub(crate) fn preferred_weapon_type(actor: u32) -> Option<u32> {
     equipment::get().ok()?.preferred_weapon_type(actor)
@@ -245,7 +253,7 @@ pub async fn owned_item_ids(pool: &PgPool, uid: i64) -> Result<Vec<u32>, sqlx::E
         ids.extend(recruit::starter_roster()?);
     }
     tx.commit().await?;
-    Ok(ids.into_iter().collect())
+    Ok(ids.into_iter().filter(|id| !poster_compat::blocked(*id)).collect())
 }
 
 struct Letter {
@@ -302,20 +310,27 @@ pub(crate) async fn operation_session(tx: &mut Tx<'_>, uid: i64, epoch: i64) -> 
         .bind(uid).bind(epoch).fetch_one(&mut **tx).await
 }
 
-pub async fn handle(
+#[cfg(test)]
+async fn handle(pool: &PgPool, uid: i64, session: &str, msg: u32, packet: u32, body: &[u8])
+    -> Result<Option<Frames>, sqlx::Error> {
+    handle_session(pool, uid, session, msg, packet, body, "").await
+}
+
+pub async fn handle_session(
     pool: &PgPool,
     uid: i64,
     session: &str,
     msg: u32,
     packet: u32,
     body: &[u8],
+    resource: &str,
 ) -> Result<Option<Frames>, sqlx::Error> {
     if matches!(msg,2585|2587){return blessing::handle(pool,uid,session,msg,packet,body).await.map(Some)}
     if matches!(
         msg,
         1959 | 1985 | 2101 | 2121 | 2131 | 2133 | 2135 | 2151 | 2309 | 2635 | 2637 | 3001 | 4519
     ) {
-        return shop::gifts::handle(pool, uid, session, msg, packet, body).await;
+        return shop::gifts::handle(pool, uid, session, msg, packet, body, resource).await;
     }
     if matches!(msg, 1675 | 1677) {
         return shop::handle(pool, uid, session, msg, packet, body)
@@ -436,7 +451,7 @@ pub async fn handle(
                         // Discard any partial batch before returning a business failure.
                         tx.rollback().await?;
                         let failed = OperateMailsRsp {
-                            status: 12,
+                            status: if reply.status == 1350 { 1350 } else { 12 },
                             operate_type: request.operate_type,
                             ..Default::default()
                         };

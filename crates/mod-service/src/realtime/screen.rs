@@ -113,6 +113,7 @@ impl Room {
         match action {
             "create" => fields.push("placement"),
             "resize" => fields.push("width"),
+            "move" => fields.extend(["x", "y", "z"]),
             "setVideo" => fields.extend(["bvid", "page"]),
             "setLive" => fields.push("roomId"),
             "seek" => fields.push("positionMs"),
@@ -172,6 +173,12 @@ impl Room {
             }
             match action {
                 "remove" => next.player = None,
+                "move" => {
+                    if !move_screen(&mut state.placement, payload)? {
+                        // A repeated tap acknowledgement must not generate room traffic.
+                        return Ok(json!({ "screen": self.screen.snapshot(&self.name) }));
+                    }
+                }
                 "resize" => {
                     if !number(&payload["width"], 0.1, 100.0) {
                         return Err(Fault(
@@ -254,6 +261,49 @@ impl Room {
         self.viewers.watch(&session.peer);
         self.viewers.broadcast(&line, &self.bytes);
         Ok(json!({ "screen": snapshot }))
+    }
+}
+
+/// Clients compute local right/up from yaw. Accept only a short translation
+/// and retain all media state (including the monotonic playback clock).
+fn move_screen(placement: &mut Value, request: &Value) -> Result<bool, Fault> {
+    let mut distance2 = 0.0;
+    for axis in ["x", "y", "z"] {
+        let Some(value) = request[axis].as_f64().filter(|n| (-100_000.0..=100_000.0).contains(n)) else {
+            return Err(Fault("bad_screen", "Expected bounded XYZ coordinates"));
+        };
+        let old = placement[axis].as_f64().ok_or(Fault("bad_screen", "Missing previous position"))?;
+        distance2 += (value - old).powi(2);
+    }
+    if distance2 > 1.0 {
+        return Err(Fault("bad_screen", "Move at most one world unit per adjustment"));
+    }
+    if distance2 == 0.0 {
+        return Ok(false);
+    }
+    for axis in ["x", "y", "z"] {
+        placement[axis] = request[axis].clone();
+    }
+    Ok(true)
+}
+
+#[cfg(test)]
+#[test]
+fn move_screen_keeps_rotation_size_and_rejects_partial_or_large_offsets() {
+    let mut position = json!({"x": 0.0, "y": 2.0, "z": 3.0, "yaw": 90.0, "width": 5.0});
+    let delta = json!({"x": 0.0, "y": 2.1, "z": 2.9});
+    assert!(move_screen(&mut position, &delta).unwrap());
+    let after = json!({"x": 0.0, "y": 2.1, "z": 2.9, "yaw": 90.0, "width": 5.0});
+    assert_eq!(position, after);
+    assert!(!move_screen(&mut position, &delta).unwrap());
+    for invalid in [
+        json!({"x": 0, "y": 2}),
+        json!({"x": 1, "y": 3, "z": 3}),
+        json!({"x": "0", "y": 2, "z": 3}),
+        json!({"x": 0, "y": 2, "z": 100001}),
+    ] {
+        assert!(move_screen(&mut position, &invalid).is_err());
+        assert_eq!(position, after);
     }
 }
 

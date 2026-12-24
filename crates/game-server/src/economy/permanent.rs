@@ -86,6 +86,9 @@ async fn mail(
     ));
     Ok(())
 }
+fn warehouse_ids() -> impl Iterator<Item = u32> {
+    STOCK.ids.iter().copied().filter(|id| !super::poster_compat::blocked(*id))
+}
 async fn warehouse(tx: &mut Tx<'_>, uid: i64) -> Result<Result<Frames, i32>, sqlx::Error> {
     let mut changed = match roster(tx, uid).await? {
         Ok(p) => p,
@@ -99,12 +102,12 @@ async fn warehouse(tx: &mut Tx<'_>, uid: i64) -> Result<Result<Frames, i32>, sql
     let cfg = catalog::get()?;
     let mut overflow = vec![];
     let required = actors::requirements(tx, uid).await?;
-    let keys: Vec<_> = STOCK.ids.iter().chain(required.keys()).map(|id| i64::from(*id)).collect();
+    let keys: Vec<_> = warehouse_ids().chain(required.keys().copied()).map(i64::from).collect();
     let mut bag = Trade::load(tx, uid, &keys).await?;
     if let Err(status) = actors::ensure_tokens(&mut bag, &required) {
         return Ok(Err(status));
     }
-    for &id in &STOCK.ids {
+    for id in warehouse_ids() {
         if required.contains_key(&id) {
             continue;
         }

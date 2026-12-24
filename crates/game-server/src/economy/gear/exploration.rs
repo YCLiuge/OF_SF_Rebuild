@@ -51,6 +51,10 @@ pub(crate) async fn wear_exploration(
         }
         _ => return Ok(None),
     };
+    // A temporary-pack deposit cannot take an instance from another actor.
+    if *wearer != 0 && *wearer != cid {
+        return Ok(None);
+    }
     let previous = *slot;
     let mut changed = vec![];
     if previous != 0 && previous != key {

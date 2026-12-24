@@ -3,7 +3,7 @@ use super::*;
 use anyhow::Result;
 use std::collections::BTreeMap;
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub(super) struct Track {
     breaks: Vec<u32>,
     medals: Vec<[u32; 5]>,
@@ -17,6 +17,19 @@ struct Award {
 }
 
 impl Track {
+    pub(super) fn explorer(&self) -> Self {
+        use crate::economy::explorer::{MEDAL, SHARD};
+        let mut result = self.clone();
+        for step in &mut result.medals {
+            step[0] = super::world::explorer_goal(step[0]);
+            step[3] = MEDAL;
+        }
+        for step in &mut result.tiers {
+            step[2] = MEDAL;
+            if step[4] == 31101 { step[4] = SHARD; }
+        }
+        result
+    }
     fn earned(&self, item: u32, claimed: &[u32]) -> i64 {
         // Sum catalog rows, never duplicate saved claims or the same medal
         // observed in both the inventory and the persistent achievement log.

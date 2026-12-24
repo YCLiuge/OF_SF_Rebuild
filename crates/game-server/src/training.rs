@@ -34,7 +34,8 @@ impl Reply{
 impl Training{
     pub fn load(root:&Path)->Result<Self>{
         let load=|name:&str|->Result<Value>{Ok(serde_json::from_slice(&std::fs::read(root.join("data").join(name))?)?)};
-        let data=load("Character.json")?;let items=table(&load("Item.json")?,"item")?;
+        let data=crate::economy::explorer::characters(load("Character.json")?)?;
+        let items=table(&crate::economy::explorer::items(load("Item.json")?)?,"item")?;
         let mut books=[0;3];
         for (i,book) in books.iter_mut().enumerate(){*book=items[&(190+i as u32)]["relate_i_d"].as_i64().context("XP book")?;}
         let starter=pb::PlayerMainDataRsp::decode(include_bytes!("../content/starter-main.pb").as_slice())?.characters.into_iter().map(|c|(c.character_id,c)).collect();

@@ -39,7 +39,7 @@ pub(super) fn load(path: &Path, config: &Value) -> Result<(), sqlx::Error> {
         serde_json::from_slice(&std::fs::read(path.join("data").join(name))?)
             .map_err(|_| invalid("invalid recruitment catalog"))
     };
-    let chars = load("Character.json")?;
+    let chars = super::explorer::characters(load("Character.json")?)?;
     let mut stack_ids = BTreeSet::from([107]);
     let mut repeat_items = Map::new();
     for c in chars["character"]["datas"]
@@ -235,6 +235,28 @@ pub(super) async fn gift_characters(
     quantity: i64,
     box_gift: bool,
 ) -> Result<Result<(Vec<ItemDetail>, Vec<ItemDetail>), i32>, sqlx::Error> {
+    // Generic codes, recruit boxes and the all-characters preset never mint
+    // an optional explorer. Only claim_explorer can issue its blueprint.
+    if id == crate::profile::roster::EXPLORER {
+        return Ok(Err(12));
+    }
+    deliver_characters(tx, uid, id, quantity, box_gift).await
+}
+
+pub(super) async fn claim_explorer(
+    tx: &mut Tx<'_>,
+    uid: i64,
+) -> Result<Result<(Vec<ItemDetail>, Vec<ItemDetail>), i32>, sqlx::Error> {
+    deliver_characters(tx, uid, crate::profile::roster::EXPLORER, 1, false).await
+}
+
+async fn deliver_characters(
+    tx: &mut Tx<'_>,
+    uid: i64,
+    id: u32,
+    quantity: i64,
+    box_gift: bool,
+) -> Result<Result<(Vec<ItemDetail>, Vec<ItemDetail>), i32>, sqlx::Error> {
     let rules = RULES
         .get()
         .ok_or_else(|| invalid("recruitment catalog not loaded"))?;
@@ -266,6 +288,9 @@ pub(super) async fn gift_characters(
         .transpose()?
         .or_else(|| fresh.then(|| rules.roster.get(&id).cloned()).flatten())
     {
+        if id == crate::profile::roster::EXPLORER {
+            return Ok(Err(891));
+        }
         roster.insert(id, c);
     }
     let high = super::settle::instance_high(tx, uid).await?;

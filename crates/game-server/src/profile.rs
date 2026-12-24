@@ -15,6 +15,7 @@ mod notices;
 mod panels;
 pub use notices::validate_notices;
 pub(crate) use warehouse::menu as configured_menu;
+pub(crate) use warehouse::SentPosters;
 
 const INTRO:&[u8]=include_bytes!("../content/starter-main.pb");
 const PLAZA:&[u8]=include_bytes!("../content/starter-plaza-main.pb");
@@ -36,8 +37,13 @@ fn packets(mut data:&'static [u8])->Vec<Bytes>{
         assert_eq!(&data[..4],&1400u32.to_be_bytes());
         let n=u32::from_be_bytes(data[4..8].try_into().expect("build-time content")) as usize;
         let raw=Bytes::from_static(&data[8..8+n]);
-        let pack=pb::PackNotice::decode(raw.clone()).expect("bundled warehouse");
-        if !pack.is_clear_temp_pack && pack.temp_pack_max_size==0 {result.push(raw)}
+        let mut pack=pb::PackNotice::decode(raw.clone()).expect("bundled warehouse");
+        if !pack.is_clear_temp_pack && pack.temp_pack_max_size==0 {
+            let count=pack.items.len();
+            pack.items.retain(economy::poster_compat::deliver);
+            if pack.items.len()==count {result.push(raw)}
+            else if !pack.items.is_empty() {result.push(pack.encode_to_vec().into())}
+        }
         data=&data[8+n..];
     }
     result
@@ -209,7 +215,11 @@ impl Profiles{
             main.furniture_item_info.sort_by_key(|i|i.item_id);
         }
         roster::main_view(&mut main, &peer.resource_version);
-        let mut actor=Scene::appearance(&main,if unchanged{Scene::starter_inventory(intro)}else{&items});
+        let scene_items=if unchanged{Scene::starter_inventory(intro)}else{&items};
+        if economy::poster_compat::referenced(main.characters.iter()).next().is_some() {
+            economy::poster_compat::mask(&mut main.characters,&economy::poster_compat::omitted(scene_items));
+        }
+        let mut actor=Scene::appearance(&main,scene_items);
         consumables::fill_actor(&mut actor,&main.player_buffs);
         if let Some(team)=&mut actor.team{crate::dungeon::life::apply(team,&row.get::<Vec<i64>,_>("public_downed"));}
         actor.is_birthday=row.get("celebrates");
@@ -221,11 +231,12 @@ impl Profiles{
         let mut notices=notices::load(saved_notices,row.get("native_starter"))?;
         crate::scene::actions::login_notice(pool,uid,row.get("full_teaching"),&mut notices).await.map_err(io::Error::other)?;
         crate::dungeon::bag::restore(pool,peer).await.map_err(io::Error::other)?;
-        if unchanged{
+        let sent_posters=if unchanged{
             for body in if tutorial {&self.intro_packs}else{&self.plaza_packs}{peer.send(1400,0,body.clone())?}
+            SentPosters::default()
         }else{
-            warehouse::publish(peer,items,tutorial,true)?;
-        }
+            warehouse::publish(peer,items,tutorial,true)?
+        };
         let position:Vec<u8>=row.get("position");
         let rotation:Vec<u8>=row.get("rotation");
         for (id,pid,body) in economy::offer_login_peer(pool,peer).await.map_err(io::Error::other)?{
@@ -258,7 +269,7 @@ impl Profiles{
         }
         scene.join_actor_with_device(peer,actor,pose,packet,row.get::<i32,_>("world_chat") as u32,
             (row.get::<Option<i32>,_>("intro_device"),row.get::<Option<Vec<u8>>,_>("intro_overlay"),row.get::<Vec<Vec<u8>>,_>("dungeon_data")))?;
-        scene.start_hud(peer,tutorial)?;
+        scene.start_hud(peer,tutorial,sent_posters)?;
         let pet_limit=economy::pet_capacity(pool,uid).await.map_err(io::Error::other)?;
         notices::publish(&notices,peer,packet,notices::Phase::AfterChat(pet_limit))?;
         if previous_location.is_none(){
@@ -276,7 +287,7 @@ impl Profiles{
     pub async fn ping_hud(&self,pool:&PgPool,scene:&Scene,p:&Peer)->io::Result<()>{
         let (unlock,replay)=scene.ping_hud(p)?;
         if unlock{send(p,1600,0,pb::PlayerUnlockFunctionNotice{status:1,unlock_functions:vec![warehouse::FURNITURE]})?}
-        if replay{warehouse::replay(pool,p,false).await?}
+        if let Some(sent)=replay{warehouse::replay(pool,p,false,sent).await?}
         Ok(())
     }
     pub async fn after_ping(&self,pool:&PgPool,scene:&Scene,p:&Peer,work:&mut crate::network::Heartbeat)->io::Result<()>{
@@ -313,7 +324,7 @@ impl Profiles{
                 let mut ids=economy::owned_item_ids(pool,uid).await.map_err(io::Error::other)?;
                 if tutorial{ids.retain(|k|!warehouse::panel(*k))}
                 send(p,1998,req.packet_id,pb::GetCollectItemIdsRsp{status:1,item_ids:ids})?;
-                if replay{warehouse::replay(pool,p,tutorial).await?}
+                if let Some(sent)=replay{warehouse::replay(pool,p,tutorial,sent).await?}
             }
             1211|1213 => archive(pool,&self.preferences,p,req).await?,
             1513=>{

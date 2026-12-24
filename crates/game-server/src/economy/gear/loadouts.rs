@@ -54,9 +54,67 @@ fn same_slot(old: &pb::EquipmentPreset, new: &pb::EquipmentPreset, id: u32, tag:
     }
 }
 pub(super) enum Request{Edit(Option<pb::EquipmentPreset>),Switch(u32)}
-pub(super) async fn update(tx:&mut Tx<'_>,uid:i64,cid:u32,fresh:bool,req:Request)->Result<ResultFrame,sqlx::Error>{
+// Old clients see wearer_id = 0 for the unavailable explorer. Check both
+// authoritative sources before switching or writing even an inactive preset.
+// A migrated save may have only one of the two ownership markers.
+fn reserved(
+    keys: &BTreeSet<u32>,
+    bag: &BTreeMap<u32, pb::ItemDetail>,
+    hidden: Option<&pb::Character>,
+) -> bool {
+    use crate::profile::roster::EXPLORER;
+    keys.iter().any(|id| match bag.get(id).and_then(kind) {
+        Some((Item::Weapon(w), _, _)) => w.wearer_id == EXPLORER,
+        Some((Item::Armor(a), _, _)) => a.wearer_id == EXPLORER,
+        Some((Item::Poster(p), _, _)) => p.wearer_id == EXPLORER,
+        _ => false,
+    }) || hidden.is_some_and(|c| c.equipment_presets.iter()
+        .filter(|p| p.preset_index == c.in_use_equipment_preset_index)
+        .flat_map(slots)
+        .any(|(id, _)| keys.contains(&id)))
+}
+
+#[test]
+fn explorer_equipped_instances_stay_reserved_after_owner_projection() {
+    use crate::profile::roster::{inventory_view, EXPLORER};
+    let mut bag: BTreeMap<_, _> = [
+        (21, Item::Weapon(pb::WeaponInstance {
+            instance_id: 21, wearer_id: EXPLORER, ..Default::default()
+        })),
+        (31, Item::Armor(pb::ArmorInstance {
+            instance_id: 31, wearer_id: EXPLORER, ..Default::default()
+        })),
+        (51, Item::Poster(pb::PosterInstance { instance_id: 51, wearer_id: EXPLORER, ..Default::default() })),
+    ].into_iter().map(|(id, item)| (id, pb::ItemDetail {
+        main_item: Some(pb::ItemInfo { item: Some(item), ..Default::default() }),
+        ..Default::default()
+    })).collect();
+    let mut visible: Vec<_> = bag.values().cloned().collect();
+    inventory_view(&mut visible, "");
+    assert!(visible.iter_mut().all(|d| *wearer(d).unwrap() == 0));
+    let actor = pb::Character {
+        character_id: EXPLORER, in_use_equipment_preset_index: 1,
+        equipment_presets: vec![pb::EquipmentPreset {
+            preset_index: 1, weapon: 21,
+            armors: vec![pb::ArmorInfo { equip_type: 0, armor_id: 31 }],
+            posters: vec![pb::PosterInfo { poster_index: 0, poster_id: 51 }],
+        }], ..Default::default()
+    };
+    for key in [21, 31, 51] {
+        let requested = BTreeSet::from([key]);
+        assert!(reserved(&requested, &bag, None));
+        // Imported pre-wearer saves can retain only the active preset.
+        *wearer(bag.get_mut(&key).unwrap()).unwrap() = 0;
+        assert!(reserved(&requested, &bag, Some(&actor)));
+    }
+    assert!(!reserved(&BTreeSet::from([22, 32, 52]), &bag, Some(&actor)));
+}
+
+pub(super) async fn update(tx:&mut Tx<'_>,uid:i64,cid:u32,fresh:bool,req:Request,explorer:bool)->Result<ResultFrame,sqlx::Error>{
+    use crate::profile::roster::EXPLORER;
     let switch=matches!(req,Request::Switch(_));
     let failure=||if switch{ResultFrame::new(3,pb::CharacterEquipPresetSwitchRsp::default())}else{ResultFrame::new(3,pb::CharacterEquipUpdateRsp::default())};
+    if !explorer && cid == EXPLORER { return Ok(failure()) }
     let mut actors=roster(tx,uid,fresh).await?;
     let Some(mut actor)=actors.remove(&cid) else{return Ok(failure())};
     if canonical(&mut actor).is_none(){return Ok(failure())}
@@ -72,14 +130,22 @@ pub(super) async fn update(tx:&mut Tx<'_>,uid:i64,cid:u32,fresh:bool,req:Request
     };
     let stored = &actor.equipment_presets[index as usize];
     let mut dest = edited.unwrap_or_else(|| stored.clone());
+    let all_keys=slots(&dest).map(|(id,_)|id).chain(previous.keys().copied())
+        .chain(poster_compat::referenced(actors.values().chain(std::iter::once(&actor)))).collect();
+    let mut bag=items(tx,uid,true,&all_keys).await?;
+    let omitted=poster_compat::omitted(bag.values());
+    poster_compat::restore(stored,&mut dest,&omitted);
     let mut expected:Vec<_>=slots(&dest).collect();
     let mut keys:BTreeSet<_>=expected.iter().map(|(id,_)|*id).collect();
     if keys.len()!=expected.len(){return Ok(failure())}
-    let all_keys=keys.iter().copied().chain(previous.keys().copied()).collect();
-    let mut bag=items(tx,uid,true,&all_keys).await?;
+    if !explorer && reserved(&keys, &bag, actors.get(&EXPLORER)) { return Ok(failure()) }
     let catalog=equipment::get()?;
     let mut obsolete = BTreeSet::new();
     for &(id,k) in &expected{
+        if k==5 && omitted.contains(&id) {
+            if !same_slot(stored,&dest,id,k) {return Ok(failure())}
+            continue;
+        }
         let Some(info) = bag.get(&id).and_then(|v| v.main_item.as_ref()) else {
             // The wire sends the complete preset back when changing one slot.
             // A removed instance in the very same stored slot must not block
@@ -103,6 +169,7 @@ pub(super) async fn update(tx:&mut Tx<'_>,uid:i64,cid:u32,fresh:bool,req:Request
     actor.equipment_presets[index as usize] = dest;
     if !switch && active!=index{
         save_actor(tx,uid,&actor).await?;
+        poster_compat::mask(std::slice::from_mut(&mut actor),&omitted);
         return Ok(ResultFrame::new(1,pb::CharacterEquipUpdateRsp{character:vec![actor],..Default::default()}))
     }
     actor.in_use_equipment_preset_index=index;
@@ -134,6 +201,10 @@ pub(super) async fn update(tx:&mut Tx<'_>,uid:i64,cid:u32,fresh:bool,req:Request
     }
     for c in &changes{save_actor(tx,uid,c).await?;}
     for &key in &changed_items{save_item(tx,uid,key,true,&bag[&key]).await?;}
+    // Only project the response copies, after saving the original presets.
+    poster_compat::mask(&mut changes,&omitted);
+    expected.retain(|(id,_)| !omitted.contains(id));
+    changed_items.retain(|id| !omitted.contains(id));
     let changed_actors=changes.iter().map(|c|c.character_id).collect();
     let mut response=if switch{
         let list=expected.iter().map(|(id,_)|*id).chain(changed_items.iter().copied().filter(|v|!keys.contains(v)))

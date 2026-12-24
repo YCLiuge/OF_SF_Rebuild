@@ -129,6 +129,7 @@ CREATE TABLE IF NOT EXISTS of_native_tickets (
 ALTER TABLE of_native_tickets ADD COLUMN IF NOT EXISTS continued boolean NOT NULL DEFAULT false;
 ALTER TABLE of_native_tickets ADD COLUMN IF NOT EXISTS reconnect_until timestamptz;
 ALTER TABLE of_native_tickets ADD COLUMN IF NOT EXISTS economic_session bigint;
+ALTER TABLE of_native_tickets ADD COLUMN IF NOT EXISTS explorer boolean NOT NULL DEFAULT false;
 -- Restore operation identity for accounts that predate ticket-local lineage.
 UPDATE of_native_tickets t SET economic_session=CASE WHEN t.epoch>p.epoch THEN t.epoch ELSE coalesce(p.economic_session,p.epoch) END
 FROM of_native_players p WHERE t.uid=p.uid AND t.economic_session IS NULL
