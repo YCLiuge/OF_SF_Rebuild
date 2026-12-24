@@ -10,6 +10,7 @@ const REALM: [&str; 2] = ["realm-active", "realm-spare"];
 struct Host<'a> {
     id: &'a str,
     domain: &'a str,
+    operator: &'a str,
     roles: BTreeSet<&'a str>,
 }
 
@@ -74,7 +75,12 @@ fn parse(text: &str) -> Result<Vec<Host<'_>>, String> {
                 return Err(format!("{id}: invalid role {role} for {trust}"));
             }
         }
-        hosts.push(Host { id, domain, roles });
+        hosts.push(Host {
+            id,
+            domain,
+            operator,
+            roles,
+        });
     }
     for (role, required) in [
         ("pg-primary", 1),
@@ -94,6 +100,9 @@ fn parse(text: &str) -> Result<Vec<Host<'_>>, String> {
 #[derive(Default)]
 struct Faults {
     lost: BTreeSet<String>,
+    lost_providers: BTreeSet<String>,
+    controlled: BTreeSet<String>,
+    applicant: Option<String>,
     no_fence: bool,
     no_sync: bool,
 }
@@ -104,11 +113,15 @@ struct Forecast<'a> {
     realm: &'a str,
     voters: usize,
     signers: usize,
+    eligible: usize,
+    controlled_relay: Option<&'a str>,
     rebuild_sync: bool,
 }
 
 fn evaluate<'a>(hosts: &[Host<'a>], faults: &Faults) -> Result<Forecast<'a>, &'static str> {
-    let alive = hosts.iter().filter(|h| !faults.lost.contains(h.domain));
+    let alive = hosts
+        .iter()
+        .filter(|h| !faults.lost.contains(h.domain) && !faults.lost_providers.contains(h.operator));
     let count = |role| alive.clone().filter(|h| h.has(role)).count();
     let first = |role| alive.clone().find(|h| h.has(role)).map(|h| h.id);
     let voters = count("voter");
@@ -140,40 +153,89 @@ fn evaluate<'a>(hosts: &[Host<'a>], faults: &Faults) -> Result<Forecast<'a>, &'s
             return Err(error);
         }
     }
+    // The topology alone says nothing about platform control. Require an
+    // explicit declaration and keep even those relays in the edge trust class.
+    let controlled_relay = alive
+        .clone()
+        .find(|h| h.has("relay") && faults.controlled.contains(h.operator));
+    if !faults.controlled.is_empty() && controlled_relay.is_none() {
+        return Err("no surviving controlled relay");
+    }
+    let eligible = alive
+        .clone()
+        .filter(|h| h.has("signer") && Some(h.operator) != faults.applicant.as_deref())
+        .count();
     Ok(Forecast {
         pg,
         realm,
         voters,
         signers: count("signer"),
+        eligible,
+        controlled_relay: controlled_relay.map(|h| h.id),
         rebuild_sync,
     })
 }
 
-fn run() -> Result<bool, String> {
-    let mut args = env::args().skip(1);
-    let file = args
-        .next()
-        .ok_or("usage: check TOPOLOGY [--lose DOMAIN]... [--no-fence] [--no-sync]")?;
-    let input = fs::read_to_string(file).map_err(|e| e.to_string())?;
-    let hosts = parse(&input)?;
-    let domains: BTreeSet<_> = hosts.iter().map(|h| h.domain).collect();
+fn options(hosts: &[Host<'_>], mut args: impl Iterator<Item = String>) -> Result<Faults, String> {
     let mut faults = Faults::default();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--lose" => {
                 let domain = args.next().ok_or("missing domain after --lose")?;
-                if !domains.contains(domain.as_str()) {
+                if !hosts.iter().any(|h| h.domain == domain) {
                     return Err(format!("unknown domain: {domain}"));
                 }
                 faults.lost.insert(domain);
+            }
+            "--lose-provider" | "--controlled" | "--applicant" => {
+                let operator = args
+                    .next()
+                    .ok_or_else(|| format!("missing operator after {arg}"))?;
+                let valid = hosts.iter().any(|h| {
+                    h.operator == operator
+                        && match arg.as_str() {
+                            "--lose-provider" => h.has("relay") || h.has("mirror"),
+                            "--controlled" => h.has("relay"),
+                            _ => h.has("signer"),
+                        }
+                });
+                if !valid {
+                    return Err(format!(
+                        "unknown or ineligible operator for {arg}: {operator}"
+                    ));
+                }
+                match arg.as_str() {
+                    "--lose-provider" => {
+                        faults.lost_providers.insert(operator);
+                    }
+                    "--controlled" => {
+                        faults.controlled.insert(operator);
+                    }
+                    _ if faults.applicant.is_some() => {
+                        return Err("only one applicant per proposal".into())
+                    }
+                    _ => faults.applicant = Some(operator),
+                }
             }
             "--no-fence" => faults.no_fence = true,
             "--no-sync" => faults.no_sync = true,
             flag => return Err(format!("unknown flag: {flag}")),
         }
     }
+    Ok(faults)
+}
+
+fn run() -> Result<bool, String> {
+    let mut args = env::args().skip(1);
+    let file = args.next().ok_or(
+        "usage: check TOPOLOGY [--lose DOMAIN] [--lose-provider EDGE] \
+         [--controlled EDGE] [--applicant TRUSTEE] [--no-fence] [--no-sync]",
+    )?;
+    let input = fs::read_to_string(file).map_err(|e| e.to_string())?;
+    let hosts = parse(&input)?;
+    let mut faults = options(&hosts, args)?;
     let report = |f: &Faults| {
-        print!("lost={:?} ", f.lost);
+        print!("lost={:?} providers_lost={:?} ", f.lost, f.lost_providers);
         match evaluate(&hosts, f) {
             Err(reason) => {
                 println!("BLOCK {reason}");
@@ -181,31 +243,56 @@ fn run() -> Result<bool, String> {
             }
             Ok(plan) => {
                 println!(
-                    "CONDITIONAL pg={} realm={} voters={} rebuild_sync={} signers={} governance={}",
+                    "CONDITIONAL pg={} realm={} voters={} rebuild_sync={} controlled_relay={} \
+                     signers={} governance={} applicant={} eligible={} proposal={}",
                     plan.pg,
                     plan.realm,
                     plan.voters,
                     plan.rebuild_sync,
+                    plan.controlled_relay.unwrap_or("undeclared"),
                     plan.signers,
                     if plan.signers >= 3 {
-                        "available"
+                        "online_quorum"
                     } else {
                         "frozen"
+                    },
+                    f.applicant.as_deref().unwrap_or("none"),
+                    plan.eligible,
+                    match (&f.applicant, plan.eligible >= 3) {
+                        (None, _) => "unassessed",
+                        (Some(_), true) => "quorum_possible",
+                        (Some(_), false) => "frozen",
                     }
                 );
-                plan.signers >= 3
+                plan.eligible >= 3
             }
         }
     };
     println!("OFFLINE MODEL ONLY: assumes isolation, catch-up and healthy survivors unless denied");
-    if !faults.lost.is_empty() || faults.no_fence || faults.no_sync {
+    if !faults.lost.is_empty()
+        || !faults.lost_providers.is_empty()
+        || faults.applicant.is_some()
+        || faults.no_fence
+        || faults.no_sync
+    {
         return Ok(report(&faults));
     }
     let mut passed = report(&faults);
+    let domains: BTreeSet<_> = hosts.iter().map(|h| h.domain).collect();
     for domain in domains {
         faults.lost.insert(domain.to_owned());
         passed &= report(&faults);
         faults.lost.clear();
+    }
+    let providers: BTreeSet<_> = hosts
+        .iter()
+        .filter(|h| h.has("relay") || h.has("mirror"))
+        .map(|h| h.operator)
+        .collect();
+    for provider in providers {
+        faults.lost_providers.insert(provider.to_owned());
+        passed &= report(&faults);
+        faults.lost_providers.clear();
     }
     Ok(passed)
 }
@@ -230,6 +317,76 @@ mod tests {
         Faults {
             lost: domains.iter().map(|&s| s.to_owned()).collect(),
             ..Default::default()
+        }
+    }
+
+    fn scenario<'a>(hosts: &[Host<'a>], flags: &str) -> Result<Forecast<'a>, &'static str> {
+        let faults = options(hosts, flags.split_whitespace().map(String::from)).unwrap();
+        evaluate(hosts, &faults)
+    }
+
+    #[test]
+    fn provider_exit_removes_every_site_it_operates() {
+        let shared = EXAMPLE.replace("transit-b", "transit-a");
+        let hosts = parse(&shared).unwrap();
+        let plan = scenario(&hosts, "--lose-provider transit-a --controlled transit-c").unwrap();
+        assert_eq!(plan.controlled_relay, Some("front-c"));
+        assert_eq!((plan.pg, plan.realm, plan.voters), ("data-a", "game-a", 3));
+        assert_eq!(
+            scenario(&hosts, "--lose-provider transit-a --controlled transit-a").unwrap_err(),
+            "no surviving controlled relay"
+        );
+        assert_eq!(
+            scenario(&hosts, "--lose-provider transit-a --lose az-c").unwrap_err(),
+            "no player relay"
+        );
+        let one = shared.replace("transit-c", "transit-a");
+        assert_eq!(
+            scenario(&parse(&one).unwrap(), "--lose-provider transit-a").unwrap_err(),
+            "no player relay"
+        );
+    }
+
+    #[test]
+    fn losing_a_mirror_provider_can_block_discovery_even_with_a_relay() {
+        let separate = EXAMPLE.replace("relay mirror", "relay")
+            + "\nregistry-a az-a publisher edge mirror\nregistry-b az-b publisher edge mirror";
+        assert_eq!(
+            scenario(
+                &parse(&separate).unwrap(),
+                "--controlled transit-b --lose-provider publisher"
+            )
+            .unwrap_err(),
+            "no directory mirror"
+        );
+    }
+
+    #[test]
+    fn applicant_is_excluded_only_if_online() {
+        let hosts = parse(EXAMPLE).unwrap();
+        for (flags, signers, eligible) in [
+            ("--applicant council-1", 4, 3),
+            ("--lose az-c --applicant council-1", 3, 2),
+            ("--lose az-a --applicant council-1", 3, 3),
+            ("--lose az-c", 3, 3),
+        ] {
+            let plan = scenario(&hosts, flags).unwrap();
+            assert_eq!((plan.signers, plan.eligible), (signers, eligible));
+        }
+    }
+
+    #[test]
+    fn role_specific_flags_require_matching_operators() {
+        let hosts = parse(EXAMPLE).unwrap();
+        for flags in [
+            "--controlled platform-a",
+            "--lose-provider unknown",
+            "--lose-provider council-1",
+            "--applicant transit-a",
+            "--applicant council-1 --applicant council-2",
+            "--controlled",
+        ] {
+            assert!(options(&hosts, flags.split_whitespace().map(String::from)).is_err());
         }
     }
 

@@ -1,0 +1,360 @@
+{
+  "game_restart": {
+    "ms": 9797,
+    "story_items": 16,
+    "units": 1000120
+  },
+  "loopback": true,
+  "negatives": {
+    "mismatches": 13,
+    "privilege_denials": 8
+  },
+  "postgres": "17.10",
+  "rounds": [
+    {
+      "buys": 2,
+      "confirmed": {
+        "applied": "0/1B41E50",
+        "flush": "0/1B41E50",
+        "mark": "0/1B41E50",
+        "received": "0/1B41E50",
+        "replay": "0/1B41E50",
+        "replica": "b",
+        "source": "a",
+        "state": "sync",
+        "timeline": 1
+      },
+      "final": {
+        "applied": "0/3000060",
+        "flush": "0/3000060",
+        "mark": "0/3000060",
+        "received": "0/3000060",
+        "replay": "0/3000060",
+        "replica": "c",
+        "source": "b",
+        "state": "sync",
+        "timeline": 2
+      },
+      "inventory": "94cbf211887c9150fbb88c2b7ebac761b774fd0d9f2ac561a87c1aac29e4289e",
+      "marker": null,
+      "receipts": 2,
+      "rejoin": {
+        "end": "0/2000120",
+        "standby": {
+          "applied": "0/3000060",
+          "flush": "0/3000060",
+          "mark": "0/3000060",
+          "received": "0/3000060",
+          "replay": "0/3000060",
+          "replica": "a",
+          "source": "b",
+          "state": "async",
+          "timeline": 2
+        },
+        "start": "0/2000028"
+      },
+      "replies": "7516d91905353155f7c8174271a29ac4abeb0fd0e7c40529b9484eb5c162d703",
+      "shutdown": "PG then lease loss",
+      "takeover": {
+        "accepted": {
+          "covered": true,
+          "node": "b",
+          "registered": true,
+          "replay": "0/1B41EC8"
+        },
+        "barrier": {
+          "applied": "0/1B44330",
+          "flush": "0/1B44330",
+          "mark": "0/1B44330",
+          "received": "0/1B44330",
+          "replay": "0/1B44330",
+          "replica": "c",
+          "source": "b",
+          "state": "sync",
+          "timeline": 2
+        },
+        "fork": "0/1B41EC8",
+        "rejected": {
+          "covered": true,
+          "node": "c",
+          "registered": false,
+          "replay": "0/1B41EC8"
+        }
+      },
+      "through_scene_ms": 24187,
+      "units": 1000180
+    },
+    {
+      "buys": 3,
+      "confirmed": {
+        "applied": "0/30055D0",
+        "flush": "0/30055D0",
+        "mark": "0/30055D0",
+        "received": "0/30055D0",
+        "replay": "0/30055D0",
+        "replica": "c",
+        "source": "b",
+        "state": "sync",
+        "timeline": 2
+      },
+      "final": {
+        "applied": "0/5000060",
+        "flush": "0/5000060",
+        "mark": "0/5000060",
+        "received": "0/5000060",
+        "replay": "0/5000060",
+        "replica": "a",
+        "source": "c",
+        "state": "sync",
+        "timeline": 3
+      },
+      "inventory": "580ae9d0585543b65395ab7c509ad3e9d3a428aa909c1df552ab6c20218be68d",
+      "marker": {
+        "after": "0/3005708",
+        "before": "0/30055D0",
+        "released": false,
+        "warning": "01000"
+      },
+      "receipts": 3,
+      "rejoin": {
+        "end": "0/4000120",
+        "standby": {
+          "applied": "0/5000060",
+          "flush": "0/5000060",
+          "mark": "0/5000060",
+          "received": "0/5000060",
+          "replay": "0/5000060",
+          "replica": "b",
+          "source": "c",
+          "state": "async",
+          "timeline": 3
+        },
+        "start": "0/4000028"
+      },
+      "replies": "7136003b3e13f4002d30b5a0b732e8f650d20004fbf82e1c4fbf88daf07d2c29",
+      "shutdown": "game handle then PG",
+      "takeover": {
+        "accepted": {
+          "covered": true,
+          "node": "c",
+          "registered": true,
+          "replay": "0/30055D0"
+        },
+        "barrier": {
+          "applied": "0/3007D80",
+          "flush": "0/3007D80",
+          "mark": "0/3007D80",
+          "received": "0/3007D80",
+          "replay": "0/3007D80",
+          "replica": "a",
+          "source": "c",
+          "state": "sync",
+          "timeline": 3
+        },
+        "fork": "0/30055D0",
+        "rejected": {
+          "covered": false,
+          "node": "a",
+          "registered": false,
+          "replay": "0/3000060"
+        }
+      },
+      "through_scene_ms": 13500,
+      "units": 1000240
+    },
+    {
+      "buys": 4,
+      "confirmed": {
+        "applied": "0/50064E0",
+        "flush": "0/50064E0",
+        "mark": "0/50064E0",
+        "received": "0/50064E0",
+        "replay": "0/50064E0",
+        "replica": "a",
+        "source": "c",
+        "state": "sync",
+        "timeline": 3
+      },
+      "final": {
+        "applied": "0/7000060",
+        "flush": "0/7000060",
+        "mark": "0/7000060",
+        "received": "0/7000060",
+        "replay": "0/7000060",
+        "replica": "b",
+        "source": "a",
+        "state": "sync",
+        "timeline": 4
+      },
+      "inventory": "dff52c00daac768a47a1b495cfba1572d91721a765be9b8b27b6f974625d5e14",
+      "marker": null,
+      "receipts": 4,
+      "rejoin": {
+        "end": "0/6000120",
+        "standby": {
+          "applied": "0/7000060",
+          "flush": "0/7000060",
+          "mark": "0/7000060",
+          "received": "0/7000060",
+          "replay": "0/7000060",
+          "replica": "c",
+          "source": "a",
+          "state": "async",
+          "timeline": 4
+        },
+        "start": "0/6000028"
+      },
+      "replies": "1769b2d4d981dfb154e7105471309bc4bc8d782597231f9babfb6fdb2670a2e3",
+      "shutdown": "PG then lease loss",
+      "takeover": {
+        "accepted": {
+          "covered": true,
+          "node": "a",
+          "registered": true,
+          "replay": "0/5006558"
+        },
+        "barrier": {
+          "applied": "0/50090B8",
+          "flush": "0/50090B8",
+          "mark": "0/50090B8",
+          "received": "0/50090B8",
+          "replay": "0/50090B8",
+          "replica": "b",
+          "source": "a",
+          "state": "sync",
+          "timeline": 4
+        },
+        "fork": "0/5006558",
+        "rejected": {
+          "covered": true,
+          "node": "b",
+          "registered": false,
+          "replay": "0/5006558"
+        }
+      },
+      "through_scene_ms": 14969,
+      "units": 1000300
+    }
+  ],
+  "routes": [
+    {
+      "closed": [
+        1,
+        0
+      ],
+      "epoch": 1,
+      "ingress": "gateway-a",
+      "live": [
+        1,
+        0
+      ],
+      "target": "game-a"
+    },
+    {
+      "closed": [
+        0,
+        1
+      ],
+      "epoch": 2,
+      "ingress": "gateway-b",
+      "live": [
+        0,
+        1
+      ],
+      "target": "game-a"
+    },
+    {
+      "closed": [
+        1,
+        0
+      ],
+      "epoch": 3,
+      "ingress": "gateway-a",
+      "live": [
+        1,
+        0
+      ],
+      "target": "game-b"
+    },
+    {
+      "closed": [
+        0,
+        1
+      ],
+      "epoch": 4,
+      "ingress": "gateway-b",
+      "live": [
+        0,
+        1
+      ],
+      "target": "game-c"
+    },
+    {
+      "closed": [
+        1,
+        0
+      ],
+      "epoch": 5,
+      "ingress": "gateway-a",
+      "live": [
+        1,
+        0
+      ],
+      "target": "game-a"
+    }
+  ],
+  "schema": 2,
+  "started": "2026-12-24T11:06:37+00:00",
+  "sync": {
+    "restored": {
+      "after": {
+        "applied": "0/1B2EF48",
+        "flush": "0/1B2EF48",
+        "mark": "0/1B2EF48",
+        "received": "0/1B2EF48",
+        "replay": "0/1B2EF48",
+        "replica": "b",
+        "source": "a",
+        "state": "sync",
+        "timeline": 1
+      },
+      "before": {
+        "applied": "0/1B2EF48",
+        "flush": "0/1B2EF48",
+        "mark": "0/1B2EF48",
+        "received": "0/1B2EF48",
+        "replay": "0/1B2EF48",
+        "replica": "b",
+        "source": "a",
+        "state": "async",
+        "timeline": 1
+      }
+    },
+    "transfer": {
+      "after": {
+        "applied": "0/1B2EF48",
+        "flush": "0/1B2EF48",
+        "mark": "0/1B2EF48",
+        "received": "0/1B2EF48",
+        "replay": "0/1B2EF48",
+        "replica": "c",
+        "source": "a",
+        "state": "sync",
+        "timeline": 1
+      },
+      "before": {
+        "applied": "0/1B2EF48",
+        "flush": "0/1B2EF48",
+        "mark": "0/1B2EF48",
+        "received": "0/1B2EF48",
+        "replay": "0/1B2EF48",
+        "replica": "c",
+        "source": "a",
+        "state": "async",
+        "timeline": 1
+      }
+    },
+    "wait": "IPC/SyncRep"
+  },
+  "synthetic": true
+}
