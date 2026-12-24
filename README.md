@@ -8,6 +8,10 @@
 
 | 要做什么 | 先读 | 实现与验收 |
 | --- | --- | --- |
+| 停服维护、重新开服 | [管理台操作](crates/game-server/MANAGER-LIFECYCLE.md) · [验收步骤](tests/manager-lifecycle-checks.md) | 用「安全停服」保留管理页，再点「开服」。宿主完整退出后需在主机启动 |
+| 注册突增、未填资料新号反复启动 | [注册限额](REGISTRATION_LIMITS.md) · [新号启动限额](FRESH_LAUNCH_LIMIT.md) | 分开查看每分钟与每小时计数、拒绝数及重启时间 |
+| 回收已删除账号的展示 UID | [人工复核与投放](tests/recovered-labels.md) · [分配代码](crates/game-server/src/accounts/recovered.rs) | 只给新号分配经审核的空号。旧号不变，存档和联机编号继续递增 |
+| 背包较大的角色进场慢 | [映像批量同步](POSTER_BATCH.md) | 核对批量资格、单条回退和进场前后物品数量 |
 | 多人同屏卡顿、家具、减速环 | [排查路径](crates/game-server/ROOM_SYNC.md) | [广播](crates/game-server/src/scene/movement/idle.rs) · [家园](crates/game-server/src/housing/layout.rs) |
 | 查处刷屏、临时禁言、设置封禁时长 | [在线值班](crates/game-server/MODERATION.md) | [调整阈值](crates/game-server/MODERATION.md#调整阈值) · [权限](crates/game-server/MODERATION.md#授权) |
 | 樱庭探索已达标、聊天插字报错 | [游戏回归](crates/game-server/GAME_RUNTIME_REVIEW.md#樱庭世界完成度) | [主线重启用例](tests/rust_story_exploration.py) · [光标用例](tests/rust_chat_expressions.py) |

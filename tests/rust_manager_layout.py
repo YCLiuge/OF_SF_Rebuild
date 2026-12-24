@@ -154,7 +154,11 @@ class EdgePage:
         self.route("granted")
         select = "document.querySelector('[aria-label=\"选择管理操作\"]')"
         options = js(f"Array.from({select}.options,o=>o.value)")
-        online = {name for name, spec in root_operations.items() if spec["availability"] != "stopped"}
+        # Full process exit is a script operation. The console retains its own listener.
+        online = {name for name, spec in root_operations.items()
+                  if spec["availability"] != "stopped" and name != "realm.stop"}
+        assert "realm.stop" not in options
+        assert {"realm.standby", "realm.start"}.issubset(options)
         assert set(options) == online, set(options).symmetric_difference(online)
         for name in options:
             assert js(rf"""(() => {{const s={select}; s.value={json.dumps(name)};

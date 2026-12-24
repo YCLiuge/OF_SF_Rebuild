@@ -12,7 +12,8 @@ fn set_cookie(endpoint: &Endpoint, token: &str, age: u32) -> String {
     )
 }
 pub(super) async fn login(s: &Service, endpoint: &Endpoint, body: &Value) -> Result<Reply, Fault> {
-    let (token, user) = s.identity.login(body).await?;
+    let (token, mut user) = s.identity.login(body).await?;
+    user["lifecycle"] = json!(s.control.phase().label());
     Ok(Reply {
         cookie: Some(set_cookie(endpoint, &token, 28800)),
         ..Reply::new(user)
@@ -40,13 +41,16 @@ pub(super) async fn route(
     }
     match (method, path) {
         ("GET", "workbenches") => Ok(Reply::new(super::super::panel::workbenches(user))),
-        ("GET", "schema") => Ok(Reply::new(openapi::schema(user))),
+        ("GET", "schema" | "auth/session") => {
+            let mut v = if path == "schema" { openapi::schema(user) } else { user.public() };
+            v["lifecycle"] = json!(s.control.phase().label());
+            Ok(Reply::new(v))
+        }
         ("GET", "openapi.json") => Ok(Reply {
             value: openapi::document(user, &endpoint.cookie_name),
             wrapped: false,
             ..Reply::new(Value::Null)
         }),
-        ("GET", "auth/session") => Ok(Reply::new(user.public())),
         ("POST", "auth/logout") => {
             actions::only(body, &[])?;
             s.identity.logout(cookie).await?;

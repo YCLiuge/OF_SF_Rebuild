@@ -2,6 +2,7 @@
 export const state = {
   identity: null,
   session: 0,
+  lifecycle: null,
   operations: {},
   telemetry: null,
 };
@@ -74,6 +75,7 @@ const FRIENDLY_ERRORS = {
   batch_conflict: '此批次已用于其他邮件。请先核对投递历史，再新建邮件。',
   not_found: '未找到目标记录，请刷新后重试。',
   state_busy: '区服正在处理另一项操作，请稍后重试。',
+  realm_not_running: '游戏服务已暂停，正在更新区服状态。',
   publication_busy: '有其他发布正在进行，请稍后重试。',
   digest_mismatch: '更新包的 SHA-256 摘要不匹配。',
   resource_hash_mismatch: '资源文件摘要不匹配。',
@@ -150,14 +152,17 @@ export async function api(name, payload, options = {}) {
   const epoch = state.session;
   const operation = name.startsWith('/') ? name.match(/^\/admin\/v1\/operations\/([^?]+)/)?.[1] : name;
   const spec = operation && state.operations[operation];
-  if (operation && (!spec || spec.availability === 'stopped')) throw Error(FRIENDLY_ERRORS.forbidden);
+  if (operation && (!spec || spec.availability === 'stopped' || operation === 'realm.stop')) throw Error(FRIENDLY_ERRORS.forbidden);
   const readOnly = options.method ? options.method === 'GET' : (spec ? spec.readOnly : payload === undefined);
   const method = readOnly ? 'GET' : 'POST';
   if (spec && readOnly !== spec.readOnly) throw Error(FRIENDLY_ERRORS.invalid_method);
   const workbenchRequest = spec || name.startsWith('/admin/v1/operators');
+  if (workbenchRequest && state.lifecycle && state.lifecycle !== 'running' && operation !== 'realm.start') {
+    throw Error(FRIENDLY_ERRORS.realm_not_running);
+  }
   const owner = options.signal ?? (workbenchRequest ? viewSignal : undefined);
   owner?.throwIfAborted();
-  const signal = readOnly ? owner : undefined;
+  const signal = readOnly ? owner : (options.timeoutMs ? AbortSignal.timeout(options.timeoutMs) : undefined);
   let path = name.startsWith('/') ? name : '/admin/v1/operations/' + name;
 
   if (readOnly && payload && typeof payload === 'object') {
@@ -210,13 +215,21 @@ async function request(path, init, epoch, owner, snapshot) {
       data = await response.json();
     } catch {
       if (epoch !== state.session) throw Error(SESSION_CLOSED);
-      if (owner?.aborted) throw Error(VIEW_CLOSED);
-      throw Error(method === 'GET' ? '读取失败，请检查区服连接后重试。' : '未能确认提交结果，请刷新核对后再试。');
+      if (owner?.aborted && owner.reason?.name !== 'TimeoutError') throw Error(VIEW_CLOSED);
+      throw Object.assign(Error(method === 'GET' ? '读取失败，请检查区服连接后重试。' : '未能确认提交结果，请刷新核对后再试。'),
+        { network:true });
     }
     signal?.throwIfAborted();
     if (method !== 'GET' || data.error?.code !== 'state_busy') break;
   }
   if (epoch !== state.session) throw Error(SESSION_CLOSED);
+  if (state.identity && state.lifecycle === 'running') {
+    const phase = path.endsWith('/realm.status') ? data.result?.lifecycle :
+      path.endsWith('/realm.telemetry') ? data.result?.status?.lifecycle : null;
+    if ((phase && phase !== 'running') || data.error?.code === 'realm_not_running') {
+      document.dispatchEvent(new Event('manager-check-lifecycle'));
+    }
+  }
   if (!response.ok || !data.ok) {
     if (response.status === 401 && state.identity) document.dispatchEvent(new Event('manager-session-ended'));
     if (response.status === 403 && state.identity) document.dispatchEvent(new Event('manager-permissions-changed'));
@@ -227,7 +240,7 @@ async function request(path, init, epoch, owner, snapshot) {
         { status:response.status, code:data.error?.code });
     }
     const message = FRIENDLY_ERRORS[data.error?.code] || FRIENDLY_ERRORS[raw] || raw || 'HTTP ' + response.status;
-    throw Object.assign(new Error(message), { status: response.status });
+    throw Object.assign(new Error(message), { status: response.status, code: data.error?.code });
   }
   return snapshot ? { data: data.result, tag: response.headers.get('ETag') } : data.result;
 }
@@ -348,6 +361,9 @@ export async function copyText(text, label = '已复制到剪贴板') {
 export const LIFECYCLE_LABELS = {
   running: '运行中',
   stopping: '正在停服',
+  standby: '已停服，等待开服',
+  starting: '正在开服',
+  start_failed: '开服失败',
   stopped: '已停服',
   busy: '维护占用',
   uninitialized: '未初始化',

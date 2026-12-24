@@ -4,7 +4,7 @@ import { canOpenTab } from './routes.js';
 
 // A workbench owns its mount, outstanding reads, dirty form and disposal hooks.
 // Late completions can only affect the detached mount they originally received.
-export function createRouter(onChange, onTelemetry) {
+export function createRouter(onChange, onTelemetry, standby) {
   let directory = new Map();
   let routeList = [];
   let active = null;
@@ -73,6 +73,7 @@ export function createRouter(onChange, onTelemetry) {
       },
       api: (name, data, options = {}) => api(name, data, { signal: controller.signal, ...options }),
       go: (route, options) => current() && open(route, options),
+      standby: () => current() && standby(),
       canVisit: (route, tab) => current() && canTab(route, tab),
       selectTab(tab) {
         if (!current() || !canTab(id, tab)) return;

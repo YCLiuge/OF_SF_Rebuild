@@ -45,22 +45,42 @@ function Load-ServiceEnvironment {
     Set-ServiceVariable 'OF_ADMIN_PORT' ([string]$adminPort)
     if (!$env:OF_ADMIN_TOKEN -or !$env:OFSF_DATABASE_URL) { throw 'Missing the management token or PostgreSQL connection' }
 }
+function Read-ManagementSettings {
+    # Status / CheckStopped / OpenIngress do not import the service environment.
+    $token = $env:OF_ADMIN_TOKEN
+    $https = $env:OFSF_ADMIN_HTTPS_LISTEN
+    if ($cfg.environment_file -and $Action -in @('Status','CheckStopped','OpenIngress')) {
+        try {
+            $localEnv = Get-Content -Raw -Encoding UTF8 -LiteralPath (Resolve-Setting 'environment_file') | ConvertFrom-Json
+            if ($localEnv.OF_ADMIN_TOKEN) { $token=$localEnv.OF_ADMIN_TOKEN }
+            if ($localEnv.OFSF_ADMIN_HTTPS_LISTEN) { $https=$localEnv.OFSF_ADMIN_HTTPS_LISTEN }
+        } catch { throw 'Cannot verify native management settings' }
+    }
+    $tlsPort = 0
+    if ($https) {
+        if ($https -notmatch '^(?:\[[^]]+\]|[^:]+):(\d{1,5})$') { throw 'Invalid management HTTPS endpoint' }
+        $tlsPort = [int]$Matches[1]
+        if ($tlsPort -lt 1 -or $tlsPort -gt 65535 -or $tlsPort -in @($adminPort,$httpPort,$gamePort)) { throw 'Invalid management HTTPS port' }
+    }
+    @{token=$token;tlsPort=$tlsPort}
+}
 function Listener-Table {
     # Avoid WMI inventory of established game connections on every health check.
-    if (!('OfsfListenerTable' -as [type])) {
+    if (!('OfsfListenerTableV2' -as [type])) {
         Add-Type -TypeDefinition @'
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Net;
 using System.Runtime.InteropServices;
-public sealed class OfsfListenerTable {
+public sealed class OfsfListenerTableV2 {
     public int LocalPort { get; private set; }
     public int OwningProcess { get; private set; }
+    public bool LocalManager { get; private set; }
     [DllImport("iphlpapi.dll")]
     static extern uint GetExtendedTcpTable(IntPtr buffer, ref int bytes, bool sorted, int family, int table, uint reserved);
-    public static List<OfsfListenerTable> Read() {
-        var listeners = new List<OfsfListenerTable>();
+    public static List<OfsfListenerTableV2> Read() {
+        var listeners = new List<OfsfListenerTableV2>();
         foreach (int family in new int[]{2,23}) {
             int bytes = 0;
             uint code = GetExtendedTcpTable(IntPtr.Zero, ref bytes, false, family, 3, 0);
@@ -75,7 +95,8 @@ public sealed class OfsfListenerTable {
                     for (int i=0; i<rows; ++i) {
                         IntPtr row = IntPtr.Add(buffer, 4+i*stride);
                         short port = (short)Marshal.ReadInt32(row, family == 2 ? 8 : 20);
-                        listeners.Add(new OfsfListenerTable {
+                        listeners.Add(new OfsfListenerTableV2 {
+                            LocalManager = family == 2 && Marshal.ReadInt32(row, 4) == 0x0100007f,
                             LocalPort = (ushort)IPAddress.NetworkToHostOrder(port),
                             OwningProcess = Marshal.ReadInt32(row, stride-4)
                         });
@@ -89,29 +110,65 @@ public sealed class OfsfListenerTable {
 }
 '@
     }
-    [OfsfListenerTable]::Read()
+    [OfsfListenerTableV2]::Read()
 }
-function Realm-Listeners {
-    @(Listener-Table | Where-Object { $_.LocalPort -in @($gamePort,$httpPort,$adminPort) })
+function Test-RealmProcess {
+    # A disabled scheduled task may still be draining after its last socket closes.
+    $name = [IO.Path]::GetFileNameWithoutExtension($binary)
+    return [bool]@(Get-Process -Name $name -ErrorAction SilentlyContinue | Where-Object { !$_.Path -or $_.Path -ieq $binary }).Count
 }
 function Realm-State {
-    $owners = @(Realm-Listeners)
-    $owned = $owners | Group-Object OwningProcess
+    $settings = Read-ManagementSettings
+    $realmPorts = @($gamePort,$httpPort,$adminPort)
+    $ports = $realmPorts
+    if ($settings.tlsPort) { $ports += $settings.tlsPort }
+    $owners = @(Listener-Table | Where-Object { $_.LocalPort -in $ports })
+    $owned = @($owners | Group-Object OwningProcess)
+    $taskState = [string](Get-ScheduledTask -TaskName $task).State
+    $lifecycle = 'unverified'
     $healthy = $false
     $nativeProcess = $false
-    if (@($owned).Count -eq 1) {
-        $image = (Get-Process -Id ([int]$owned.Name) -ErrorAction SilentlyContinue).Path
+    $summary = $null
+    $hasHttps = !$settings.tlsPort -or $settings.tlsPort -in $owners.LocalPort
+    if (!$owners.Count -and $taskState -in @('Ready','Disabled') -and !(Test-RealmProcess)) {
+        $lifecycle = 'stopped'
+    }
+    if ($owned.Count -eq 1 -and $owners.Count -eq @($owners.LocalPort | Sort-Object -Unique).Count) {
+        $ownerId = [int]$owned[0].Name
+        $image = (Get-Process -Id $ownerId -ErrorAction SilentlyContinue).Path
         $nativeProcess = $image -and ([IO.Path]::GetFullPath($image) -ieq $binary)
-        if ($nativeProcess -and @($owners.LocalPort | Sort-Object -Unique).Count -eq 3) {
+        $admin = @($owners | Where-Object { $_.LocalPort -eq $adminPort -and $_.LocalManager })
+        if ($nativeProcess -and $admin.Count -eq 1 -and $settings.token) {
             try {
-                $reply = Invoke-RestMethod "http://127.0.0.1:$httpPort/healthz" -TimeoutSec 3
-                $healthy = $reply.engine -ceq 'rust' -and $reply.status -eq 'ok'
+                $headers = @{Authorization='Bearer '+$settings.token}
+                $status = Invoke-RestMethod "$adminUrl/v1/operations/realm.status" -Headers $headers -TimeoutSec 4 -MaximumRedirection 0
+                $phase = $status.result.lifecycle
+                $playerPorts = @($owners | Where-Object { $_.LocalPort -in @($gamePort,$httpPort) })
+                if ($true -eq $status.ok -and $status.result.state -ceq 'postgresql' -and $true -eq $status.result.initialized -and
+                    $phase -cin @('running','standby','starting','stopping','start_failed') -and
+                    ($phase -notin @('standby','start_failed') -or !$playerPorts.Count)) {
+                    $lifecycle = $phase
+                }
+                if ($lifecycle -ceq 'running' -and $owners.Count -eq $ports.Count) {
+                    $reply = Invoke-RestMethod "http://127.0.0.1:$httpPort/healthz" -TimeoutSec 3 -MaximumRedirection 0
+                    $healthy = $reply.engine -ceq 'rust' -and $reply.status -eq 'ok'
+                }
             } catch { $healthy = $false }
+            if ($healthy -and $Action -eq 'Status') {
+                try {
+                    $r=(Invoke-RestMethod "$adminUrl/v1/operations/realm.telemetry" -Headers $headers -TimeoutSec 4 -MaximumRedirection 0).result
+                    if ($r.runtime.pid -eq $ownerId -and $r.runtime.engine -ceq 'rust' -and $r.status.lifecycle -ceq 'running') {
+                        $summary=[pscustomobject]@{accounts=$r.counts.accounts;online=$r.counts.online;connections=$r.capacity.used;
+                            capacity=$r.capacity.limit;workers=$r.runtime.worker_threads;db_lock_waiters=$r.database.lock_waiters}
+                    }
+                } catch { }
+            }
         }
     }
-    $engine=if ($healthy) {'rust'} elseif ($owners.Count) {'unverified'} else {'stopped'}
-    [pscustomobject]@{engine=$engine; release_sha256=$cfg.release_sha256; release_name=$cfg.release_name; task=[string](Get-ScheduledTask -TaskName $task).State; ingress_held=(Test-Path -LiteralPath $ingressState);
-        healthy=[bool]$healthy; native_process=[bool]$nativeProcess; listening=@($owners|ForEach-Object LocalPort|Sort-Object -Unique)}
+    $engine=if ($healthy) {'rust'} elseif ($lifecycle -ceq 'stopped') {'stopped'} else {'unverified'}
+    [pscustomobject]@{engine=$engine; release_sha256=$cfg.release_sha256; release_name=$cfg.release_name; task=$taskState; ingress_held=(Test-Path -LiteralPath $ingressState);
+        lifecycle=$lifecycle; realm_summary=$summary; management_ready=($hasHttps -and $lifecycle -notin @('unverified','stopped'));
+        healthy=[bool]$healthy; native_process=[bool]$nativeProcess; listening=@($owners|Where-Object LocalPort -in $realmPorts|ForEach-Object LocalPort|Sort-Object -Unique)}
 }
 function Wait-Realm([bool]$running) {
     $waitSeconds = if ($running) { $timeout } else { 120 + $timeout }
@@ -119,7 +176,8 @@ function Wait-Realm([bool]$running) {
     do {
         $s = Realm-State
         if ($running -and $s.healthy) { return }
-        if (!$running -and !$s.listening.Count -and $s.task -notin @('Running','Queued')) { return }
+        if (!$running -and $s.lifecycle -ceq 'stopped') { return }
+        if ($running -and $s.lifecycle -cin @('standby','start_failed','stopping')) { throw 'Realm is on hold; inspect the management console' }
         Start-Sleep -Milliseconds 400
     } while ([DateTime]::UtcNow -lt $until)
     throw 'Realm did not reach the requested state'
@@ -127,8 +185,13 @@ function Wait-Realm([bool]$running) {
 function Start-Realm {
     $s = Realm-State
     if (!$s.healthy) {
-        if ($s.listening.Count -and !$s.native_process) { throw 'Realm ports belong to a different process' }
-        if ($s.task -notin @('Running','Queued')) { Start-ScheduledTask -TaskName $task }
+        # An automatic Start must never undo a management-console stop.
+        if ($s.lifecycle -cin @('standby','start_failed','stopping')) { throw 'Use the management console to resume this realm' }
+        if ($s.listening.Count -and !$s.native_process) { throw 'Realm ports have unverified owners or are changing hands' }
+        if ($s.task -notin @('Running','Queued')) {
+            if ($s.lifecycle -cne 'stopped' -or $s.task -ne 'Ready') { throw 'Realm task is disabled or not fully stopped' }
+            Start-ScheduledTask -TaskName $task
+        }
         Wait-Realm $true
     }
     if (!(Test-Path -LiteralPath $ingressState)) {
@@ -177,21 +240,23 @@ function Open-Ingress {
 }
 function Stop-Realm {
     $s = Realm-State
-    if ($s.listening.Count -and !$s.native_process) { throw 'Realm ports belong to a different process' }
-    if (!$s.healthy -and ($s.listening.Count -or $s.task -in @('Running','Queued'))) {
+    if ($s.listening.Count -and !$s.native_process) { throw 'Realm ports have unverified owners or are changing hands' }
+    if (!$s.healthy -and $s.lifecycle -cnotin @('standby','start_failed','starting','stopping','stopped')) {
         throw 'Cannot confirm native management; the realm and gateways were left running'
     }
-    $headers = @{Authorization='Bearer ' + $env:OF_ADMIN_TOKEN}
-    if ($s.healthy) {
-        $null=Invoke-RestMethod "$adminUrl/v1/operations/realm.status" -Headers $headers -TimeoutSec $timeout
+    if ($Action -eq 'Deploy' -and !$NoRestart -and $s.lifecycle -cin @('standby','start_failed','starting','stopping')) {
+        throw 'Use Deploy -NoRestart during manual maintenance, then explicitly start the new release'
     }
-    if ($s.healthy) {
-        $null = Invoke-RestMethod "$adminUrl/v1/operations/realm.stop" -Method Post -Headers $headers -ContentType 'application/json' -Body '{}' -TimeoutSec $timeout
+    if ($s.lifecycle -cne 'stopped') {
+        $headers = @{Authorization='Bearer ' + $env:OF_ADMIN_TOKEN}
+        $ack = Invoke-RestMethod "$adminUrl/v1/operations/realm.stop" -Method Post -Headers $headers -ContentType 'application/json' -Body '{}' -TimeoutSec $timeout -MaximumRedirection 0
+        if ($ack.ok -ne $true -or $ack.result.requested -ne $true) { throw 'Full realm stop was not acknowledged' }
         Wait-Realm $false
     }
     foreach ($gateway in $gateways) {
         if ((Get-ScheduledTask -TaskName $gateway).State -in @('Running','Queued')) { Stop-ScheduledTask -TaskName $gateway }
     }
+    if ($Action -eq 'Backup') { return $s.healthy }
 }
 function Backup-Realm {
     $backups = Resolve-Setting 'backup_directory'
@@ -231,7 +296,7 @@ function Backup-Realm {
 }
 if ($Action -eq 'CheckStopped') {
     $s = Realm-State
-    if ($s.listening.Count -or $s.task -in @('Running','Queued')) { throw 'Stop the realm and wait for its listeners to close before switching' }
+    if ($s.lifecycle -cne 'stopped') { throw 'Stop the realm and wait for its processes and listeners to close before switching' }
     if ($gateways.Count -and (!(Test-Path -LiteralPath $ingressState) -or !(Closed-Ingress))) { throw 'Hold ingress before switching authorities' }
     return
 }
@@ -245,20 +310,6 @@ if ($Action -eq 'Status') {
     $s | Add-Member -NotePropertyName services -NotePropertyValue @($tasks)
     $open=@(Listener-Table | Where-Object {$_.LocalPort -in @($cfg.gateway_ports)} | ForEach-Object LocalPort | Sort-Object -Unique)
     $s | Add-Member -NotePropertyName gateway_listeners -NotePropertyValue $open
-    $summary=$null
-    if ($s.healthy) {
-        try {
-            $token=$env:OF_ADMIN_TOKEN
-            if ($cfg.environment_file) {
-                $localEnv=Get-Content -Raw -Encoding UTF8 -LiteralPath (Resolve-Setting 'environment_file') | ConvertFrom-Json
-                if ($localEnv.OF_ADMIN_TOKEN) { $token=$localEnv.OF_ADMIN_TOKEN }
-            }
-            $r=(Invoke-RestMethod "$adminUrl/v1/operations/realm.telemetry" -Headers @{Authorization='Bearer '+$token} -TimeoutSec 4).result
-            $summary=[pscustomobject]@{accounts=$r.counts.accounts;online=$r.counts.online;connections=$r.capacity.used;
-                capacity=$r.capacity.limit;workers=$r.runtime.worker_threads;db_lock_waiters=$r.database.lock_waiters}
-        } catch { }
-    }
-    $s | Add-Member -NotePropertyName realm_summary -NotePropertyValue $summary
     $s; return
 }
 if ($Action -notin @('HoldIngress','OpenIngress') -and !(Test-Path -LiteralPath (Join-Path $ops 'native-authority.enabled'))) { throw 'Select the native authority before operating it' }
@@ -331,8 +382,7 @@ try {
             Realm-State
         }
         Backup {
-            $wasRunning = (Realm-State).healthy
-            Stop-Realm
+            $wasRunning = Stop-Realm
             try { Backup-Realm } finally { if ($wasRunning -and !$NoRestart) { Start-Realm } }
         }
     }

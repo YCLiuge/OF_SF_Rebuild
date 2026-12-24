@@ -425,11 +425,25 @@
     "description":"Cancel a pending in-game scrolling notice.",
     "inputSchema":{"type":"object","additionalProperties":false,"properties":{"id":{"type":"string","pattern":"^[1-9][0-9]*$"}},"required":["id"]}
   },
-  "realm.stop": {
-    "handler": {"write": "stop"},
+  "realm.standby": {
+    "handler": {"write": "lifecycle"},
     "access": "operator",
     "availability": "running",
-    "description": "Request graceful shutdown. Online players receive a two-minute in-game warning before drain.",
+    "description": "安全关闭游戏服务，保留当前管理地址。在线玩家会提前收到两分钟通知。",
+    "inputSchema": {"additionalProperties": false, "properties": {}, "required": [], "type": "object"}
+  },
+  "realm.start": {
+    "handler": {"write": "lifecycle"},
+    "access": "operator",
+    "availability": "standby",
+    "description": "按本机原有配置启动当前区服。仅限待命或上次启动失败时执行。",
+    "inputSchema": {"additionalProperties": false, "properties": {}, "required": [], "type": "object"}
+  },
+  "realm.stop": {
+    "handler": {"write": "lifecycle"},
+    "access": "operator",
+    "availability": "any",
+    "description": "供宿主机维护脚本使用。安全关闭游戏和管理服务，需从宿主机重新启动。",
     "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {}, "required": [], "type": "object"}
   },
   "realm.telemetry": {

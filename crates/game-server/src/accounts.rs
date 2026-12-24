@@ -1,6 +1,7 @@
 pub mod challenge;
 mod password_workers;
 mod registration;
+mod recovered;
 mod fresh_launch;
 use registration::Work;
 pub(crate) mod import;
@@ -236,6 +237,7 @@ impl Accounts {
             return Ok((200,self.challenges.proof(bucket,&subject,used)?));
         }
         let pwd=field(&v,"password")?;
+        let mut label_changed=false;
         let (mut tx,uid,slot,mut name,mut birthday)=if action=="register"{
             if !self.open{return Err(Failure(403,"registration_closed"))}
             let slot=format!("ofp_{:032x}",rand::random::<u128>());
@@ -245,8 +247,10 @@ impl Accounts {
             let salt=rand::random::<[u8;16]>().to_vec();
             let hash=self.hash(pwd,salt.clone(),Work::Register(source.and_then(|s|s.individual))).await?;
             let mut tx=self.pool.begin().await?;
+            let pending=recovered::prepare(&mut tx).await?;
             let uid=sqlx::query_scalar("INSERT INTO of_native_players(uid,username,slot,name,name_key,salt,verifier) VALUES(of_native_next_uid(),$1,$2,$3,$4,$5,$6) RETURNING uid")
                 .bind(user).bind(&slot).bind(&name).bind(key).bind(salt).bind(hash).fetch_one(&mut *tx).await?;
+            if pending {label_changed=recovered::claim(&mut tx,uid,"register").await?;}
             economy::enroll_starter(&mut tx,uid).await?;
             (tx,uid,slot,name,String::new())
         }else{
@@ -297,7 +301,7 @@ impl Accounts {
         let ticket=issue(&mut tx,uid,"login","oft_",300).await?;
         let mut reply=json!({"realm":REALM,"nickname":name,"slot":slot,"first_profile_required":birthday.is_empty() && !is_local_origin,"ticket":ticket,"expires_in":300});
         access_tokens(&mut tx,uid,&mut reply).await?;
-        tx.commit().await?;
+        recovered::finish(&self.pool,tx,label_changed).await?;
         if action=="register"{reply["created"]=Value::Bool(true);}
         Ok((if action=="register"{201}else{200},reply))
     }
@@ -370,10 +374,24 @@ impl Accounts {
         Ok(json!({"realm":REALM,"slot":slot,"ticket":game,"resume":resume,"expires_in":300}))
     }
     pub async fn consume(&self,token:&str,slot:Option<&str>)->std::result::Result<Option<Player>,sqlx::Error>{
-        let mut tx=self.pool.begin().await?;
-        let uid:Option<i64>=sqlx::query_scalar("SELECT p.uid FROM of_native_players p JOIN of_native_tickets t USING(uid) WHERE t.digest=$1 AND t.kind='game' AND t.expires>now() AND ($2::text IS NULL OR slot=$2) AND of_native_admission(p.uid) IS NULL FOR UPDATE OF p")
-            .bind(digest(token)).bind(slot).fetch_optional(&mut *tx).await?;
-        let Some(uid)=uid else{return Ok(None)};
+        // Another process may have committed a registration or an import
+        // since our last journal refresh. Preserve the one-time grant until
+        // this process publishes the same mapping as the locked player row.
+        let mut refreshed = false;
+        let (mut tx,uid) = loop {
+            let mut tx=self.pool.begin().await?;
+            let identity:Option<(i64,i64,i64)>=sqlx::query_as("SELECT p.uid,coalesce(p.wire_id,p.uid),coalesce(p.public_label,p.uid)
+                FROM of_native_players p JOIN of_native_tickets t USING(uid)
+                WHERE t.digest=$1 AND t.kind='game' AND t.expires>now()
+                AND ($2::text IS NULL OR slot=$2) AND of_native_admission(p.uid) IS NULL FOR UPDATE OF p")
+                .bind(digest(token)).bind(slot).fetch_optional(&mut *tx).await?;
+            let Some((uid,wire,label))=identity else{return Ok(None)};
+            if crate::identities::published(uid as u32,wire as u32,label as u32) {break (tx,uid)}
+            tx.rollback().await?;
+            if refreshed {return Ok(None)}
+            crate::identities::refresh(&self.pool).await?;
+            refreshed = true;
+        };
         let grant:Option<(bool,Option<i64>,bool)>=sqlx::query_as("DELETE FROM of_native_tickets WHERE digest=$1 AND uid=$2 AND kind='game' AND expires>now() RETURNING continued,economic_session,explorer")
             .bind(digest(token)).bind(uid).fetch_optional(&mut *tx).await?;
         let Some((continued,lineage,explorer))=grant else{return Ok(None)};

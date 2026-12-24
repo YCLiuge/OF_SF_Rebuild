@@ -15,7 +15,8 @@ use unicode_normalization::UnicodeNormalization;
 pub(super) mod delegation;
 
 // Only root may delegate external services, code updates or changes to global enforcement.
-const DIRECT_ONLY: &[&str] = &[super::mod_publish::OP, super::sakura::VIEW, super::sakura::MANAGE, "safety.set"];
+const DIRECT_ONLY: &[&str] = &[super::mod_publish::OP, super::sakura::VIEW, super::sakura::MANAGE,
+    "safety.set", "realm.standby", "realm.start", "realm.stop"];
 
 pub(super) struct Principal {
     pub name: String,
@@ -127,16 +128,20 @@ fn permissions(v: &Value) -> Result<Vec<String>, Fault> {
     Ok(allowed)
 }
 impl Authority {
-    pub async fn open(bearer: [u8; 32]) -> anyhow::Result<Self> {
+    pub async fn open(bearer: [u8; 32], initialize: bool) -> anyhow::Result<Self> {
         let workers = Arc::new(Semaphore::new(2));
         let pool = if let Ok(dsn) = std::env::var("OFSF_OPERATOR_DATABASE_URL") {
             let db = PgPoolOptions::new()
                 .max_connections(2)
                 .acquire_timeout(Duration::from_secs(2))
-                .connect_with(dsn.parse::<sqlx::postgres::PgConnectOptions>()?
+                .connect_lazy_with(dsn.parse::<sqlx::postgres::PgConnectOptions>()?
                     .application_name("ofsf-operators")
-                    .options([("statement_timeout","5s"),("lock_timeout","2s"),("idle_in_transaction_session_timeout","8s")]))
-                .await?;
+                    .options([("statement_timeout","5s"),("lock_timeout","2s"),("idle_in_transaction_session_timeout","8s")]));
+            // The live service already initialized this store. Standby must not
+            // bootstrap users or depend on an immediate database connection.
+            if !initialize {
+                return Ok(Self { bearer, pool: Some(db), workers, attempts: Default::default() });
+            }
             sqlx::raw_sql("CREATE TABLE IF NOT EXISTS of_manager_operators(username text PRIMARY KEY,is_root boolean NOT NULL DEFAULT false,
                 salt bytea NOT NULL,verifier bytea NOT NULL,permissions text[] NOT NULL DEFAULT '{}',revision bigint NOT NULL DEFAULT 1);
                 CREATE TABLE IF NOT EXISTS of_manager_sessions(digest bytea PRIMARY KEY,username text NOT NULL REFERENCES of_manager_operators(username) ON DELETE CASCADE,
@@ -173,6 +178,12 @@ impl Authority {
             workers,
             attempts: Default::default(),
         })
+    }
+    pub(super) async fn audit_idle_exit(&self, name: &str) -> Result<bool, Fault> {
+        let Some(db) = &self.pool else { return Ok(false) };
+        sqlx::query("INSERT INTO of_manager_identity_audit(actor,action,target) VALUES($1,'realm.stop','standby')")
+            .bind(name).execute(db).await?;
+        Ok(true)
     }
     fn db(&self) -> Result<&PgPool, Fault> {
         self.pool

@@ -5,3 +5,4 @@
 *.sql text eol=lf
 *.toml text eol=lf
 *.json text eol=lf
+tools/windows/NativeRealm.ps1 text eol=lf

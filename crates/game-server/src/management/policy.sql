@@ -41,6 +41,8 @@ CREATE TABLE IF NOT EXISTS of_native_photo_receipts(uid bigint NOT NULL REFERENC
     msg integer NOT NULL, packet bigint NOT NULL, digest bytea NOT NULL, response bytea NOT NULL,
     PRIMARY KEY(uid,session,msg,packet,digest));
 CREATE INDEX IF NOT EXISTS of_native_report_review ON of_native_reports(resolved,id DESC);
+CREATE INDEX IF NOT EXISTS of_native_report_reporter ON of_native_reports(reporter);
+CREATE INDEX IF NOT EXISTS of_native_report_target ON of_native_reports(target);
 CREATE TABLE IF NOT EXISTS of_native_release(singleton boolean PRIMARY KEY CHECK(singleton),digest text NOT NULL,filename text NOT NULL,
     version text NOT NULL,notes text NOT NULL,size bigint NOT NULL,published bigint NOT NULL,visible boolean NOT NULL);
 CREATE TABLE IF NOT EXISTS of_native_release_chunks(digest text NOT NULL,chunk integer NOT NULL,data bytea NOT NULL,PRIMARY KEY(digest,chunk));
@@ -57,6 +59,7 @@ CREATE TABLE IF NOT EXISTS of_native_management_audit (
     seq bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(),
     actor text NOT NULL, operation text NOT NULL, uid bigint, outcome text NOT NULL, detail text NOT NULL
 );
+CREATE INDEX IF NOT EXISTS of_native_audit_by_uid ON of_native_management_audit(uid) WHERE uid IS NOT NULL;
 CREATE TABLE IF NOT EXISTS of_native_gm_denials (
     uid bigint NOT NULL REFERENCES of_native_players ON DELETE CASCADE, utc_day bigint NOT NULL,
     source text NOT NULL, attempts bigint NOT NULL DEFAULT 1, PRIMARY KEY(uid,utc_day,source)

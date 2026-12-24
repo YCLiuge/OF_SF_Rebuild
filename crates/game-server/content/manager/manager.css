@@ -175,6 +175,23 @@ body:has(#workspace[hidden]) :is(.crumb-sep,.top-crumb) { display:none; }
   min-height:calc(100dvh - var(--bar-height)); padding:28px 22px;
   background:radial-gradient(ellipse at 20% 15%, var(--accent-soft),transparent 62%);
 }
+.realm-card {
+  width:min(100%,520px); background:var(--paper); border:1px solid var(--line); border-radius:18px;
+  padding:clamp(22px,4vw,36px); box-shadow:var(--shadow-lg);
+}
+.realm-target { display:flex; align-items:center; gap:13px; padding-bottom:20px; border-bottom:1px solid var(--line); }
+.realm-target svg {
+  flex:none; box-sizing:content-box; padding:10px; color:var(--accent-fg); background:var(--accent-soft);
+  border-radius:13px;
+}
+.realm-target strong, .realm-target span { display:block; }
+.realm-target span { font-size:13px; color:var(--muted); }
+.realm-card h1 { margin:22px 0 8px; font-size:clamp(22px,4vw,28px); line-height:1.35; }
+.realm-card p { color:var(--ink-secondary); line-height:1.75; }
+#realm-message { margin-top:12px; color:var(--warn); }
+#realm-control[data-phase="start_failed"] h1 { color:var(--danger); }
+.realm-actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:24px; }
+.realm-actions button { min-height:44px; min-width:108px; }
 .manager-login {
   width:min(1040px,100%); display:grid; grid-template-columns:minmax(0,1.28fr) minmax(355px,1fr);
   background:var(--paper); border:1px solid var(--border); border-radius:20px; overflow:hidden;

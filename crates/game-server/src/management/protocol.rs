@@ -7,6 +7,7 @@ mod session;
 
 use super::{
     identity::{Authority, Principal},
+    lifecycle::Control,
     status::Manager,
     Fault, VERSION,
 };
@@ -16,17 +17,20 @@ use serde_json::Value;
 use sqlx::PgPool;
 const MAX_BODY: usize = 64 * 1024;
 pub(super) struct Service {
-    pub shutdown: std::sync::Arc<tokio::sync::Notify>,
+    pub control: std::sync::Arc<Control>,
+    pub live: Option<Live>,
+    pub identity: Authority,
+}
+pub(super) struct Live {
     pub reader: Manager,
     pub write: PgPool,
-    pub identity: Authority,
 }
 struct Reply {
     value: Value,
     cookie: Option<String>,
     wrapped: bool,
     etag: Option<String>,
-    stop_after_response: bool,
+    transition_after_response: bool,
 }
 impl Reply {
     fn new(value: Value) -> Self {
@@ -35,7 +39,7 @@ impl Reply {
             cookie: None,
             wrapped: true,
             etag: None,
-            stop_after_response: false,
+            transition_after_response: false,
         }
     }
 }

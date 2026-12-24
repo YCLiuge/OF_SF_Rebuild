@@ -98,6 +98,26 @@
     </div>
   </section>
 
+  <section id="realm-control" class="auth-stage" aria-labelledby="realm-title" hidden>
+    <div class="realm-card">
+      <div class="realm-target">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+          <path d="M12 3v9M6.5 5.9a9 9 0 1 0 11 0"/>
+        </svg>
+        <div><strong id="realm-target" class="mono" dir="ltr"></strong><span id="realm-operator"></span></div>
+      </div>
+      <div role="status">
+        <h1 id="realm-title" tabindex="-1"></h1>
+        <p id="realm-info"></p>
+        <p id="realm-message" hidden></p>
+      </div>
+      <div class="realm-actions">
+        <button id="realm-start" type="button" class="solid-btn" aria-describedby="realm-info" hidden>开服</button>
+        <button id="realm-refresh" type="button" class="ghost-btn">刷新状态</button>
+      </div>
+    </div>
+  </section>
+
   <section id="workspace" class="shell" hidden>
     <a class="skip-workbench" href="#workbench">跳到当前工作台</a>
     <aside id="workspace-rail" class="rail">

@@ -54,7 +54,7 @@ pub(super) enum Write {
     Resize,
     Warn,
     Rules,
-    Stop,
+    Lifecycle,
 }
 
 #[derive(Clone, Copy, Deserialize, PartialEq, Eq)]

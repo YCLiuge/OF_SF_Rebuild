@@ -14,6 +14,22 @@ mod world;
 use catalog::Catalog;
 pub(crate) use cold::restore_cold;
 type Tx<'a> = Transaction<'a, Postgres>;
+#[cfg(test)]
+pub(super) async fn test_identity(tx: &mut Tx<'_>, uid: i64, label: i64) -> Result<Value> {
+    let src = json!({"uid":label});
+    identity::apply(tx, uid, &src, &json!({"uid_mode":"original"})).await
+}
+
+/// A recycled display number conveys no ownership of an older account.
+pub(super) async fn import_state(tx: &mut Tx<'_>, uid: i64) -> Result<(bool,i64,i64,bool)> {
+    Ok(sqlx::query_as("SELECT epoch=0 AND (import_pristine OR (last_join=0 AND main_snapshot IS NULL)),
+        coalesce(public_label,uid),epoch,
+        ((public_label IS NOT NULL AND NOT EXISTS(SELECT FROM of_native_recovered_labels r
+            WHERE r.claimed_uid=p.uid AND r.label=p.public_label))
+        OR (source_local_uid IS NOT NULL AND source_local_uid<>uid))
+        FROM of_native_players p WHERE uid=$1")
+        .bind(uid).fetch_one(&mut **tx).await?)
+}
 static CATALOG: OnceLock<Catalog> = OnceLock::new();
 pub(crate) static UPLOADS: Semaphore = Semaphore::const_new(4);
 static WRITERS: Semaphore = Semaphore::const_new(4);
@@ -181,7 +197,7 @@ pub(super) async fn request(db: &PgPool, action: &str, mut v: Value) -> Result<(
         }
     }
     let uid = authorized(&mut tx, &hash).await?;
-    let (can_enter,label,epoch,has_alias):(bool,i64,i64,bool)=sqlx::query_as("SELECT epoch=0 AND (import_pristine OR (last_join=0 AND main_snapshot IS NULL)),coalesce(public_label,uid),epoch,(public_label IS NOT NULL OR (source_local_uid IS NOT NULL AND source_local_uid<>uid)) FROM of_native_players WHERE uid=$1").bind(uid).fetch_one(&mut *tx).await?;
+    let (can_enter,label,epoch,has_alias) = import_state(&mut tx,uid).await?;
     let receipt: Option<(String, String, String, bool)> = sqlx::query_as(
         "SELECT id,counts::text,state,sealed FROM of_native_personal_receipts WHERE uid=$1",
     )

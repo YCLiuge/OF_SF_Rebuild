@@ -134,6 +134,8 @@ test('unavailable writes and wrong methods never reach transport, server errors 
   const fetch = t.mock.method(globalThis, 'fetch', async () =>
     Response.json({ok:false,error:{code:'invalid_credentials',message:'invalid_credentials'}}, {status:401}));
   await assert.rejects(api('state.restore', {}), /权限/);
+  await assert.rejects(api('realm.stop', {}), /权限/);
+  await assert.rejects(api('/admin/v1/operations/realm.stop', {}), /权限/);
   await assert.rejects(api('missing.operation', {}), /权限/);
   await assert.rejects(api('/admin/v1/operations/missing.operation?q=1'), /权限/);
   await assert.rejects(api('mail.send', {}, {method:'GET'}), /操作方式/);

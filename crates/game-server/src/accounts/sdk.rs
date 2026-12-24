@@ -133,12 +133,17 @@ where
     if previous.is_some() && previous != bound.as_ref().map(|r| r.0) {
         return Ok(None);
     }
+    let mut label_changed = false;
     let (id, slot) = if let Some(value) = bound {
         value
     } else if config.create {
         let slot = format!("ofp_{:032x}", rand::random::<u128>());
         let name = format!("队长{}", &slot[slot.len() - 12..]);
-        let id:i64=sqlx::query_scalar("INSERT INTO of_native_players(slot,username,name,name_key,salt,verifier) VALUES($1,'~'||$1,$2,$2,''::bytea,''::bytea) RETURNING uid").bind(&slot).bind(&name).fetch_one(&mut *tx).await?;
+        let pending = super::recovered::prepare(&mut tx).await?;
+        let id:i64=sqlx::query_scalar("INSERT INTO of_native_players(uid,slot,username,name,name_key,salt,verifier) VALUES(of_native_next_uid(),$1,'~'||$1,$2,$2,''::bytea,''::bytea) RETURNING uid").bind(&slot).bind(&name).fetch_one(&mut *tx).await?;
+        if pending {
+            label_changed = super::recovered::claim(&mut tx, id, "sdk").await?;
+        }
         sqlx::query("INSERT INTO of_native_legacy_profiles VALUES($1,true,true,$2)")
             .bind(id)
             .bind(vec![rand::random::<[u8; 32]>().to_vec()])
@@ -155,7 +160,7 @@ where
         return Ok(None);
     };
     let ticket = super::issue(&mut tx, id, "game", "oft_", 90).await?;
-    tx.commit().await?;
+    super::recovered::finish(&a.pool, tx, label_changed).await?;
     Ok(a.consume(&ticket, Some(&slot)).await?)
 }
 pub(crate) async fn authenticate(
@@ -220,5 +225,10 @@ pub(crate) async fn restore_binding(
 }
 mod operator;
 pub(crate) use operator::command;
+#[cfg(test)]
+pub(super) async fn test_login(a: &Accounts, identity: &str, accepted: bool) -> Result<Option<Player>> {
+    let config = Config { salt: vec![0x3f;32], create: true };
+    verified(a, &config, [127,0,0,1].into(), identity, "fixture", |_,_| async move { accepted }).await
+}
 #[cfg(test)]
 mod tests;
