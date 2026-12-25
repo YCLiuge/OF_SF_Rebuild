@@ -20,11 +20,12 @@
 
 玩家界面、房间互动和本机资源可以用 [共享 SDK](https://github.com/YCLiuge/OF_MOD_SDK) 实现。每个作者选一个独立包名，包内模块使用自己的命令、存档和消息。沿用区服的下载和实时连接，无需为每个包开放端口。新建服务端玩法或结算规则再选下方主服接口。
 
-1. 作者用 `Build-PC.ps1 -PackId trail` 生成单包，见[构建示例](https://github.com/YCLiuge/OF_MOD_SDK/blob/main/docs/Publishing.md)。包名须以小写字母开头，仅含小写字母、数字和下划线，长 2～16 个字符。
-2. 管理员在[受管 Mod](crates/game-server/MANAGEMENT.md#按模块发布)导入 `spec.json` 所在目录。模块 `ofsdk_trail` 对应 `ManagedModules/OfSdk_trail.dll`。同名包更新时保持编号。
-3. PC 同步第九代或更高版本宿主后，用左 Alt+6 打开「扩展」。独立包首次关闭。已启用包在本机记住选择，DLL 变化后需重新确认。旧版 Community 继续使用 `ofsf_sdk_pack`。
+1. 作者用 [SDK v0.4.0](https://github.com/YCLiuge/OF_MOD_SDK/tree/v0.4.0) 的 `Author.ps1` 新建、检查和模拟。包名用 2～16 个小写字母、数字和下划线，首位为字母。升级保留原名。提交[源码、变更说明和摘要](https://github.com/YCLiuge/OF_MOD_SDK/blob/v0.4.0/docs/Workflow.md)，维护者从同一提交复编。
+2. 有发布权的管理员在[受管 Mod](crates/game-server/MANAGEMENT.md#按模块发布)导入单个 DLL 或 `spec.json` 所在目录。确认只改了目标模块，例如 `ofsdk_trail` 对应 `ManagedModules/OfSdk_trail.dll`。检查目标区服和当前发布代，再签发。发布后核验清单和目标文件摘要。
+3. PC 玩家同步第九代或更新宿主后，用左 Alt+6 打开「扩展」。独立包默认关闭。玩家启用后会保留选择，DLL 有变化时需再次确认。
+4. 安卓代码随游戏组件构建。与 PC 独立包互通时，给两端传同一个原始包名，例如 PC 的 `-PackId trail` 与安卓的 `OverFieldPackId=trail`。安卓继续由玩家手动开启 SDK 功能，原有 Community 省略包名沿用旧路由。见[双端联调](https://github.com/YCLiuge/OF_MOD_SDK/blob/v0.4.0/docs/Integration.md)。
 
-DLL 在游戏进程内执行，管理员发布前需要审核来源和代码。安卓可复用兼容媒体，新增代码需编入安卓组件。原生玩家无需开启受管 Mod。
+`mod.publish` 能向全区服发布代码。提交源码不需要此权限。Git 合并和游戏内签发分开处理。若单包出错，停用该模块或只恢复它的上一版，保留其他作者的更新。
 
 ## 原生游戏包 Mod
 

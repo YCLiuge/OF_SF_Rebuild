@@ -25,7 +25,8 @@
 | 排查织造、扣料或染色槽 | [织造结算](crates/game-server/ECONOMY.md#时装织造) | [制作入口](crates/game-server/src/economy/life/crafts.rs) · [全配方回归](tests/rust_native_sewing.py) |
 | 接入 Manager 或分配权限 | [Windows 入口](desktop/manager/README.md) · [管理工作台](crates/game-server/MANAGEMENT.md) | [操作定义](crates/game-server/content/manager-schemas.json) · [权限回归](tests/rust_manager_delegation.py) |
 | 核对玩家线路 | [Sakura 服务](crates/sakura-agent/README.md) | [管理适配器](crates/game-server/src/management/sakura.rs) · [快照与权限测试](tests/rust_manager_sakura.py) |
-| 新增、更新或停用某个作者的 PC 扩展 | [独立包](MODS.md#独立扩展) · [SDK 示例](https://github.com/YCLiuge/OF_MOD_SDK/blob/main/docs/Publishing.md) | [管理台操作](crates/game-server/MANAGEMENT.md#按模块发布) |
+| 新增、更新或停用某个作者的 PC 扩展 | [独立包](MODS.md#独立扩展) · [SDK 示例](https://github.com/YCLiuge/OF_MOD_SDK/blob/v0.4.0/docs/Publishing.md) | [管理台操作](crates/game-server/MANAGEMENT.md#按模块发布) |
+| 核查客户端协议覆盖 | [逐条验证说明](REVIEW.md) · [原始报告](tests/results/rust-game-surface-20261225.json) | [静态对照](https://github.com/YCLiuge/OF_Contracts/blob/main/docs/rust-routes-v1.md)核对 303 个请求中的 297 条默认路由 |
 | 修改 Mod、自定义消息或表情 | [协议边界](MODS.md) · [实时与内容](crates/mod-service/README.md) | [作者兼容](tests/rust_realtime_author.py) · [受管发布](crates/mod-service/PUBLISHING.md) |
 | 提供游戏下载与修复 | [游戏分发](GAME_DELIVERY.md) · [玩家网关](crates/gateway/README.md) | [内容控制](crates/mod-service/src/content/delivery.rs) · [限速回归](tests/rust_manager_delivery.py) |
 | 准备发行、迁移或评估性能 | [构建和打包](PACKAGING.md) · [旧档迁移](tools/MIGRATION.md) | [验收与历史证据](REVIEW.md) · [回归选项](tests/NATIVE_SUITE.md) |

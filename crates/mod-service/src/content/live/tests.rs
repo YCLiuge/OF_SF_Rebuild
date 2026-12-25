@@ -131,6 +131,38 @@ fn live_config_fails_closed_and_legacy_stays_independent() -> Result<()> {
     Ok(())
 }
 
+#[tokio::test]
+async fn delivery_only_requires_settings_and_never_masks_broken_mod_catalogs() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let root = &fixture.root;
+    let load = || Server::load(root, false, true, DEADLINE, 0);
+    fs::remove_file(root.join(CONFIG))?;
+    assert!(load().is_err());
+    fs::write(root.join("delivery.json"), b"{")?;
+    assert!(load().is_err());
+    let delivery = json!({
+        "store": fixture.store, "public_key": "AA==", "bytes_per_second": 1 << 20, "parallel": 1
+    });
+    fs::write(root.join("delivery.json"), delivery.to_string())?;
+    let service = load()?;
+    assert!(service.delivery.is_some());
+    assert!(service.catalogs.borrow().current.manifests.is_empty());
+    drop(service);
+
+    fs::write(root.join(CONFIG), b"{")?;
+    assert!(load().is_err());
+    fs::remove_file(root.join(CONFIG))?;
+    fs::create_dir(root.join("manifests"))?;
+    assert!(load().is_err());
+    // A valid managed catalog still takes precedence over the static directory.
+    fixture.configure(&fixture.store)?;
+    fixture.publish(1, b"with game delivery")?;
+    let service = load()?;
+    assert!(service.delivery.is_some());
+    assert_eq!(service.catalogs.borrow().current.manifests.len(), 1);
+    Ok(())
+}
+
 #[test]
 fn signed_manifest_scope_paths_and_limits() -> Result<()> {
     let f = Fixture::new()?;
@@ -229,6 +261,79 @@ async fn body(mut stream: TcpStream) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
     stream.read_to_end(&mut bytes).await?;
     Ok(bytes)
+}
+
+#[tokio::test]
+async fn opaque_entry_is_single_volatile_and_cannot_fall_through_to_mods() -> Result<()> {
+    let f = Fixture::new()?;
+    fs::remove_file(f.root.join(CONFIG))?;
+    let first = "a".repeat(32);
+    let second = "b".repeat(32);
+    let channel = |id: &str| format!("/mod/v1/realms/ofsf/channels/entry-{id}/current");
+    // Even a static Mod with an identical channel name cannot masquerade as a directory.
+    let name = format!("entry-{first}");
+    let path = f.root.join("manifests/ofsf").join(&name);
+    fs::create_dir_all(&path)?;
+    fs::write(
+        path.join("current.json"),
+        json!({
+            "schema":1, "realm":"ofsf", "channel":name, "sequence":1, "release_id":"t",
+            "host_abi":"t", "issued_at":1, "expires_at":2, "objects":[]
+        })
+        .to_string(),
+    )?;
+    fs::write(path.join("current.sig"), "00".repeat(64))?;
+    let open = || Server::load(&f.root, false, true, DEADLINE, 0).map(Arc::new);
+    assert!(request(&open()?, &channel(&first), "")
+        .await?
+        .0
+        .starts_with("HTTP/1.1 404"));
+    fs::write(
+        f.root.join("delivery.json"),
+        json!({
+            "store": f.store, "public_key":"AA==", "parallel":1, "bytes_per_second":1 << 20
+        })
+        .to_string(),
+    )?;
+    let server = open()?;
+    let file = f.store.join("entry.json");
+    let pending = f.store.join("next.tmp");
+    let replace = |id: &str, token: &str| -> Result<()> {
+        fs::write(&pending, json!({"directory":id, "entry":token}).to_string())?;
+        fs::rename(&pending, &file)?;
+        Ok(())
+    };
+    let token = format!("OFE1.{}", "A".repeat(400));
+    let next = format!("OFE1.{}", "B".repeat(400));
+    let absent = |id: String| {
+        let server = server.clone();
+        async move {
+            let (head, stream) = request(&server, &channel(&id), "").await?;
+            assert!(head.starts_with("HTTP/1.1 404") && head.contains("Cache-Control: no-store"));
+            assert!(body(stream).await?.is_empty());
+            Ok::<_, anyhow::Error>(())
+        }
+    };
+    absent(first.clone()).await?;
+    replace(&first, &token)?;
+    let (head, stream) = request(&server, &channel(&first), "").await?;
+    assert!(head.starts_with("HTTP/1.1 200") && head.contains("Cache-Control: no-store"));
+    assert!(head.contains("text/plain") && body(stream).await? == token.as_bytes());
+    absent(second.clone()).await?;
+    absent(first.to_uppercase()).await?;
+    replace(&first, &next)?;
+    assert!(body(request(&server, &channel(&first), "").await?.1).await? == next.as_bytes());
+    replace(&second, &token)?;
+    absent(first.clone()).await?;
+    assert!(body(request(&open()?, &channel(&second), "").await?.1).await? == token.as_bytes());
+    fs::write(&file, b"{")?;
+    absent(second.clone()).await?;
+    fs::write(&file, " ".repeat(8193))?;
+    absent(second.clone()).await?;
+    replace(&second, &next)?;
+    fs::remove_file(file)?;
+    absent(second).await?;
+    Ok(())
 }
 
 #[tokio::test]

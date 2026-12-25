@@ -18,9 +18,14 @@ use std::{
 };
 use tokio::{io::AsyncWriteExt, net::TcpStream, sync::watch, time::timeout};
 
-const CHANNELS: [(&str, &str); 2] = [
+mod entry;
+mod launcher;
+
+pub(super) const LAUNCHER: &str = "windows-launcher";
+const CHANNELS: [(&str, &str); 3] = [
     ("android", "ofsf.android.v1"),
     ("windows-taptap", "ofsf.windows.taptap.v1"),
+    (LAUNCHER, "ofsf.windows.launcher.v1"),
 ];
 const MAX_MANIFEST: u64 = 512 * 1024;
 const BLOCK: u64 = 8 * 1024 * 1024;
@@ -83,6 +88,7 @@ struct Catalog {
 
 pub(super) struct Downloads {
     routes: Vec<(String, watch::Receiver<Option<Arc<Catalog>>>)>,
+    entry: PathBuf,
     capacity: Arc<Capacity>,
 }
 
@@ -93,7 +99,16 @@ impl Config {
         if !path.try_exists()? {
             return Ok(None);
         }
-        let bytes = read_small(&path, MAX_MANIFEST)?;
+        let limit = if name == LAUNCHER {
+            ensure!(
+                fs::symlink_metadata(&path)?.is_file(),
+                "invalid launcher manifest"
+            );
+            launcher::MAX_MANIFEST
+        } else {
+            MAX_MANIFEST
+        };
+        let bytes = read_small(&path, limit)?;
         if old.is_some_and(|v| v.bytes == bytes) {
             return Ok(None);
         }
@@ -103,6 +118,19 @@ impl Config {
         UnparsedPublicKey::new(&RSA_PKCS1_2048_8192_SHA256, key)
             .verify(&payload, &STANDARD.decode(doc.signature)?)
             .map_err(|_| anyhow::anyhow!("invalid game release signature"))?;
+        if name == LAUNCHER {
+            let (sequence, files) = launcher::index(&self.store, &payload, scope, old)?;
+            // A newer publication may have replaced the manifest while we verified the binary.
+            ensure!(
+                read_small(&path, limit)? == bytes,
+                "launcher manifest changed"
+            );
+            return Ok(Some(Version {
+                sequence,
+                bytes,
+                files,
+            }));
+        }
         let doc: Metadata = serde_json::from_slice(&payload)?;
         ensure!(
             doc.channel == scope && doc.schema == 1 && doc.block == BLOCK,
@@ -222,7 +250,11 @@ impl Downloads {
                 }
             });
         }
-        Ok(Some(Self { routes, capacity }))
+        Ok(Some(Self {
+            routes,
+            entry: cfg.store.join("entry.json"),
+            capacity,
+        }))
     }
 
     pub(super) async fn serve(
@@ -231,13 +263,45 @@ impl Downloads {
         s: &mut TcpStream,
         req: &Request<'_>,
     ) -> Option<Result<()>> {
+        if let Some(id) = req
+            .path
+            .strip_prefix("/mod/v1/realms/ofsf/channels/entry-")
+            .and_then(|suffix| suffix.strip_suffix("/current"))
+        {
+            let value = entry::current(&self.entry, id).await?;
+            return Some(
+                self.metadata(
+                    server,
+                    s,
+                    req,
+                    value.as_bytes(),
+                    &[
+                        ("Content-Type", "text/plain; charset=us-ascii"),
+                        ("Cache-Control", "no-store"),
+                    ],
+                )
+                .await,
+            );
+        }
         let mut found = None;
         for (path, rx) in &self.routes {
             let Some(view) = rx.borrow().clone() else {
                 continue;
             };
             if req.path == path {
-                return Some(self.manifest(server, s, req, &view.current.bytes).await);
+                return Some(
+                    self.metadata(
+                        server,
+                        s,
+                        req,
+                        &view.current.bytes,
+                        &[
+                            ("Content-Type", "application/json"),
+                            ("Cache-Control", "no-cache"),
+                        ],
+                    )
+                    .await,
+                );
             }
             if let Some(hash) = req.path.strip_prefix("/mod/v1/objects/") {
                 for entry in [Some(&view.current), view.previous.as_ref()]
@@ -292,23 +356,16 @@ impl Downloads {
         )
     }
 
-    async fn manifest(
+    async fn metadata(
         &self,
         server: &Server,
         s: &mut TcpStream,
         req: &Request<'_>,
         data: &[u8],
+        headers: &[(&str, &str)],
     ) -> Result<()> {
         server
-            .header(
-                s,
-                "200 OK",
-                &[
-                    ("Content-Type", "application/json"),
-                    ("Cache-Control", "no-cache"),
-                ],
-                data.len() as u64,
-            )
+            .header(s, "200 OK", headers, data.len() as u64)
             .await?;
         if req.method == "GET" {
             // Use the same budget without claiming any of the bulk transfer slots for metadata.
