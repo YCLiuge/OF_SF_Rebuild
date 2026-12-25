@@ -4,6 +4,7 @@ from http.client import HTTPConnection
 import json
 import secrets
 import socket
+import time
 import subprocess
 
 from pg_lab import HOST, check, local, ports, wait_for
@@ -110,9 +111,12 @@ class Native:
         check(b"lost PostgreSQL realm ownership" in log.read_bytes(), "wrong game exit reason")
         self.stop()
 
-    def request(self, path, data=None, expected=200):
+    def request(self, path, data=None, expected=200, *, gateway=None):
         check(self.child is not None and self.child.poll() is None, "game process exited")
-        with closing(HTTPConnection(HOST, self.api, timeout=30)) as http:
+        if gateway is not None:
+            check(self.routes is not None and gateway in self.routes.gates, "unexpected HTTP ingress")
+        port = gateway.api_port if gateway is not None else self.api
+        with closing(HTTPConnection(HOST, port, timeout=30)) as http:
             if data is None:
                 http.request("GET", path)
             else:
@@ -132,10 +136,10 @@ class Native:
     def start(self):
         c = self.cluster
         check(c.primary in c.running and c.writer and self.child is None, "game start order")
-        self.port, self.api = ports(2)
         if self.routes:
-            self.port = self.routes.game_port(c.primary)
-            check(self.api not in self.routes.ports.values(), "fixture port collision")
+            self.port, self.api = self.routes.game_port(c.primary), self.routes.api_port(c.primary)
+        else:
+            self.port, self.api = ports(2)
         self.session = secrets.token_hex(16)
         dsn = (f"postgresql://{c.roles[c.writer]}:{c.passwords[c.writer]}@{HOST}:"
                f"{c.ports[c.primary]}/postgres?sslmode=disable")
@@ -160,12 +164,12 @@ class Native:
         check((self.routes is None and gateway is None) or
               (self.routes is not None and gateway in self.routes.gates), "unexpected game ingress")
         if self.identity is None:
-            account = self.request("register", dict(self.account, nickname="HAPlayer"), 201)
+            account = self.request("register", dict(self.account, nickname="HAPlayer"), 201, gateway=gateway)
             self.slot = account["slot"]
         else:
-            account = self.request("login", self.account)
+            account = self.request("login", self.account, gateway=gateway)
             check(account["slot"] == self.slot, "character slot changed")
-        launched = self.request("launch", dict(slot=self.slot, ticket=account["ticket"]))
+        launched = self.request("launch", dict(slot=self.slot, ticket=account["ticket"]), gateway=gateway)
         self.player = socket.create_connection((HOST, gateway.port if gateway else self.port), timeout=20)
         with self.player.makefile("rwb") as stream:
             token = launched["ticket"].encode("ascii")
@@ -178,6 +182,7 @@ class Native:
         identity = main[2], main[3], main[7]
         check(self.identity is None or self.identity == identity, "character changed on rejoin")
         self.identity = identity
+        self.scene_at = time.monotonic()
         return account["gift_ticket"]
 
     def order(self, ticket):
@@ -185,8 +190,13 @@ class Native:
         gift = next(p for p in products if p["shop"] == 100 and p["grid"] == 1)
         return dict(ticket=ticket, request_id=secrets.token_hex(16), shop=100, grid=1, pool=gift["pool"])
 
-    def claim(self, order):
-        reply = self.request("claim-gift", order)
+    def replay(self, order, previous, *, gateway=None):
+        check(self.claim(order, gateway=gateway) == previous, "original result changed")
+        conflict = self.request("claim-gift", dict(order, grid=2), 409, gateway=gateway)
+        check(conflict.get("error") == "gift_ticket_used", "changed input was accepted")
+
+    def claim(self, order, *, gateway=None):
+        reply = self.request("claim-gift", order, gateway=gateway)
         check(reply["claimed"] and reply["ok"] and reply["gift_ticket"] != order["ticket"],
               "gift failed")
         return reply["gift_ticket"]

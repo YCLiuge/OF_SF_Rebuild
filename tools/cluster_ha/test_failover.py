@@ -38,6 +38,34 @@ class Evidence(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             verify(self.data)
 
+    def test_http_and_game_control_loss(self):
+        source = (HERE / "example_dual_evidence.json").read_text("utf-8")
+        self.assertEqual(verify(json.loads(source)), 3)
+        for path, value in (
+            (("schema",), 2),
+            (("silence",), None),
+            (("silence", "rejected"), 3),
+            (("silence", "fence_blocked"), 1),
+            (("silence", "owner_ready"), False),
+            (("silence", "lease_ms"), 4_000.0),
+            (("silence", "game_ms"), 3999),
+            (("silence", "http_ms"), 6001),
+            (("routes", 0, "withdrawn"), [1, 0]),
+            (("routes", 1, "game_live"), [False, 1]),
+            (("routes", 1, "http_login"), "gateway-a"),
+            (("routes", 2, "http_retry"), "gateway-a"),
+            (("routes", 3, "http_retry"), None),
+            (("routes", 3, "target"), "game-b"),
+        ):
+            with self.subTest(path=path):
+                data = json.loads(source)
+                cursor = data
+                for key in path[:-1]:
+                    cursor = cursor[key]
+                cursor[path[-1]] = value
+                with self.assertRaises(RuntimeError):
+                    verify(data)
+
     def test_refuse_corruption(self):
         for path, value in [
             (("postgres",), "17."),

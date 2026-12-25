@@ -1,6 +1,7 @@
-"""Two private GAME relays. All listeners and upstream ports belong to this run."""
+"""Two private GAME and HTTP relays. All ports belong to this loopback run."""
 import asyncio
 from contextlib import ExitStack
+from functools import partial
 import json
 import multiprocessing
 import re
@@ -115,11 +116,15 @@ def listener():
 
 
 class Relay:
-    def __init__(self, name, public, ports):
-        require(set(ports) == set(GAMES) and len(set(ports.values())) == 3
-                and all(type(n) is int and 0 < n < 65536 for n in ports.values()), "ports")
+    def __init__(self, name, public, ports, api_ports=None):
+        # A legacy GAME-only caller gets no HTTP upstream, never a GAME fallback.
+        tables = (ports,) if api_ports is None else (ports, api_ports)
+        endpoints = [port for table in tables for port in table.values()]
+        require(all(set(table) == set(GAMES) for table in tables)
+                and all(type(n) is int and 0 < n < 65536 for n in endpoints)
+                and len(set(endpoints)) == len(endpoints), "ports")
         self.policy = Policy(name, public)
-        self.ports = ports
+        self.ports, self.api_ports = ports, api_ports
         self.sessions = {}
         self.timer = None
 
@@ -148,13 +153,14 @@ class Relay:
             delay = (self.policy.deadline - time.monotonic_ns()) / 1e9
             self.timer = asyncio.get_running_loop().call_later(max(0.001, delay), self.arm)
 
-    def accept(self, reader, writer):
-        if not self.current() or len(self.sessions) >= MAX_SESSIONS:
+    def accept(self, reader, writer, *, api=False):
+        ports = self.api_ports if api else self.ports
+        if ports is None or not self.current() or len(self.sessions) >= MAX_SESSIONS:
             writer.transport.abort()
             return
         writers = [writer]
         task = asyncio.create_task(self.forward(reader, writers, self.policy.epoch,
-                                                self.ports[self.policy.target]))
+                                                ports[self.policy.target]))
         self.sessions[task] = writers
 
     async def forward(self, client, writers, epoch, port):
@@ -186,10 +192,14 @@ class Relay:
             await asyncio.gather(*copies, return_exceptions=True)
 
     async def run(self, pipe):
-        with listener() as sock:
-            port = sock.getsockname()[1]
-            async with await asyncio.start_server(self.accept, sock=sock):
-                pipe.send_bytes(encode([port, self.policy.boot]))
+        with listener() as game, listener() as api:
+            # Only the listener selects the protocol. Both streams use the same
+            # signed target, expiry timer, live-session budget and withdrawal.
+            async with (
+                await asyncio.start_server(self.accept, sock=game),
+                await asyncio.start_server(partial(self.accept, api=True), sock=api),
+            ):
+                pipe.send_bytes(encode([game.getsockname()[1], api.getsockname()[1], self.policy.boot]))
                 try:
                     while True:
                         data = await asyncio.to_thread(pipe.recv_bytes, 4096)
@@ -213,22 +223,22 @@ class Relay:
                     self.drop()
 
 
-def run_gateway(pipe, name, public, ports):
+def run_gateway(pipe, name, public, ports, api_ports=None):
     with pipe:
-        asyncio.run(Relay(name, public, ports).run(pipe))
+        asyncio.run(Relay(name, public, ports, api_ports).run(pipe))
 
 
 class Gateway:
     """Only the parent gets the control endpoint. TCP clients see a byte stream."""
-    def __init__(self, name, public, ports):
+    def __init__(self, name, public, ports, api_ports=None):
         self.name = name
         context = multiprocessing.get_context("spawn")
         self.pipe, child = context.Pipe()
-        self.process = context.Process(target=run_gateway, args=(child, name, public, ports))
+        self.process = context.Process(target=run_gateway, args=(child, name, public, ports, api_ports))
         try:
             with child:
                 self.process.start()
-            self.port, self.boot = self.receive()
+            self.port, self.api_port, self.boot = self.receive()
         except BaseException as startup:
             # A child blocked in spawn may need termination. Preserve the
             # original handshake error even when forced cleanup exits nonzero.
@@ -290,16 +300,20 @@ class Authority:
 
 class Lab(ExitStack):
     """No addresses, private keys or voters from operator input."""
+    def _reserve(self):
+        sockets = {n: self.enter_context(listener()) for n in GAMES}
+        return sockets, {n: s.getsockname()[1] for n, s in sockets.items()}
+
     def __enter__(self):
         super().__enter__()
         try:
             self.authority = Authority()
             self.history = []
-            self.sockets = {n: self.enter_context(listener()) for n in GAMES}
-            self.ports = {n: s.getsockname()[1] for n, s in self.sockets.items()}
+            self.sockets, self.ports = self._reserve()
+            self.api_sockets, self.api_ports = self._reserve()
             self.gates = []
             for name in INGRESS:
-                gate = Gateway(name, self.authority.public, self.ports)
+                gate = Gateway(name, self.authority.public, self.ports, self.api_ports)
                 self.callback(gate.close)
                 self.gates.append(gate)
             return self
@@ -311,3 +325,8 @@ class Lab(ExitStack):
         target = "game-" + node
         self.sockets[target].close()  # Release the reservation only when our game is about to bind.
         return self.ports[target]
+
+    def api_port(self, node):
+        target = "game-" + node
+        self.api_sockets[target].close()
+        return self.api_ports[target]

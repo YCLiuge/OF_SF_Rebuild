@@ -1,12 +1,11 @@
 """Run a private, destructive rehearsal ONLY on newly created loopback fixtures."""
 import argparse
-from concurrent.futures import ThreadPoolExecutor, wait
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from datetime import datetime, timezone
 import json
 from pathlib import Path
 import re
-import socket
 import sys
 import time
 
@@ -105,67 +104,14 @@ def start_game(c, game):
     return mark, generation
 
 
-def expect_disconnect(sock, pending=0):
-    deadline = time.monotonic() + 3
-    try:
-        while True:
-            sock.settimeout(max(0.01, deadline-time.monotonic()))
-            data = sock.recv(65536)
-            if not data:
-                return
-            pending -= len(data)
-            check(pending >= 0 and time.monotonic() < deadline, "withdrawn route still forwarding")
-    except (ConnectionResetError, ConnectionAbortedError):
-        pass
-
-
-def enter_game(c, game, mark, generation):
-    routes = game.routes
-    if routes is None:
-        return game.login()
-    from gateway_lab import MAX_NS
-    epoch = len(routes.history) + 1
-    target = "game-" + c.primary
-    voters = ("data-" + c.primary, "data-" + c.sync)
-    selected = routes.gates[(epoch-1) % len(routes.gates)]
-
-    def publish(action):
-        issued = time.monotonic_ns()
-        if action == "serve":
-            # Bind each READY to this admission's original DB generation and WAL floor.
-            check(game.healthy(), "wrong game session")
-            probe(c, mark, generation)
-        responses = []
-        for gate in routes.gates:
-            proof = routes.authority.issue(gate, epoch, target, generation, action=action,
-                                           voters=voters, issued=issued, expires=issued+MAX_NS)
-            status, live, closed = gate.apply(proof)
-            check(status == ("serving" if action == "serve" else "withdrawn-ok"),
-                  f"{gate.name}: {status}")
-            responses.append(live if action == "serve" else closed)
-        return responses
-
-    check(publish("serve") == [0, 0], "previous sessions survived")
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        session = pool.submit(game.login, selected)
-        try:
-            while not wait([session], timeout=1).done:
-                publish("serve")
-            ticket = session.result()
-            active = publish("serve")
-        finally:
-            dropped = publish("withdraw")
-    check(active == dropped == [int(g is selected) for g in routes.gates],
-          "native session escaped route control")
-    expect_disconnect(game.player, pending=2*1024*1024)
-    for gate in routes.gates:
-        with socket.create_connection((HOST, gate.port), timeout=3) as client:
-            expect_disconnect(client)
-    check(game.healthy(), "target stopped before withdrawal was verified")
-    routes.history.append(dict(epoch=epoch, target=target, ingress=selected.name,
-                               live=active, closed=dropped))
-    print(f"PASS GAME {epoch} via {selected.name} to {target}, both withdrawn, target healthy", flush=True)
-    return ticket
+def enter_game(c, game, mark, generation, *, replay=None):
+    if game.routes is None:
+        ticket = game.login()
+        if replay:
+            game.replay(*replay)
+        return ticket
+    from gateway_exercise import exercise_entry
+    return exercise_entry(c, game, generation, lambda: probe(c, mark, generation), replay)
 
 
 def confirm(c, generation, wanted, *, include_spare=False):
@@ -252,14 +198,10 @@ def transition(c, game, generation, ticket, wanted, divergent):
     mark, next_generation = start_game(c, game)
     probe(c, mark, generation, "generation")
     check(next_generation != generation, "stale realm generation")
-    next_ticket = enter_game(c, game, mark, next_generation)
-    recovered_ms = round(1000 * (time.monotonic() - started))
-    check(snapshot(c, new) == wanted, "asset or receipt changed on re-login")
-    # The harness retained the earlier response for comparison only. Retry the
-    # same business request with its original ticket after re-authenticating.
-    check(game.claim(order) == replies[0], "original result changed")
-    conflict = game.request("claim-gift", dict(order, grid=2), 409)
-    check(conflict.get("error") == "gift_ticket_used", "changed input was accepted")
+    # Re-authenticate via one ingress and replay the original order through the other.
+    next_ticket = enter_game(c, game, mark, next_generation, replay=(order, replies[0]))
+    recovered_ms = round(1000 * (game.scene_at - started))
+    check(snapshot(c, new) == wanted, "asset or receipt changed on re-login or retry")
     confirm(c, next_generation, wanted)
     rejoin = c.rebuild(old)
     check(game.healthy(), "game stopped during backup")
@@ -327,7 +269,7 @@ def exercise(args):
             report["rounds"].append(evidence)
         check(wanted["receipts"] == args.rounds + 1, "lost or duplicate receipts")
         if routes:
-            report.update(schema=2, routes=routes.history)
+            report.update(schema=3, routes=routes.history, silence=routes.silence)
     return report
 
 
@@ -336,7 +278,7 @@ def main():
     for flag in ("pg-bin", "psql", "server", "resources", "work"):
         parser.add_argument("--" + flag, type=Path, required=True)
     parser.add_argument("--rounds", type=int, choices=range(1, 4), default=3)
-    parser.add_argument("--gateways", action="store_true", help="route native GAME through two private relays")
+    parser.add_argument("--gateways", action="store_true", help="route HTTP and GAME through two private relays")
     args = parser.parse_args()
     report = exercise(args)
     check(verify(report) == args.rounds, "incomplete rehearsal report")

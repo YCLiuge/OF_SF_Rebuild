@@ -22,8 +22,42 @@ def covered(sample, source, replica, timeline, mode="sync"):
     return mark
 
 
+def verify_ingress(report, rounds):
+    schema = report["schema"]
+    if schema != 3:
+        check("silence" not in report, "unexpected dual-port evidence")
+    if schema == 1:
+        check("routes" not in report, "wrong gateway evidence schema")
+        return
+    routes = report.get("routes")
+    check(isinstance(routes, list) and len(routes) == len(rounds) + 2, "missing gateway evidence")
+    for epoch, row in enumerate(routes, 1):
+        selected = (epoch - 1) % 2
+        counts = [1 - selected, selected]
+        ingress = "gateway-" + "ab"[selected]
+        expected = dict(epoch=epoch, target="game-" + "aabca"[epoch-1], ingress=ingress)
+        if schema == 2:
+            expected.update(live=counts, closed=counts)
+        else:
+            retry = "gateway-" + "ba"[selected] if epoch > 2 else None
+            expected.update(game_live=counts, withdrawn=[0, 0] if epoch == 1 else counts,
+                            http_login=ingress, http_retry=retry)
+        check(row == expected and type(row["epoch"]) is int
+              and all(type(n) is int for v in row.values() if isinstance(v, list) for n in v),
+              "inconsistent gateway admission or withdrawal")
+    if schema == 3:
+        evidence = report.get("silence")
+        check(isinstance(evidence, dict) and set(evidence) == {
+            "lease_ms", "game_ms", "http_ms", "rejected", "owner_ready", "fence_blocked"
+        } and evidence["owner_ready"] is True and evidence["fence_blocked"] is True
+              and integer(evidence["rejected"]) and evidence["rejected"] == 4
+              and integer(evidence["lease_ms"]) and evidence["lease_ms"] == 4000
+              and all(integer(evidence[k]) and 4000 <= evidence[k] <= 6000 for k in ("game_ms", "http_ms")),
+              "missing or inconsistent control silence evidence")
+
+
 def verify(report):
-    check(type(report["schema"]) is int and report["schema"] in (1, 2)
+    check(type(report["schema"]) is int and report["schema"] in (1, 2, 3)
           and report["synthetic"] is True and report["loopback"] is True
           and isinstance(report["postgres"], str) and re.fullmatch(r"17\.[0-9]+", report["postgres"]),
           "wrong fixture")
@@ -43,19 +77,7 @@ def verify(report):
         mark = after
     rounds = report["rounds"]
     check(isinstance(rounds, list) and 1 <= len(rounds) <= 3, "unexpected number of rounds")
-    if report["schema"] == 2:
-        routes = report.get("routes")
-        check(isinstance(routes, list) and len(routes) == len(rounds)+2, "missing gateway evidence")
-        for epoch, row in enumerate(routes, 1):
-            selected = (epoch-1) % 2
-            counts = [1-selected, selected]
-            check(row == dict(epoch=epoch, target="game-" + "aabca"[epoch-1],
-                              ingress="gateway-" + "ab"[selected], live=counts, closed=counts)
-                  and type(row["epoch"]) is int
-                  and all(type(n) is int for n in row["live"] + row["closed"]),
-                  "inconsistent gateway admission or withdrawal")
-    else:
-        check("routes" not in report, "wrong gateway evidence schema")
+    verify_ingress(report, rounds)
     seen = {"inventory": set(), "replies": set()}
     for t, row in enumerate(rounds, 1):
         old, new, spare = "abcab"[t-1:t+2]
@@ -98,5 +120,7 @@ if __name__ == "__main__":
     data = json.loads(Path(sys.argv[1]).read_text("utf-8"))
     count = verify(data)
     print(f"PASS {count} failovers, WAL lineage, receipt counts and rejoin evidence")
-    if data["schema"] == 2:
-        print(f"PASS {len(data['routes'])} GAME admissions and withdrawals via two gateways")
+    if data["schema"] >= 2:
+        print(f"PASS {len(data['routes'])} GAME admissions via two gateways")
+    if data["schema"] == 3:
+        print("PASS paired HTTP, opposite-gateway retries and lease expiry before withdrawal")
