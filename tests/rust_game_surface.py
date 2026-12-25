@@ -22,8 +22,8 @@ from rust_native_load import fixture
 from rust_scene_federation import ROOT, of_rebuild, database, native_process, test_ports
 
 
-# Five disabled upstream services and two unimplemented requests. A FAIL
-# response is expected here. A missing business route elsewhere is a regression.
+# These six requests have no default business route. Each must return FAIL.
+# A fallback outside this explicit set is a regression.
 FALLBACK = {2201, 2203, 2263, 2521, 2571, 2573}
 
 
