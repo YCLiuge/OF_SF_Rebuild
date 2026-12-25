@@ -300,6 +300,15 @@ impl Server {
         };
         let catalogs = live::load(&root, http)?;
         let active = catalogs.borrow().current.clone();
+        let delivery = if http {
+            delivery::Downloads::load(&root)?
+        } else {
+            None
+        };
+        ensure!(
+            !http || !active.manifests.is_empty() || delivery.is_some(),
+            "HTTP content requires a Mod catalog or delivery.json"
+        );
         println!(
             "mod content indexed {} legacy paths, {} active manifests, {} signed objects",
             legacy.len(),
@@ -309,11 +318,7 @@ impl Server {
         Ok(Self {
             legacy,
             catalogs,
-            delivery: if http {
-                delivery::Downloads::load(&root)?
-            } else {
-                None
-            },
+            delivery,
             deadline,
             rate: Rate::new(bandwidth),
         })
@@ -386,6 +391,22 @@ impl Server {
         // Pin one consistent view without holding a watch lock during any I/O.
         let catalogs = self.catalogs.borrow().clone();
         match parts.as_slice() {
+            // An absent/revoked invitation must not resolve to a same-named Mod channel.
+            ["", "mod", "v1", "realms", "ofsf", "channels", channel, "current"]
+                if channel.starts_with("entry-") =>
+            {
+                self.header(
+                    &mut socket,
+                    "404 Not Found",
+                    &[("Cache-Control", "no-store")],
+                    0,
+                )
+                .await
+            }
+            // A missing launcher release must never fall through to a same-named Mod manifest.
+            ["", "mod", "v1", "realms", "ofsf", "channels", delivery::LAUNCHER, "current"] => {
+                self.header(&mut socket, "404 Not Found", &[], 0).await
+            }
             ["", "mod", "v1", "realms", realm, "channels", channel, "current"]
                 if valid_segment(realm) && valid_segment(channel) =>
             {

@@ -67,7 +67,12 @@ pub(super) fn load(root: &Path, http: bool) -> Result<watch::Receiver<Catalogs>>
             println!("managed content loaded sequence {}", pointer.sequence);
             live = Some((config, pointer));
         } else {
-            catalog.read_manifests(root)?;
+            // Only an absent directory can be a delivery-only root. An existing static
+            // catalog, including an empty or unreadable one, must pass the usual checks.
+            match fs::symlink_metadata(root.join("manifests")) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                _ => catalog.read_manifests(root)?,
+            }
         }
     }
     let (sender, receiver) = watch::channel(Catalogs {
