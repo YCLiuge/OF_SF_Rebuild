@@ -723,7 +723,7 @@ impl Server {
         }
         match command {
             "ARCADE" => room.handle_arcade(session, payload, size, rooms),
-            "SCREEN" => room.handle_screen(session, payload, size),
+            "SCREEN" => room.handle_screen(session, payload, size, rooms),
             "BOARD" => {
                 let text = text(payload)?;
                 if text.len() > 24_000 {

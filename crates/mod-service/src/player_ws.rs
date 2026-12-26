@@ -224,6 +224,7 @@ fn retains_scope(update: &ipc::BindingScopeUpdate, grant: (u32, u64)) -> bool {
 pub(crate) struct RelayBinding {
     bridge: Bridge,
     id: u64,
+    role: Option<std::num::NonZeroU32>,
     scene_actor: Option<std::num::NonZeroU32>,
     grant: (u32, u64),
     updates: Updates,
@@ -239,10 +240,16 @@ impl RelayBinding {
         Self {
             bridge,
             id: binding.binding_id,
+            role: std::num::NonZeroU32::new(binding.role_uid),
             scene_actor: std::num::NonZeroU32::new(binding.wire_uid),
             grant,
             updates,
         }
+    }
+
+    /// Internal only. Never include this key in a relay message or log.
+    pub(crate) fn screen_role(&self) -> Option<u32> {
+        self.role.map(std::num::NonZeroU32::get)
     }
 
     pub(crate) fn scene_actor(&self) -> Option<u32> {

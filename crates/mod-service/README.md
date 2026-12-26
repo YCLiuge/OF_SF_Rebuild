@@ -30,7 +30,8 @@
 | 私聊表情 | `EMOJIPRIVATE` → `EMOJIPRIVATEMSG` | 受管路径复核在线身份与好友关系，第三方及公共预览不得收到 |
 | 公共画架 | `BOARD` → `BOARDMSG` | 同频道展示，不承载私有的猜画密词 |
 | 玩法房间 | `GAME_CREATE`、`GAME_JOIN`、`GAME_SEND`、`GAME_LEAVE` | 按房间与参与者核对各自收到的视图 |
-| 街机与同看 | `ARCADE`、`SCREEN` | 检查席位、退出和迟到消息。媒体由各客户端本地播放 |
+| 街机 | `ARCADE` | 检查席位、退出和迟到消息 |
+| [共看屏幕](../../MODS.md#共看屏幕) | `SCREEN` → `SCREENMSG` | 片尾或投票达标后收屏，原主仍能聊天和参加游戏。见[回环测试](#源码复测) |
 
 ## 内容服务
 
@@ -62,5 +63,14 @@
 通过 `GET /mod/v1/realms/ofsf/channels/windows-components/current` 读取清单。没有生效版本时返回 404，不回退到同名 Mod 清单。对象路径为 `/mod/v1/objects/<sha256>`。超过 8 MiB 的对象每次 GET 必须指定不超过 8 MiB 的单段范围。HEAD 可查总长和 ETag。直接消费清单的客户端需独立验签。PC 0.7.32 从已验证的登录器内置索引取得对象摘要和范围，逐块校验下载，并复核每个补齐文件。
 
 ## 源码复测
+
+在仓库根目录用已缓存的 Cargo 依赖构建并运行共看测试。以下为 Windows 命令。
+
+```powershell
+cargo build --locked --offline -p of-mod-service --target-dir target/watch-test
+python -I -B crates/mod-service/tests/watch_vote.py target/watch-test/debug/of-mod-service.exe
+```
+
+`watch_vote.py` 为每组用例启动一个仅监听 `127.0.0.1:0` 的 TCP 实例，由系统分配临时端口，结束后关闭。无需账号、数据库或媒体。四组用例验证片尾、两票和三票门槛、换房撤票及原游戏房间保留。受管角色绑定和客户端画面需另行验证。
 
 工程根目录下可运行 `cargo test --locked -p of-mod-service`。旧协议回环见 `crates/mod-service/tests/loopback.py`，作者实现对照见 `tests/rust_realtime_author.py`，主服桥接与双端 WSS 见 `tests/rust_mod_bridge.py`。这些用例各有独立输入，协议回环无法证明客户端已显示正确画面。

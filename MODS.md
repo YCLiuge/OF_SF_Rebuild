@@ -11,7 +11,7 @@
 | 保持原生游戏 | 游戏 TLS 内的 `PacketHead` 和 Protobuf | `game-server/src/network.rs`、`wire.rs` |
 | 双方约定的新游戏消息 | 原生连接中的自定义请求号，主服交给已配置的本机处理器 | `game-server/src/mods.rs`、`OFSF_MODS` |
 | 复用在线角色与公开聊天 | 受约束的主服扩展会话 | `game-server/src/mod_extension.rs`、`mod-protocol/src/extension.rs` |
-| 表情、邀请、画板、同看与街机 | 玩家 WSS → 实时服务 | `mod-service/src/player_ws.rs` 和 `realtime` |
+| 表情、邀请、画板、[共看](#共看屏幕)与街机 | 玩家 WSS → 实时服务 | `mod-service/src/player_ws.rs` 和 `realtime` |
 | 下载受管文件 | 玩家 HTTPS → 只读内容服务 | `mod-service/src/content.rs`、`content/live.rs` |
 
 表中源码相对于工程的 `crates` 目录。完整源码工程另有 `crates/mod-service/README.md` 和 `PUBLISHING.md`。基础主服包可以独立运行。
@@ -41,6 +41,31 @@
 2. 实时服务通过本机命名管道向主服核对本次绑定及范围。旧式 TCP 聊天昵称不提供原生角色权限。跨场景、换频或重登后应重新确认身份，退出时释放旧订阅。
 3. 主服按配置开放能力。`OFSF_MOD_CAPABILITIES` 可用 `scene.members.watch`、`chat.public.watch` 和 `chat.public.send`，另有基础角色绑定。仅启用业务需要的能力。原生游戏状态仍由主服处理。
 4. 玩家 TLS 所在进程分别设置 `OFSF_MOD_PUBLIC_REALTIME_TARGET` 和 `OFSF_MOD_PUBLIC_CONTENT_TARGET`。先在隔离实例验证两条连接，再核对桌面和安卓的实际加载版本。
+
+## 共看屏幕
+
+每个频道同时只有一块屏幕，媒体由各客户端本地播放。**收屏只释放共看控制权**，其他人可立即建屏，原主保留游戏房间、聊天和中继连接。
+
+加入频道后发送 `SCREEN {"channel":"4","action":"snapshot"}`。除 `channel`、`action` 和可选请求编号 `id` 外，各动作使用以下参数。
+
+| `action` | 参数 | 处理 |
+| --- | --- | --- |
+| `snapshot` | 可选的一组 `screenId`、`version`、`durationMs` | 刷新观看状态。点播播放时，服务端仅采信创建连接上报的当前版本时长（1 至 86,400,000 毫秒）。无效提示不影响取快照 |
+| `finish` | `screenId`、`version` | 创建连接在点播结束且无需续播时发送。服务端核对屏幕、版本和播放状态后立即收屏。暂停或直播时拒绝 |
+| `voteRelease` | `screenId`、`voteRound` | 观众按最新快照投票。收到 `screen_changed` 或 `vote_expired` 后重新取快照，避免重放旧请求 |
+
+屏幕存在时，广播 `SCREENMSG` 和回执 `OK.screen` 都包含本次建屏的唯一标识 `screenId`、轮次 `voteRound`、票数 `releaseVotes`、门槛 `votesNeeded` 和截止时间 `voteEndsAtMs`（Unix 毫秒，无票时为 0）。票数和轮次变化不增加媒体 `version`，同版本也要更新投票界面。收到 `exists:false` 时清除本地屏幕和投票状态。
+
+仅 `snapshot` 和 `voteRelease` 的回执额外返回本人的 `hasVoted`。广播不含投票人名单。`ownerId` 对应建屏连接的 `sessionId`。共看服务仅在内部使用绑定角色号去重和判断冷却，勿将角色号写入消息或日志。
+
+- **单个观众不能独自收屏。** 首票开始 60 秒计时，按当时同频道有投票资格的观众数固定门槛。至少 3 名观众需 3 票，否则需 2 票。屏幕主人不能自投。重复投票不加票、不续期。
+- 受管观众按角色去重。打开面板后每 5 秒取快照，45 秒未刷新即失去资格。投票连接离开、断线或失去资格时撤票。撤至零票、投票过期或切换视频、分集、直播间时换轮。
+- 投票达标后立即收屏，原主在该频道 60 秒内不能重新建屏（`screen_cooldown`）。冷却随房间销毁而清除。主动移除、有效的 `finish`、创建连接离开频道或断线也会立即收屏，均不触发冷却。
+- 空屏 120 秒、选片未播或暂停 300 秒后收屏。服务端收到有效时长后，按进度推算片尾，再等 90 秒兜底收屏。播放中的直播和未上报时长的点播没有片尾计时。
+
+旧服快照缺少 `screenId` 时，客户端隐藏投票入口，片尾回退到暂停。旧端若不发 `finish` 也不上报时长，新服无法自动识别点播片尾，仍可由观众投票收屏。
+
+旧 TCP 客户端入频道即接收广播。TCP 只按连接计票，与受管连接共享同名频道，但双方不能给对方创建的屏幕投票。旧 TCP 监听应限于可信环境。
 
 ## 发言与表情
 
