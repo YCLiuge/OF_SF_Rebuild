@@ -28,21 +28,34 @@ def check_contract(legacy):
         availability=stock["availability"]
         if name=="rewards.catalog":
             fields["channel"]["enum"]+=["inventory","all"]
+            fields["bulk"]={"type":"boolean","description":"按筛选一次读取邮件或兑换码的所有可发物品，偏移量须为 0。"}
+            expected["if"]={"required":["bulk"],"properties":{"bulk":{"const":True}}}
+            expected["then"]={"properties":{"channel":{"enum":["mail","codes"]},"offset":{"const":0}}}
         elif name=="codes.issue":
+            fields["rewards"].pop("maxItems")
+            fields["rewards"]["minItems"]=1
             fields["per_player_limit"]={"maximum":10000000,"minimum":1,"type":"integer"}
             fields["update_limit"]={"enum":[True],"type":"boolean"}
+            fields["update_settings"]={"enum":[True],"type":"boolean"}
+            fields["revision"]={"type":"string","pattern":"^[0-9a-f]{64}$"}
+            fields["enabled"]={"type":"boolean"}
             required=expected["required"]
             if required!=["code","quota","rewards"]:
                 raise ValueError("Changed stock issuance contract")
             expected["required"]=["code"]
-            expected["oneOf"]=[{"required":required[1:],"not":{"required":["update_limit"]}},
-                               {"required":["update_limit","per_player_limit"],"maxProperties":3}]
+            expected["oneOf"]=[
+                {"required":required[1:],"propertyNames":{"enum":["code","kind","quota","per_player_limit","expires_at","rewards"]}},
+                {"required":["update_limit","per_player_limit"],"maxProperties":3},
+                {"required":["update_settings","revision","quota","per_player_limit","expires_at"],
+                 "not":{"anyOf":[{"required":["kind"]},{"required":["update_limit"]}]}},
+            ]
         elif name=="codes.list":
             fields["status"]={"type":"string","enum":["active","expired","exhausted","disabled"]}
             fields["limit"]={"type":"integer","minimum":1,"maximum":100}
             for key in ("query","after"):
                 fields[key]={"type":"string","maxLength":48}
         elif name=="mail.send":
+            fields["rewards"].pop("maxItems")
             fields["rewards"]["items"]["properties"]["quantity"]["maximum"]=2**32-1
         elif name=="capacity.set":
             fields["limit"]["maximum"]=1000000

@@ -83,11 +83,16 @@ async fn postgres_native_rewards() -> Result<(), Box<dyn std::error::Error>> {
         if m.status == OK {
             successes += 1;
             assert_eq!(m.claim_result.len(), count);
-            assert_eq!(reply[1].0, 1400);
-            assert_eq!(
-                PackNotice::decode(reply[1].2.as_slice())?.items.len(),
-                count
-            );
+            // Large legacy letters are still claimed once. Inventory updates
+            // follow the same paging contract as administrator-issued mail.
+            let mut notified = 0;
+            for (kind, packet, bytes) in reply.iter().skip(1).take_while(|frame| frame.0 == 1400) {
+                assert_eq!((*kind, *packet), (1400, 0));
+                let page = PackNotice::decode(bytes.as_slice())?;
+                assert_eq!(page.items.len(), (count - notified).min(256));
+                notified += page.items.len();
+            }
+            assert_eq!(notified, count);
         } else {
             assert_eq!(m.status, 421);
         }

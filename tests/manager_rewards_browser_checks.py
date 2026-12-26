@@ -80,6 +80,9 @@ def verify_reward_workflows(js, until, get, post, query):
     until(lambda: js("document.querySelector('#workbench tbody tr strong')?.textContent==='PAGE_TEST_001'"))
     from manager_codes_browser_checks import verify_codes
     verify_codes(js, until, get, query)
+    from manager_bulk_browser_checks import verify_bulk, verify_bulk_roundtrip
+    verify_bulk(js, get)
+    verify_bulk_roundtrip(js, until, get, query)
 
     inventory = js("""(async () => {
       const {createInventoryView} = await import('/admin/features/players/inventory.js');
@@ -131,11 +134,15 @@ def verify_catalog_search(get):
     for channel, maximum in (("mail", 3), ("inventory", 3), ("codes", 4), ("all", None)):
         eligible = [row for row in catalog if maximum is None or row[maximum]]
         groups = sorted({row[2] for row in eligible})
+        if channel in ("mail", "codes"):
+            full = get("rewards.catalog?" + urlencode(dict(channel=channel, bulk="true")))
+            assert full["total"] == len(eligible) == len(full["items"]), channel
+            assert [item["id"] for item in full["items"]] == [row[0] for row in eligible], channel
         for search, group, offset in (("", "", 24), ("", groups[1], 24), ("101", "", 0),
                                       ("101", "", 1), ("00101", "", 0), ("礼包", "", 10),
                                       ("101", "nonexistent category", 0), ("\u3000101\u00a0", "", 0),
                                       ("\x1c101\x1f", "", 0), ("１０１", "", 0), ("ſ", "", 0),
-                                      ("", " " + groups[1], 0)):
+                                      ("", " " + groups[1], 0), ("11150", "", 0), ("1201100", "", 0)):
             term = search.strip().casefold()
             matches = [r for r in eligible if (not group or group == r[2]) and
                        (str(r[0]) == term if term.isascii() and term.isdecimal() else term in r[1].casefold())]

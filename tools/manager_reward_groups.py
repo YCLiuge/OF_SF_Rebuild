@@ -97,7 +97,13 @@ def classify(data, rewards):
             return {0: "帽子", 1: "发型", 2: "服装"}.get(kind, "饰品")
         return BY_TAG[tag]
 
-    rows = [[key, name, group(key), mail, code] for key, name, _, mail, code in rewards]
+    # Reference-only templates must remain searchable, but never be swept into
+    # a bulk grant. These weapon records cannot build an inventory instance.
+    audit = json.loads((CONTENT / "poster-client-v1.json").read_bytes())
+    blocked = set(audit["no_star1"]) | set(audit["no_passive"])
+    blocked.update((1201100, 1403110, 1403210, 1403310, 1403410, 1403510))
+    rows = [[key, name, group(key), 0 if key in blocked else mail, 0 if key in blocked else code]
+            for key, name, _, mail, code in rewards]
     sections = [[name, list(groups)] for name, groups in SECTIONS.items()]
     names = [group_name for _, section in sections for group_name in section]
     if len(set(names)) != len(names) or not {r[2] for r in rows} <= set(names):

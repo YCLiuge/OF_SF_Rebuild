@@ -15,6 +15,8 @@ export const fieldLabels = {
   action: '背包操作', count: '持有数量', instance_id: '装备实例编号', item_id: '物品编号', items: '物品清单',
   offset: '跳过条数', query: '搜索内容', level: '角色等级', world_level: '世界等级', new_password: '新密码',
   password_version: '当前密码版本', trees: '祈愿树排期', code: '兑换码', kind: '兑换类型', quota: '可领取次数',
+  per_player_limit: '每角色领取上限', update_limit: '仅调整每角色上限', update_settings: '修改已签发兑换码',
+  bulk: '读取全部匹配物品',
   rewards: '奖励清单', include_names: '显示物品名称', after: '上一页末尾的兑换码', events: '活动排期',
   mode: '运行模式', start: '开始时间（北京时间）', minutes: '时长（分钟）', windows: '每日放映时段',
   pools: '卡池清单', id: '记录编号', uid: '玩家 UID', before: '早于记录编号', body: '正文', days: '有效天数',
@@ -37,6 +39,7 @@ const choices = {
   mail: '邮件', codes: '兑换码', true: '是', false: '否',
 };
 export function fieldLabel(name, key) {
+  if (name === 'codes.list' && key === 'status') return '兑换码状态';
   if (name === 'mod.publish' && key === 'action') return '发布操作';
   if (name === 'mod.publish' && key === 'offset') return '分块起点（字节）';
   if (name === 'delivery.manage' && key === 'action') return '操作';

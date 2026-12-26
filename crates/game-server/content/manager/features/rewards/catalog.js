@@ -49,10 +49,6 @@ export async function render({ body, draft, navigate, signal }) {
       }
       const { rewards } = draft[target];
       if (!rewards.some(row => row.id === item.id)) {
-        if (rewards.length >= 16) {
-          notify('草稿中已有 16 种物品，请先移除一种。');
-          return;
-        }
         rewards.push({ ...item, quantity: 1 });
       }
       navigate(target);

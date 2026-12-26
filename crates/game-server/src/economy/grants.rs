@@ -48,7 +48,7 @@ async fn typed_rewards(
     tx: &mut Tx<'_>,
     uid: i64,
     amounts: &[(u32, i64)],
-    credit_exp: bool,
+    from_code: bool,
 ) -> Result<Result<(Vec<ItemDetail>, Frames), i32>, sqlx::Error> {
     if amounts.is_empty() {
         return Ok(Err(12));
@@ -61,47 +61,79 @@ async fn typed_rewards(
     };
     let cfg = catalog::get()?;
     let mut exp = 0i64;
-    let mut size = 0usize;
-    for &(id, quantity) in amounts {
-        let Some(t) = cfg.items.get(&id).filter(|_| quantity > 0) else {
-            return Ok(Err(12));
-        };
-        let (items, changed) = if t.tag == 7 {
-            match super::recruit::gift_characters(&mut save, uid, id, quantity, false).await? {
-                Ok(result) => result,
-                Err(s) => return Ok(Err(s)),
-            }
+    // Replies echo up to 128 bytes of input, plus protobuf tags and status.
+    let mut size = if from_code { 136usize } else { 0 };
+    let character = |id: u32| cfg.items.get(&id).is_some_and(|t| t.tag == 7);
+    // One inventory snapshot per run. Flush before each group of character
+    // rewards: duplicate characters may credit the very same fragment stacks.
+    for run in amounts.chunk_by(|a, b| from_code && character(a.0) == character(b.0)) {
+        let mut bag = if character(run[0].0) {
+            None
         } else {
-            let mut bag = super::settle::Trade::load(&mut save, uid, &[i64::from(id)]).await?;
-            let items = match bag.grant_many(id, quantity, None) {
-                Ok(items) => items,
-                Err(s) => return Ok(Err(s)),
-            };
-            (items, bag.save(&mut save, uid).await?.items)
+            let ids: Vec<_> = run.iter().map(|&(id, _)| i64::from(id)).collect();
+            let bag = super::settle::Trade::load(&mut save, uid, &ids).await?;
+            if u32::try_from(bag.high).is_err() {
+                return Ok(Err(1350));
+            }
+            Some(bag)
         };
-        for d in &items {
-            let n = d.encoded_len();
-            size += 1 + prost::length_delimiter_len(n) + n;
+        for &(id, quantity) in run {
+            if quantity <= 0
+                || !cfg.items.contains_key(&id)
+                || from_code && super::poster_compat::blocked(id)
+            {
+                return Ok(Err(12));
+            }
+            let items = if let Some(bag) = bag.as_mut() {
+                match bag.grant_many(id, quantity, None) {
+                    Ok(items) => items,
+                    Err(s) => return Ok(Err(s)),
+                }
+            } else {
+                match super::recruit::gift_characters(&mut save, uid, id, quantity, false).await? {
+                    Ok((items, changed)) => {
+                        pack.items.extend(changed);
+                        items
+                    }
+                    Err(s) => return Ok(Err(s)),
+                }
+            };
+            for d in &items {
+                let n = d.encoded_len();
+                size += 1 + prost::length_delimiter_len(n) + n;
+            }
+            if size > crate::wire::MAX_BODY {
+                return Ok(Err(1350));
+            }
+            received.extend(items);
+            if id == 1 && from_code {
+                let Some(n) = exp.checked_add(quantity) else {
+                    return Ok(Err(1350));
+                };
+                exp = n;
+            }
         }
-        if size > crate::wire::MAX_BODY {
-            return Ok(Err(1350));
-        }
-        received.extend(items);
-        pack.items.extend(changed);
-        if id == 1 && credit_exp {
-            exp = exp
-                .checked_add(quantity)
-                .ok_or_else(|| invalid("code experience overflow"))?;
+        if let Some(bag) = bag {
+            pack.items.extend(bag.save(&mut save, uid).await?.items);
         }
     }
     let mut frames = vec![];
     if !pack.items.is_empty() {
-        if pack.encoded_len() > crate::wire::MAX_BODY {
+        let bytes = pack.encoded_len();
+        if bytes > crate::wire::MAX_BODY || from_code && bytes + size > super::mail_batch::OUTBOUND
+        {
             return Ok(Err(1350));
         }
-        frames.push((1400, 0, pack.encode_to_vec()));
+        if from_code {
+            super::permanent::packs(&mut frames, &pack.items)?;
+        } else {
+            frames.push((1400, 0, pack.encode_to_vec()));
+        }
     }
-    if let Some(v) = experience(&mut save, uid, exp).await? {
+    if exp > 0 {
+        let Some(v) = credit_experience(&mut save, uid, exp).await? else {
+            return Ok(Err(1350));
+        };
         frames.push((1520, 0, v.encode_to_vec()));
     }
     save.commit().await?;
@@ -208,33 +240,31 @@ pub(super) async fn claim(
     letters: &[&Letter],
     reply: &mut OperateMailsRsp,
 ) -> Result<Option<Frames>, sqlx::Error> {
-    let mut incoming = 0u64;
-    for letter in letters {
-        for item in &letter.data.items {
-            if super::pets::species(item.item_id) {
-                incoming = incoming.saturating_add(item.num.max(0) as u64);
-            }
-        }
-        for detail in &letter.data.reward {
-            if let Some(m) = &detail.main_item {
-                match m.item.as_ref() {
-                    Some(Item::Pet(_)) => incoming = incoming.saturating_add(1),
-                    Some(Item::BaseItem(b)) if super::pets::species(m.item_id) => {
-                        incoming = incoming.saturating_add(b.num.max(0) as u64)
-                    }
-                    _ => {}
-                }
-            }
-        }
-    }
-    if incoming > 0 && !super::pets::has_room(tx, uid, incoming).await? {
+    let letters = super::mail_batch::select(tx, uid, letters).await?;
+    if letters.is_empty() {
         reply.status = 1812;
         return Ok(Some(vec![]));
     }
     if letters.iter().any(|m| m.external) {
-        return super::shop::gifts::claim_mail(tx, uid, letters, reply).await;
+        let Some(frames) = super::shop::gifts::claim_mail(tx, uid, &letters, reply).await? else {
+            return Ok(None);
+        };
+        // The shop combines external grants and regular attachments into a
+        // single notice. Re-page this merged notice on mixed claims too.
+        let mut output = vec![];
+        for frame in frames {
+            if frame.0 == 1400 && frame.1 == 0 {
+                let pack: PackNotice = decode(&frame.2)?;
+                if pack.items.len() > 256 {
+                    super::permanent::packs(&mut output, &pack.items)?;
+                    continue;
+                }
+            }
+            output.push(frame);
+        }
+        return Ok(Some(output));
     }
-    regular_claim(tx, uid, letters, reply).await
+    regular_claim(tx, uid, &letters, reply).await
 }
 
 pub(super) async fn regular_claim(
@@ -284,10 +314,11 @@ pub(crate) async fn admin_rewards(
         .map(|(id, q)| Award::Stack(id, q))
         .collect();
     let Some(frames) = apply_attachments(&mut nested, uid, awards, &mut receipt).await? else {
-        return Ok(Err(12));
+        return Ok(Err(if receipt.status == 1350 { 1350 } else { 12 }));
     };
     if receipt.encoded_len() > crate::wire::MAX_BODY
         || frames.iter().any(|r| r.2.len() > crate::wire::MAX_BODY)
+        || frames.iter().map(|f| f.2.len()).sum::<usize>() > super::mail_batch::OUTBOUND
     {
         return Ok(Err(1350));
     }
@@ -320,6 +351,7 @@ async fn apply_attachments(
             };
             if *num <= 0
                 || matches!(template.tag, 7 | 17)
+                || template.tag == 5 && super::poster_compat::blocked(*id)
                 || template.tag == 56 && !super::pets::species(*id)
             {
                 return Ok(None);
@@ -367,6 +399,10 @@ async fn apply_attachments(
     } else {
         (0, 0)
     };
+    if u32::try_from(high).is_err() {
+        reply.status = 1350;
+        return Ok(None);
+    }
     let mut owned = BTreeSet::new();
     let mut instances = BTreeMap::new();
     let mut pack = PackNotice {
@@ -392,6 +428,7 @@ async fn apply_attachments(
                     }
                     for _ in 0..qty {
                         let Ok(key) = super::equipment::next_id(&mut high) else {
+                            reply.status = 1350;
                             return Ok(None);
                         };
                         let roll = if template.tag == 56 {
@@ -407,6 +444,7 @@ async fn apply_attachments(
                         let n = d.encoded_len();
                         generated_bytes += 1 + prost::length_delimiter_len(n) + n;
                         if generated_bytes > crate::wire::MAX_BODY {
+                            reply.status = 1350;
                             return Ok(None);
                         }
                         used.insert(i64::from(key));
@@ -503,6 +541,7 @@ async fn apply_attachments(
                 }
                 if *slot == 0 || used.contains(&i64::from(*slot)) {
                     let Ok(id) = super::equipment::next_id(&mut high) else {
+                        reply.status = 1350;
                         return Ok(None);
                     };
                     *slot = id;
@@ -554,7 +593,7 @@ async fn apply_attachments(
     super::recovery::note(tx, uid, &pack.items).await?;
     super::prayer::grant_events(tx, uid, &reply.claim_result).await?;
     if !pack.items.is_empty() {
-        notices.push((1400, 0, pack.encode_to_vec()));
+        super::permanent::packs(&mut notices, &pack.items)?;
     }
     if earned_exp > 0 {
         let Some(level) = credit_experience(tx, uid, earned_exp).await? else {
@@ -661,9 +700,8 @@ mod mail_tests {
     #[test]
     fn stack_balance_checks_existing_gold_and_every_letter_in_a_batch() {
         let max = i64::from(u32::MAX);
-        let claim = |before, batch: &[i64]| {
-            batch.iter().try_fold(before, |n, &qty| stack_total(n, qty))
-        };
+        let claim =
+            |before, batch: &[i64]| batch.iter().try_fold(before, |n, &qty| stack_total(n, qty));
         assert_eq!(claim(0, &[max]), Some(max));
         assert_eq!(claim(1, &[max]), None);
         assert_eq!(claim(19, &[max - 20, 1]), Some(max));
@@ -688,12 +726,17 @@ mod mail_tests {
         let max = i64::from(u32::MAX);
         let mail = Letter {
             data: crate::proto::MailBriefData {
-                items: vec![BaseItem { item_id: 101, num: max }],
+                items: vec![BaseItem {
+                    item_id: 101,
+                    num: max,
+                }],
                 ..Default::default()
             },
             external: false,
         };
-        let Some(Award::Stack(id, n)) = rewards(&[&mail]).unwrap().pop() else { panic!() };
+        let Some(Award::Stack(id, n)) = rewards(&[&mail]).unwrap().pop() else {
+            panic!()
+        };
         assert_eq!((id, n), (101, max));
         let item = delta(id, n, 9, 1);
         let rsp = OperateMailsRsp {
@@ -702,7 +745,11 @@ mod mail_tests {
             ..Default::default()
         };
         let rsp = OperateMailsRsp::decode(rsp.encode_to_vec().as_slice()).unwrap();
-        let pack = PackNotice { status: OK, items: rsp.claim_result, ..Default::default() };
+        let pack = PackNotice {
+            status: OK,
+            items: rsp.claim_result,
+            ..Default::default()
+        };
         let pack = PackNotice::decode(pack.encode_to_vec().as_slice()).unwrap();
         assert_eq!(pack.items, [item]);
     }

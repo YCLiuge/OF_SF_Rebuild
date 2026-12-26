@@ -9,24 +9,26 @@ def verify_codes(js, until, get, query):
     rows = "Array.from(document.querySelectorAll('.codes-table tr[data-code]'), r=>r.dataset.code)"
 
     def expect(*codes):
-        until(lambda: js(rows) == list(codes))
+        until(lambda: js("document.querySelector('.codes-list')?.getAttribute('aria-busy')==='false' && " + rows)
+              == list(codes))
 
     def adjust(code, previous, target):
-        field = '.codes-limit-dialog [name="new_per_player_limit"]'
+        field = '.codes-settings [name="new_per_player_limit"]'
         source = get("codes.list?limit=1&query=" + code)["codes"][0]
-        _click_btn(js, until, "调整", ".codes-table tr[data-code=" + code + "]")
-        until(lambda: js("!!document.querySelector('.codes-limit-dialog[open]')"))
-        assert js("document.querySelector('.codes-limit-dialog input').valueAsNumber") == previous
-        assert js("document.querySelector('.codes-limit-dialog').textContent.includes('已领取次数继续计入')")
+        _click_btn(js, until, "编辑设置", ".codes-table tr[data-code=" + code + "]")
+        until(lambda: js("!!document.querySelector('.codes-settings[open]')"))
+        assert js("document.querySelector('.codes-settings [name=new_per_player_limit]').valueAsNumber") == previous
+        assert js("document.querySelector('.codes-settings').textContent.includes('已领取次数继续计入')")
         for invalid in (str(previous), "0", "2.5", "10000001"):
             _change(js, field, invalid)
-            assert js("document.querySelector('.codes-limit-dialog [type=submit]').disabled")
+            assert js("document.querySelector('.codes-settings [form=code-settings]').disabled")
         _change(js, field, str(target))
-        _click_btn(js, until, "保存上限", ".codes-limit-dialog")
-        until(lambda: js("!document.querySelector('.codes-limit-dialog') && "
+        _click_btn(js, until, "保存设置", ".codes-settings")
+        until(lambda: js("!document.querySelector('.codes-settings') && "
                          "document.querySelector('.codes-list').getAttribute('aria-busy')==='false'"))
         updated = get("codes.list?limit=1&query=" + code)["codes"][0]
-        assert updated == dict(source, per_player_limit=target), (source, updated)
+        assert updated["revision"] != source["revision"]
+        assert updated == dict(source, per_player_limit=target, revision=updated["revision"]), (source, updated)
         assert js("document.querySelector('.codes-allowance span').textContent") == f"{target} 次"
 
     # This fixture also covers historic codes imported without a per-character override.
@@ -54,10 +56,31 @@ def verify_codes(js, until, get, query):
         assert js("!!document.querySelector('.codes-table .danger-btn')") == (key == "active")
         if key == "active":
             adjust("DESK_ACTIVE", 1, 4)
-        elif key == "disabled":
-            assert not js("!!document.querySelector('.codes-edit')")
+        else:
+            assert js("!!document.querySelector('.codes-edit')")
     _change(js, status, "", "change")
     expect("DESK_ACTIVE", "DESK_DISABLED", "DESK_EXHAUSTED", "DESK_EXPIRED")
+
+    # Edit an issued inheritance code after claims have been recorded. A second
+    # edit re-enables the same row, clears the expiry and retains the new quantity.
+    for enable, expiry in (("false", "2037-02-03T08:00"), ("true", "")):
+        _click_btn(js, until, "编辑设置", ".codes-table tr[data-code=DESK_ACTIVE]")
+        until(lambda: js("!!document.querySelector('.codes-settings[open]')"))
+        _change(js, '.codes-settings [name="new_enabled"]', enable, "change")
+        _change(js, '.codes-settings [name="new_expires_at"]', expiry)
+        _change(js, '.codes-settings [name="new_quota"]', "75")
+        if enable == "false":
+            _change(js, '.codes-settings [data-count="102"]', "9")
+        _click_btn(js, until, "保存设置", ".codes-settings")
+        until(lambda: js("!document.querySelector('.codes-settings') && "
+                         "document.querySelector('.codes-list').getAttribute('aria-busy')==='false'"))
+        current = get("codes.list?query=DESK_ACTIVE&limit=1")["codes"][0]
+        assert current["code"] == "DESK_ACTIVE" and current["kind"] == "inherit"
+        assert current["quota"] == 75 and current["per_player_limit"] == 4 and current["used"] == 19
+        assert current["reward_count"] == 1 and current["rewards"] == {"102": 9}
+        assert current["expires_at"] == ("2037-02-03 08:00:00" if expiry else None)
+        assert current["enabled"] == (enable == "true")
+        assert current["status"] == ("active" if enable == "true" else "disabled")
 
     # A late search response must not replace the newer, built-in-only match.
     js("""window.realCodeFetch=window.fetch;
@@ -77,7 +100,7 @@ def verify_codes(js, until, get, query):
         expect()
         assert js("document.querySelectorAll('[data-builtin]').length===1 && "
                   "document.querySelector('.codes-reference').innerText.includes('整套武器') && "
-                  "!document.querySelector('.codes-reference .danger-btn')")
+                  "!document.querySelector('.codes-reference .danger-btn, .codes-reference .codes-edit')")
     finally:
         js("window.fetch=window.realCodeFetch;window.releaseCodeSearch?.();"
            "delete window.realCodeFetch;delete window.releaseCodeSearch")
@@ -118,4 +141,4 @@ def verify_codes(js, until, get, query):
           .every(el=>el.scrollWidth<=el.clientWidth+1);
       } finally {list.style.removeProperty('inline-size')}
     })()""")
-    print("PASS historical and special codes, limit edits with usage retained, stale search, single issuance and narrow layout")
+    print("PASS immutable special codes, historical usage, settings/reward changes, re-enable, stale search and narrow layout")

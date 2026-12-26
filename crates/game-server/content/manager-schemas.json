@@ -152,14 +152,14 @@
     "handler": {"write": "codes"},
     "access": "operator",
     "availability": "any",
-    "description": "签发普通或继承码。调整已签发码时只提交口令、update_limit 与新的每角色上限，保留历史次数。",
-    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"code": {"minLength": 1, "type": "string"}, "expires_at": {"type": ["string", "null"]}, "kind": {"enum": ["redemption", "inherit"], "type": "string"}, "per_player_limit": {"maximum": 10000000, "minimum": 1, "type": "integer"}, "update_limit": {"enum": [true], "type": "boolean"}, "quota": {"maximum": 10000000, "minimum": 0, "type": "integer"}, "rewards": {"items": {"additionalProperties": false, "properties": {"item": {"minimum": 1, "type": "integer"}, "quantity": {"maximum": 1000000, "minimum": 1, "type": "integer"}}, "required": ["item", "quantity"], "type": "object"}, "maxItems": 16, "type": "array"}}, "required": ["code"], "oneOf": [{"required": ["quota", "rewards"], "not": {"required": ["update_limit"]}}, {"required": ["update_limit", "per_player_limit"], "maxProperties": 3}], "type": "object"}
+    "description": "签发普通码或继承码。更新已签发码需提供 revision 和 update_settings，已有领取记录保留。启停同时需要撤回权限。",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"code": {"minLength": 1, "type": "string"}, "expires_at": {"type": ["string", "null"]}, "kind": {"enum": ["redemption", "inherit"], "type": "string"}, "per_player_limit": {"maximum": 10000000, "minimum": 1, "type": "integer"}, "update_limit": {"enum": [true], "type": "boolean"}, "quota": {"maximum": 10000000, "minimum": 0, "type": "integer"}, "rewards": {"items": {"additionalProperties": false, "properties": {"item": {"minimum": 1, "type": "integer"}, "quantity": {"maximum": 1000000, "minimum": 1, "type": "integer"}}, "required": ["item", "quantity"], "type": "object"}, "type": "array", "minItems": 1}, "update_settings": {"enum": [true], "type": "boolean"}, "revision": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "enabled": {"type": "boolean"}}, "required": ["code"], "oneOf": [{"required": ["quota", "rewards"], "propertyNames": {"enum": ["code", "kind", "quota", "per_player_limit", "expires_at", "rewards"]}}, {"required": ["update_limit", "per_player_limit"], "maxProperties": 3}, {"required": ["update_settings", "revision", "quota", "per_player_limit", "expires_at"], "not": {"anyOf": [{"required": ["kind"]}, {"required": ["update_limit"]}]}}], "type": "object"}
   },
   "codes.list": {
     "handler": {"read": "codes"},
     "access": "operator",
     "availability": "any",
-    "description": "列出历史签发码、兑换次数及内置口令。可按口令和可用状态筛选签发记录。",
+    "description": "按口令和状态查询签发记录。奖励较多时，可将 next 作为 after 继续读取。",
     "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"status": {"type": "string", "enum": ["active", "expired", "exhausted", "disabled"]}, "include_names": {"type": "boolean"}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}, "after": {"type": "string", "maxLength": 48}, "query": {"type": "string", "maxLength": 48}}, "required": [], "type": "object"}
   },
   "codes.withdraw": {
@@ -285,7 +285,7 @@
     "access": "operator",
     "availability": "any",
     "description": "Publish one immutable mail batch to the selected audience.",
-    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"body": {"minLength": 1, "type": "string"}, "days": {"maximum": 365, "minimum": 1, "type": "integer"}, "request_id": {"minLength": 1, "type": "string"}, "rewards": {"items": {"additionalProperties": false, "properties": {"item": {"minimum": 1, "type": "integer"}, "quantity": {"maximum": 4294967295, "minimum": 1, "type": "integer"}}, "required": ["item", "quantity"], "type": "object"}, "maxItems": 16, "type": "array"}, "scope": {"enum": ["account", "existing", "ongoing"], "type": "string"}, "sender": {"minLength": 1, "type": "string"}, "title": {"minLength": 1, "type": "string"}, "username": {"minLength": 1, "type": "string"}}, "required": ["request_id", "scope", "title", "body"], "type": "object"}
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"body": {"minLength": 1, "type": "string"}, "days": {"maximum": 365, "minimum": 1, "type": "integer"}, "request_id": {"minLength": 1, "type": "string"}, "rewards": {"items": {"additionalProperties": false, "properties": {"item": {"minimum": 1, "type": "integer"}, "quantity": {"maximum": 4294967295, "minimum": 1, "type": "integer"}}, "required": ["item", "quantity"], "type": "object"}, "type": "array"}, "scope": {"enum": ["account", "existing", "ongoing"], "type": "string"}, "sender": {"minLength": 1, "type": "string"}, "title": {"minLength": 1, "type": "string"}, "username": {"minLength": 1, "type": "string"}}, "required": ["request_id", "scope", "title", "body"], "type": "object"}
   },
   "maintenance.get": {
     "handler": {"read": "actions"},
@@ -592,8 +592,8 @@
     "handler": {"read": "rewards"},
     "access": "operator",
     "availability": "any",
-    "description": "按名称、编号和类别查看邮件、兑换、库存或完整物品目录。",
-    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"channel": {"enum": ["mail", "codes", "inventory", "all"], "type": "string"}, "group": {"minLength": 1, "type": "string"}, "offset": {"maximum": 1000000, "minimum": 0, "type": "integer"}, "query": {"minLength": 1, "type": "string"}}, "required": ["channel"], "type": "object"}
+    "description": "查看物品目录。邮件和兑换码可用 bulk 一次读取全部匹配物品。",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"channel": {"enum": ["mail", "codes", "inventory", "all"], "type": "string"}, "group": {"minLength": 1, "type": "string"}, "offset": {"maximum": 1000000, "minimum": 0, "type": "integer"}, "query": {"minLength": 1, "type": "string"}, "bulk": {"type": "boolean", "description": "按筛选一次读取邮件或兑换码的所有可发物品，偏移量须为 0。"}}, "required": ["channel"], "type": "object", "if": {"required": ["bulk"], "properties": {"bulk": {"const": true}}}, "then": {"properties": {"channel": {"enum": ["mail", "codes"]}, "offset": {"const": 0}}}}
   },
   "rules.catalog": {
     "handler": {"read": "configuration"},

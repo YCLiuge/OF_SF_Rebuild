@@ -176,8 +176,6 @@ export function render({ body, draft, signal, reload }) {
     e.preventDefault();
     if (draft.busy || !picker.reportValidity()) return;
     const targetDesc = scopeSelect.value === 'account' ? `账号「${userInput.value.trim()}」` : scopeSelect.selectedOptions[0].textContent;
-    const att = picker.summary();
-    if (!window.confirm(`确认向 ${targetDesc} 投递邮件「${titleInput.value.trim()}」？${att ? '\n附件：' + att : '\n（无附件）'}`)) return;
     draft.busy = sendBtn.disabled = formPanel.inert = picker.host.inert = true;
     try {
       const payload = {
@@ -190,6 +188,9 @@ export function render({ body, draft, signal, reload }) {
         rewards: picker.values(),
       };
       if (scopeSelect.value === 'account') payload.username = userInput.value.trim();
+      const message = `确认向 ${targetDesc} 投递邮件「${payload.title}」？\n有效期 ${payload.days} 天。` +
+        (payload.rewards.length > 16 ? '每位收件人将收到以下全部附件，数量较多时将分多封投递。' : '');
+      if (!await picker.confirm(message, '确认投递') || signal.aborted) return;
       const res = await api('mail.send', payload, {signal});
       if (signal.aborted) return;
       draft.mail = { scope: payload.scope, username: '', title: '', sender: payload.sender, body: '', days: 30, rewards: [] };
@@ -197,6 +198,7 @@ export function render({ body, draft, signal, reload }) {
       resultBanner.replaceChildren(
         h('div', { class: 'alert-banner ok', style: undefined },
           `邮件已登记投递（批次 #${res.id}，当时覆盖 ${res.recipients_at_issue} 名玩家）。 `,
+          res.mail_count > 1 && `每人分 ${res.mail_count} 封投递。 `,
           h('button', {
             type: 'button', class: 'ghost-btn xs',
             onClick: reload,
@@ -206,10 +208,9 @@ export function render({ body, draft, signal, reload }) {
       body.replaceChildren(resultBanner);
       notify(`邮件批次 #${res.id} 已投递`);
     } catch (err) {
-      notify(err.message);
-      sendBtn.disabled = formPanel.inert = picker.host.inert = false;
+      if (!signal.aborted) notify(err.message);
     } finally {
-      draft.busy = false;
+      draft.busy = sendBtn.disabled = formPanel.inert = picker.host.inert = false;
     }
   };
 

@@ -1,4 +1,5 @@
 import { api, h, fmtNum, state, readScope } from '../../api.js';
+import { rewardDetails } from '../../reward_picker.js';
 
 export async function render({ body, draft, navigate, signal }) {
   const reads = readScope(signal);
@@ -35,7 +36,9 @@ export async function render({ body, draft, navigate, signal }) {
           ),
           h('tbody', null,
             ...batches.map(b => {
-              const rewardStr = (b.rewards || []).map(r => `${names[r.item] || ('#' + r.item)} × ${fmtNum(r.quantity)}`).join('、') || '无附件';
+              const detail = rewardDetails(b.reward_count ?? b.rewards?.length, () => b.rewards.map(r => ({
+                id: r.item, name: names[r.item], quantity: r.quantity,
+              })), '无附件');
               return h('tr', null,
                 h('td', 'mono muted-note', `#${b.id}`),
                 h('td', null,
@@ -44,7 +47,7 @@ export async function render({ body, draft, navigate, signal }) {
                 ),
                 h('td', null, b.scope === 'account' ? h('span', 'tag mono', b.username) : h('span', 'tag accent', scopeMap[b.scope] || b.scope)),
                 h('td', 'mono', fmtNum(b.recipients_at_issue)),
-                h('td', 'muted-note', rewardStr),
+                h('td', 'muted-note', detail, b.mail_count > 1 && h('p', 'muted-note', '每人分 ' + fmtNum(b.mail_count) + ' 封投递')),
                 h('td', null,
                   state.operations['mail.send'] && h('button', {
                     type: 'button', class: 'ghost-btn xs',
@@ -71,10 +74,12 @@ export async function render({ body, draft, navigate, signal }) {
         )
       );
 
-      const foot = batches.length === 40
+      // Large batches may fill the response budget before the usual page size.
+      const next = 'next' in res ? res.next : batches.length === 40 ? batches.at(-1).id : null;
+      const foot = next
         ? h('div', 'panel-foot',
             h('span', 'muted-note', '按批次倒序排列'),
-            h('button', { type: 'button', class: 'ghost-btn sm', onClick: () => { before = batches.at(-1).id; load(); } }, '加载更早批次')
+            h('button', { type: 'button', class: 'ghost-btn sm', onClick: () => { before = next; load(); } }, '加载更早批次')
           )
         : null;
 

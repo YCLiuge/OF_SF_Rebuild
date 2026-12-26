@@ -21,6 +21,7 @@ fn client(room: &mut Room, id: &str, binding: Option<RelayBinding>) -> Session {
         arcade: arcade::Seat::new(),
         game: Budget::new(),
         screen: Budget::new(),
+        ride: Budget::new(),
         emoji: Budget::new(),
         emoji_private: Budget::new(),
         ingress: Budget::new(),

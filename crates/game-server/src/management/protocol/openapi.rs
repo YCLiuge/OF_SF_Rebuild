@@ -20,6 +20,12 @@ fn input(schema: Value) -> Value {
 // Non-root editors can keep or clear attachments, but cannot read a host path.
 fn input_for(op: &registry::Operation, user: &Principal) -> Value {
     let mut schema = op.input.clone();
+    if op.handler == registry::Handler::Write(registry::Write::Codes) && !user.can("codes.withdraw")
+    {
+        if let Some(fields) = schema["properties"].as_object_mut() {
+            fields.remove("enabled");
+        }
+    }
     if op.access == registry::Access::OwnerImages && !user.root {
         if let Some(images) = schema["properties"].get_mut("images") {
             images["maxItems"] = json!(0);
@@ -59,10 +65,8 @@ pub(super) fn document(user: &Principal, cookie_name: &str) -> Value {
     }
     if user.can(DELETE) {
         let mut delete = entry("deleteOperator");
-        delete["requestBody"] = input(
-            json!({"type":"object","required":["username","revision"],
-                "properties":{"username":{"type":"string"},"revision":{"type":"integer"}}}),
-        );
+        delete["requestBody"] = input(json!({"type":"object","required":["username","revision"],
+                "properties":{"username":{"type":"string"},"revision":{"type":"integer"}}}));
         paths["/admin/v1/operators/delete"]["post"] = delete;
     }
     if user.root {
@@ -98,6 +102,9 @@ pub(super) fn document(user: &Principal, cookie_name: &str) -> Value {
             }
             "get"
         };
+        if matches!(name, "mail.send" | "codes.issue") {
+            operation["x-max-input-bytes"] = json!(super::REWARD_BODY);
+        }
         paths[format!("/admin/v1/operations/{name}")][method] = operation;
     }
     json!({"openapi":"3.1.0","info":{"title":"OverField native Manager","version":"1.0"},"paths":paths,
@@ -112,6 +119,9 @@ pub(super) fn schema(user: &Principal) -> Value {
     let mut ops = json!({});
     for (name, op) in registry::all().filter(|(n, _)| user.can(n)) {
         ops[name] = json!({"availability":op.availability,"description":op.description,"readOnly":op.handler.method()=="GET","inputSchema":input_for(op, user)});
+        if matches!(name, "mail.send" | "codes.issue") {
+            ops[name]["maxInputBytes"] = json!(super::REWARD_BODY);
+        }
     }
     json!({"operations":ops,"maxInputBytes":MAX_BODY})
 }

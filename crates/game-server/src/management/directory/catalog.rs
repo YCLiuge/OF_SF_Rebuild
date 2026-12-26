@@ -93,7 +93,11 @@ fn item(row: &Reward, usage: Option<RewardUse>) -> Value {
 }
 
 pub(super) fn search(v: &Value) -> Result<Value, Fault> {
-    actions::only(v, &["channel", "group", "query", "offset"])?;
+    actions::only(v, &["channel", "group", "query", "offset", "bulk"])?;
+    let bulk = v
+        .get("bulk")
+        .map_or(Some(false), Value::as_bool)
+        .ok_or(Fault::bad())?;
     let index = &*INDEX;
     let (channel, usage) = match actions::text(v, "channel", 10)? {
         "all" => (&index.all, None),
@@ -114,13 +118,17 @@ pub(super) fn search(v: &Value) -> Result<Value, Fault> {
         .map_or(Some(0), Value::as_i64)
         .filter(|n| (0..=1_000_000).contains(n))
         .ok_or(Fault::bad())? as usize;
+    if bulk && (offset != 0 || !matches!(usage, Some(RewardUse::Mail | RewardUse::Code))) {
+        return Err(Fault::bad());
+    }
     if query.len() > 512 || group.len() > 128 {
         return Err(Fault::bad());
     }
     let rows = channel.rows(group);
-    let mut page = Vec::with_capacity(PAGE);
+    let limit = if bulk { rows.len() } else { PAGE };
+    let mut page = Vec::with_capacity(limit);
     let total = if query.is_empty() {
-        page.extend(rows.iter().skip(offset).take(PAGE).map(|&i| &REWARDS[i]));
+        page.extend(rows.iter().skip(offset).take(limit).map(|&i| &REWARDS[i]));
         rows.len()
     } else if query.bytes().all(|b| b.is_ascii_digit()) {
         let row = query
@@ -139,7 +147,7 @@ pub(super) fn search(v: &Value) -> Result<Value, Fault> {
         let mut matches = 0;
         for &i in rows {
             if index.names[i].contains(&query) {
-                if matches >= offset && page.len() < PAGE {
+                if matches >= offset && page.len() < limit {
                     page.push(&REWARDS[i]);
                 }
                 matches += 1;
@@ -172,7 +180,7 @@ pub(super) fn search(v: &Value) -> Result<Value, Fault> {
         .collect();
     Ok(
         json!({"items":items, "groups":groups, "sections":sections, "equipment":equipment,
-        "total":total, "page_size":PAGE}),
+        "total":total, "page_size":if bulk { total } else { PAGE }}),
     )
 }
 
@@ -191,9 +199,9 @@ mod tests {
     fn each_channel_is_a_partition_with_no_lost_items() {
         for (channel, expected) in [
             ("all", 11483),
-            ("mail", 11386),
-            ("inventory", 11386),
-            ("codes", 11056),
+            ("mail", 11351),
+            ("inventory", 11351),
+            ("codes", 11015),
         ] {
             let first = read(channel, "", "", 0);
             assert_eq!(first["total"], expected);
@@ -219,6 +227,37 @@ mod tests {
             }
             assert_eq!(ids.len(), expected);
             assert_eq!(first["groups"], json!(groups));
+        }
+    }
+
+    #[test]
+    fn bulk_selection_obeys_channel_group_and_query() {
+        for (channel, expected) in [("mail", 11351), ("codes", 11015)] {
+            let result = search(&json!({"channel":channel, "bulk":true}))
+                .ok()
+                .unwrap();
+            assert_eq!(result["items"].as_array().unwrap().len(), expected);
+            assert!(result["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|r| r["maximum"] != 0));
+            for id in [11150, 1201100] {
+                assert_eq!(read(channel, "", &id.to_string(), 0)["total"], 0);
+            }
+            let weapons = search(&json!({"channel":channel,"bulk":true,"group":"武器"}))
+                .ok()
+                .unwrap();
+            assert_eq!(weapons["items"].as_array().unwrap().len(), 444);
+            let filtered =
+                search(&json!({"channel":channel,"bulk":true,"group":"武器","query":"101"}))
+                    .ok()
+                    .unwrap();
+            assert_eq!(filtered["total"], 0);
+            assert!(search(&json!({"channel":channel,"bulk":true,"offset":24})).is_err());
+        }
+        for channel in ["inventory", "all"] {
+            assert!(search(&json!({"channel":channel,"bulk":true})).is_err());
         }
     }
 

@@ -100,6 +100,49 @@ async fn native_reward_codes() -> anyhow::Result<()> {
     tokio::time::timeout(std::time::Duration::from_secs(30), concurrent(&db)).await??;
     eprintln!("Simultaneous retries, personal counters, global quota and reconnect passed");
     failure_and_weapons(&db).await?;
+    codes::settings_regression(&db).await?;
+    super::mail::bulk_regression(&db).await?;
+    bulk_code(&db).await?;
+    Ok(())
+}
+
+async fn bulk_code(db: &PgPool) -> anyhow::Result<()> {
+    let uid = player(db, "bulk-code").await?;
+    let all = super::directory::rewards(&json!({"channel":"codes", "bulk":true}))
+        .ok()
+        .unwrap();
+    let rewards: Vec<_> = all["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| json!({"item":r["id"],"quantity":1}))
+        .collect();
+    assert_eq!(rewards.len(), 11015);
+    let code = "BULK-CODE";
+    let body = json!({"code":code, "rewards":rewards, "quota":0});
+    let mut duplicate = body.clone();
+    duplicate["rewards"]
+        .as_array_mut()
+        .unwrap()
+        .push(body["rewards"][0].clone());
+    rejected(db, duplicate).await;
+    issue(db, body).await;
+    let result = redeem(db, uid, NORMAL, 180, code, 1).await?;
+    assert_eq!(count(db, uid, code).await?, 1);
+    assert!(result.rewards.len() > 10_000);
+    assert!(result.notices.len() < 512);
+    let replay = redeem(db, uid, NORMAL, 180, code, 1).await?;
+    assert_eq!(result.receipt, replay.receipt);
+    assert!(replay.notices.is_empty());
+    redeem(db, uid, NORMAL, 181, code, 891).await?;
+    assert_eq!(count(db, uid, code).await?, 1);
+    eprintln!(
+        "Bulk code passes: {} entries, {} awards, {} bytes, {} notices",
+        rewards.len(),
+        result.rewards.len(),
+        result.receipt.len(),
+        result.notices.len()
+    );
     Ok(())
 }
 
@@ -190,6 +233,14 @@ async fn request(
     };
     let mut notices = vec![];
     for (kind, seq, bytes) in out {
+        if kind == 1520 {
+            assert_eq!(seq, 0);
+            assert_eq!(
+                pb::PlayerLevelExpNotice::decode(bytes.as_slice())?.status,
+                1
+            );
+            continue;
+        }
         assert_eq!((kind, seq), (1400, 0));
         assert!(bytes.len() <= MAX_BODY);
         let notice = pb::PackNotice::decode(bytes.as_slice())?;

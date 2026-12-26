@@ -139,6 +139,11 @@ pub(super) async fn execute(
             })
         }
         Handler::Write(kind) => {
+            // A grant to issue codes does not also grant a way to undo or
+            // perform a withdrawal. Reject the field even for a no-op.
+            if name == "codes.issue" && body.get("enabled").is_some() && !user.can("codes.withdraw") {
+                return Err(Fault(403, "forbidden"));
+            }
             if op.access == Access::OwnerImages
                 && !user.root
                 && body["images"].as_array().is_some_and(|v| !v.is_empty())

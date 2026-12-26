@@ -18,6 +18,7 @@ use tokio::{
 
 mod arcade;
 mod game;
+mod ride;
 mod screen;
 mod speech;
 
@@ -102,6 +103,7 @@ struct Room {
     arcade: arcade::Hall,
     screen: screen::Screen,
     viewers: screen::Viewers,
+    rides: ride::Rides,
     home_subscribers: BTreeSet<String>,
     bytes: Arc<Semaphore>,
 }
@@ -116,6 +118,7 @@ impl Room {
             arcade: arcade::Hall::default(),
             screen: screen::Screen::default(),
             viewers: screen::Viewers::default(),
+            rides: ride::Rides::default(),
             home_subscribers: BTreeSet::new(),
             bytes: Arc::new(Semaphore::new(ROOM_BYTES)),
         }
@@ -238,6 +241,7 @@ struct Session {
     arcade: arcade::Seat,
     game: Budget,
     screen: Budget,
+    ride: Budget,
     emoji: Budget,
     emoji_private: Budget,
     ingress: Budget,
@@ -325,6 +329,7 @@ impl Server {
                 arcade: arcade::Seat::new(),
                 game: Budget::new(),
                 screen: Budget::new(),
+                ride: Budget::new(),
                 emoji: Budget::new(),
                 emoji_private: Budget::new(),
                 ingress: Budget::new(),
@@ -447,7 +452,7 @@ impl Server {
             "HELLO" => return Some(self.hello(session, payload)),
             _ => (),
         }
-        let registered = matches!(command, "SCREEN" | "EMOJI" | "EMOJIPRIVATE");
+        let registered = matches!(command, "SCREEN" | "EMOJI" | "EMOJIPRIVATE" | "RIDE");
         if !registered
             && !matches!(
                 command,
@@ -594,6 +599,7 @@ impl Server {
         }
         room.leave_arcade(session, reason.is_some());
         room.viewers.leave(&session.peer);
+        room.leave_ride(&session.peer);
         room.home_subscribers.remove(&session.peer.id);
         room.clear_screen(&session.peer);
         room.members.remove(&session.peer.id);
@@ -724,6 +730,7 @@ impl Server {
         match command {
             "ARCADE" => room.handle_arcade(session, payload, size, rooms),
             "SCREEN" => room.handle_screen(session, payload, size, rooms),
+            "RIDE" => room.handle_ride(session, payload, size),
             "BOARD" => {
                 let text = text(payload)?;
                 if text.len() > 24_000 {

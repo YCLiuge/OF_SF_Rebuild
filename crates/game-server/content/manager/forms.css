@@ -140,7 +140,29 @@
 .picker-card strong{display:block;font-size:12.5px;line-height:1.32;overflow-wrap:anywhere}
 .picker-card small{display:block;font-size:12px;color:var(--muted);margin-top:2px}
 
+.picker-bulk,.reward-pages{display:grid;gap:6px;margin:8px 0}
+.picker-bulk .preset-chips{margin-top:0}
+.picker-bulk .muted-note{line-height:1.5}
+.picker-bulk [role=status]:empty{display:none}
+.basket-caption{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-top:12px}
 .basket-list{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.reward-page{min-width:0}
+.reward-pages input[type=search]{width:100%}
+.reward-lines,.reward-pages+.basket-list{max-height:clamp(180px,40dvh,430px);overflow:auto;overflow-anchor:none}
+.reward-line{padding:6px 2px;border-bottom:1px solid var(--border);font-size:13px;overflow-wrap:anywhere}
+.reward-details{white-space:normal;min-width:0}
+.reward-details summary{color:var(--accent-fg);cursor:pointer}
+.reward-details .reward-page{max-width:24rem}
+.reward-review{width:min(620px,calc(100% - 24px));max-height:calc(100dvh - 32px);margin:auto;padding:0;color:var(--ink);box-shadow:var(--shadow-lg)}
+.reward-review[open]{display:flex;flex-direction:column}
+.reward-review::backdrop{background:#07132270}
+.reward-review .panel-body{overflow:auto;overscroll-behavior:contain}
+.reward-review .reward-lines{max-height:none}
+.reward-review :is(.panel-head,.panel-foot){flex-shrink:0}
+.reward-message,.reward-summary{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}
+.reward-summary{font-size:13px;margin-block:8px;color:var(--accent-fg)}
+.reward-ack{display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer}
+.reward-ack input{width:18px;height:18px;accent-color:var(--accent);flex:none}
 .basket-item{
   display:flex;align-items:center;gap:8px;flex-wrap:wrap;
   padding:8px 11px;border:1px solid var(--border);border-radius:var(--radius-sm);
@@ -181,7 +203,7 @@
   .picker-filters input,.reward-picker .picker-filters select{grid-column:1/-1}
   .picker-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,136px),1fr))}
   .picker-card{padding:8px 7px;gap:6px}
-  .picker-pages button,.picker-pages input{min-height:38px}
+  .picker-pages button,.picker-pages input,.picker-bulk button,.basket-caption button{min-height:38px}
   .basket-item-name{flex-basis:100%}
   .basket-item .qty-presets{flex-basis:100%}
   .basket-item input{flex:1}
@@ -339,17 +361,19 @@
 .codes-table .codes-state .muted-note{font-variant-numeric:tabular-nums}
 .codes-table .codes-limit,.codes-table .codes-player{font-variant-numeric:tabular-nums}
 .codes-allowance{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
-.codes-limit-dialog{width:min(430px,calc(100% - 24px));max-height:calc(100dvh - 32px);margin:auto;padding:0;color:var(--ink);box-shadow:var(--shadow-lg)}
-.codes-limit-dialog::backdrop{background:#07132270}
-.codes-limit-dialog .panel-body{display:grid;gap:12px}
-.codes-limit-dialog .panel-foot{justify-content:flex-end}
-.codes-limit-dialog .panel-head strong{overflow-wrap:anywhere;color:var(--accent-fg)}
+.codes-settings{width:min(1120px,calc(100% - 24px));max-height:calc(100dvh - 32px);margin:auto;padding:0;color:var(--ink);box-shadow:var(--shadow-lg)}
+.codes-settings[open]{display:flex;flex-direction:column}
+.codes-settings::backdrop{background:#07132270}
+.codes-settings>.panel-body{overflow:auto;overscroll-behavior:contain}
+.codes-settings>:is(.panel-head,.panel-foot){flex-shrink:0}
+.codes-settings>.panel-foot{justify-content:flex-end}
+.codes-settings .alert-banner{flex:1 1 260px;margin:0}
+.codes-settings>.panel-head strong{overflow-wrap:anywhere;color:var(--accent-fg)}
+.codes-warning{color:var(--danger)}
 .codes-table .codes-contents{max-width:25em;line-height:1.65}
 .codes-table .codes-actions,.codes-table th:last-child{text-align:right}
 .codes-table .codes-actions .row-actions{flex-wrap:nowrap}
 .codes-table .codes-empty{display:table-cell;text-align:center;padding:32px 12px}
-.codes-rewards summary{color:var(--accent-fg)}
-.codes-rewards ul{list-style:none;margin:6px 0 0;padding:0}
 .codes-form .preset-chips{margin-top:0}
 @container codes (max-width:875px){
   .codes-list .codes-filters{width:100%}
@@ -367,12 +391,16 @@
   .codes-table .codes-player{text-align:right}
   .codes-table .codes-allowance{justify-content:flex-end}
   .codes-table tbody .codes-contents{align-self:center;max-width:none}
+  .codes-table tbody .codes-contents:has(.reward-details[open]){grid-column:1/-1}
   .codes-table .codes-actions .row-actions{flex-wrap:wrap}
   .codes-table .codes-empty{grid-column:1/-1;padding:12px 0}
   .codes-table .row-actions button,.codes-table .codes-edit{min-height:38px;min-width:48px}
 }
 @media(max-width:560px){
-  .codes-limit-dialog button,.codes-heading button,.codes-form .sm{min-height:40px}
+  .codes-settings button,.reward-review button,.codes-heading button,.codes-form .sm{min-height:40px}
+  .codes-settings .field-grid{grid-template-columns:minmax(0,1fr)}
+  .codes-settings>.panel-body{padding:10px}
+  .codes-settings .reward-picker>.panel-body{padding:10px}
 }
 @container codes (max-width:500px){
   .codes-reference summary{padding-inline:12px}

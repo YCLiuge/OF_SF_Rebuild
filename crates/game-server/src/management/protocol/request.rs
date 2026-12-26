@@ -41,7 +41,13 @@ pub(super) fn parse(raw: &str) -> Result<Request<'_>, Fault> {
         .map(|n| n.parse().map_err(|_| Fault::bad()))
         .transpose()?
         .unwrap_or(0);
-    if len > MAX_BODY {
+    let limit = match (method, target) {
+        ("POST", "/admin/v1/operations/mail.send" | "/admin/v1/operations/codes.issue") => {
+            super::REWARD_BODY
+        }
+        _ => MAX_BODY,
+    };
+    if len > limit {
         return Err(Fault(413, "payload_too_large"));
     }
     if method == "GET" && len != 0 {
@@ -91,6 +97,29 @@ impl Request<'_> {
         })
     }
 }
+#[test]
+fn only_reward_posts_accept_full_catalogues() {
+    fn accepted(method: &str, name: &str, n: usize) -> bool {
+        parse(&format!(
+            "{method} /admin/v1/operations/{name} HTTP/1.1\r\nContent-Length: {n}\r\n\r\n"
+        ))
+        .is_ok()
+    }
+    for name in ["codes.issue", "mail.send"] {
+        assert!(accepted("POST", name, super::REWARD_BODY));
+        assert!(!accepted("POST", name, super::REWARD_BODY + 1));
+        assert!(!accepted("GET", name, MAX_BODY + 1));
+    }
+    for name in [
+        "accounts.items.mutate",
+        "codes.issue-extra",
+        "mail.send?bulk=1",
+        "mail.send/",
+    ] {
+        assert!(!accepted("POST", name, MAX_BODY + 1));
+    }
+}
+
 fn component(raw: &str) -> Result<String, Fault> {
     let mut out = Vec::new();
     let mut bytes = raw.bytes();

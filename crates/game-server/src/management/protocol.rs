@@ -16,6 +16,8 @@ use request::Request;
 use serde_json::Value;
 use sqlx::PgPool;
 const MAX_BODY: usize = 64 * 1024;
+// Only complete mail and redemption selections can exceed the usual cap.
+const REWARD_BODY: usize = 1024 * 1024;
 pub(super) struct Service {
     pub control: std::sync::Arc<Control>,
     pub live: Option<Live>,

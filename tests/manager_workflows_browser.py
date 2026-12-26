@@ -60,6 +60,19 @@ def verify_workflows(page, port, request, token, password, login):
     choose("兑换码管理")
     wait(lambda: js("!!document.querySelector('[name=code]')"))
     assert not js("!!document.querySelector('[aria-label=\"筛选兑换码\"]')")
+    # An issuer without withdrawal permission cannot change the status of a
+    # published code. Check both projections and the actual dispatch guard.
+    assert js("""(async () => {
+        const endpoint='/admin/v1/operations/codes.issue';
+        const schema=(await (await fetch('/admin/v1/schema')).json()).result.operations['codes.issue'].inputSchema;
+        const api=(await (await fetch('/admin/v1/openapi.json')).json()).paths[endpoint];
+        const spec=api.post.requestBody.content['application/json'].schema;
+        if (![schema,spec].every(s=>s.properties.update_settings && !s.properties.enabled)) return false;
+        const result=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({code:'LIMITED_DESK',update_settings:true,revision:'0'.repeat(64),quota:0,
+            per_player_limit:1,expires_at:null,enabled:false})});
+        return result.status===403 && (await result.json()).error.code==='forbidden';
+    })()""")
     js("""(() => {
         const code=document.querySelector('[name=code]');
         code.value='DRAFT42'; code.dispatchEvent(new Event('input'));

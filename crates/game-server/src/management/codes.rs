@@ -16,7 +16,11 @@ pub(super) fn amounts(v: &Value, usage: RewardUse) -> Result<BTreeMap<u32, i64>,
         None if usage == RewardUse::Mail => &[],
         _ => return Err(Fault::bad()),
     };
-    if entries.len() > 16 || (usage != RewardUse::Mail && entries.is_empty()) {
+    // Mail and redemption are naturally bounded by the set of eligible unique
+    // templates below. Inventory mutations are a separate, small GM operation.
+    if (usage == RewardUse::Inventory && entries.len() > 16)
+        || (usage != RewardUse::Mail && entries.is_empty())
+    {
         return Err(Fault::bad());
     }
     for item in entries {
@@ -37,6 +41,10 @@ pub(super) fn amounts(v: &Value, usage: RewardUse) -> Result<BTreeMap<u32, i64>,
     }
     Ok(items)
 }
+mod settings;
+#[cfg(test)]
+pub(super) use settings::tests::regression as settings_regression;
+
 fn code(raw: &str) -> Option<String> {
     // Match the request receipt bound before trimming. Excessive padding must
     // not make otherwise valid requests skip the replay cache.
@@ -62,6 +70,9 @@ fn per_player_limit(n: &Value) -> Result<i64, Fault> {
 pub(super) async fn change(db: &PgPool, actor: &str, op: &str, v: &Value) -> Result<Value, Fault> {
     let key = code(v["code"].as_str().ok_or(Fault::bad())?).ok_or(Fault::bad())?;
     let issue = op == "codes.issue";
+    if issue && v.get("update_settings").is_some() {
+        return settings::edit(db, actor, &key, v).await;
+    }
     let mut tx = db.begin().await?;
     let mut detail = key.clone();
     if issue && v.get("update_limit").is_some() {
@@ -110,20 +121,8 @@ pub(super) async fn change(db: &PgPool, actor: &str, op: &str, v: &Value) -> Res
             return Err(Fault::bad());
         }
         let limit = v.get("per_player_limit").map_or(Ok(1), per_player_limit)?;
-        let quota = v["quota"]
-            .as_i64()
-            .filter(|n| (0..=10_000_000).contains(n))
-            .ok_or(Fault::bad())?;
-        let expiry = if v["expires_at"].is_null() {
-            None
-        } else {
-            Some(
-                v["expires_at"]
-                    .as_str()
-                    .filter(|s| configuration::valid_time(s))
-                    .ok_or(Fault::bad())?,
-            )
-        };
+        let quota = settings::quota(&v["quota"])?;
+        let expiry = settings::expiry(&v["expires_at"])?;
         let rewards = json!(amounts(v, RewardUse::Code)?).to_string();
         let inserted = sqlx::query(
             "INSERT INTO of_native_codes(code,kind,quota,expires_at,rewards,per_player_limit)
@@ -143,11 +142,14 @@ pub(super) async fn change(db: &PgPool, actor: &str, op: &str, v: &Value) -> Res
         }
     } else {
         actions::only(v, &["code"])?;
-        if sqlx::query("UPDATE of_native_codes SET enabled=false WHERE code=$1")
-            .bind(&key)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected()
+        if sqlx::query(
+            "WITH target AS (SELECT code FROM of_native_codes WHERE code=$1 FOR UPDATE)
+             UPDATE of_native_codes c SET enabled=false FROM target WHERE c.code=target.code",
+        )
+        .bind(&key)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected()
             == 0
         {
             return Err(Fault(404, "unknown_code"));
@@ -229,37 +231,45 @@ pub(super) async fn list(db: &PgPool, v: &Value) -> Result<Value, Fault> {
         .map_or(Some(40), Value::as_i64)
         .filter(|n| (1..=100).contains(n))
         .ok_or(Fault::bad())?;
-    // Filter and count before the cursor, sum claims only on the requested page.
-    // One statement keeps the totals and rows coherent when an operator edits a code.
-    let mut rows = sqlx::query(
+    // Limit both wire bytes from PostgreSQL and expanded rewards. The first
+    // record is always complete. Count before applying the cursor and budgets
+    // so the continuation never skips a short page's first omitted code.
+    const PAGE_REWARDS: usize = 15_000;
+    const PAGE_BYTES: i64 = 768 * 1024;
+    let rows = sqlx::query(
         "WITH filtered AS (
             SELECT code, status FROM of_native_code_status
             WHERE ($1='' OR strpos(upper(code), $1)>0) AND ($2='' OR status=$2)
          ), page AS (
             SELECT * FROM filtered WHERE code>$3 ORDER BY code LIMIT $4
+         ), sized AS (
+            SELECT p.*,coalesce(sum(octet_length(c.rewards)) OVER (
+                ORDER BY p.code ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),0) AS prior_bytes
+            FROM page p JOIN of_native_codes c ON c.code=p.code
          ), totals AS (
-            SELECT count(*) AS total, count(*) FILTER(WHERE status='active') AS active FROM filtered
+            SELECT count(*) AS total, count(*) FILTER(WHERE status='active') AS active,
+                count(*) FILTER(WHERE code>$3) AS remaining FROM filtered
          )
          SELECT totals.*, c.code,c.kind,c.quota,c.expires_at,c.enabled,c.rewards,c.per_player_limit,p.status,
             CASE WHEN c.quota>0 THEN c.used ELSE GREATEST(c.used,
               (SELECT sum(claim_count)::bigint FROM of_native_code_claim WHERE code=c.code)) END AS claimed
-         FROM totals LEFT JOIN page p ON true LEFT JOIN of_native_codes c ON c.code=p.code
+         FROM totals LEFT JOIN sized p ON p.prior_bytes<$5 LEFT JOIN of_native_codes c ON c.code=p.code
          ORDER BY p.code",
     )
     .bind(&query)
     .bind(status)
     .bind(after)
-    .bind(paged.then_some(limit + 1))
+    .bind(if paged { limit } else { PAGE_REWARDS as i64 })
+    .bind(PAGE_BYTES)
     .fetch_all(db)
     .await?;
     let total: i64 = rows[0].get("total");
     let active: i64 = rows[0].get("active");
-    let has_more = paged && rows.len() > limit as usize;
-    if has_more {
-        rows.pop();
-    }
+    let remaining: i64 = rows[0].get("remaining");
     let mut out = vec![];
     let mut names = BTreeMap::new();
+    let mut maxima = BTreeMap::new();
+    let mut count = 0;
     for r in rows {
         let Some(key) = r.get::<Option<String>, _>("code") else {
             continue;
@@ -268,15 +278,21 @@ pub(super) async fn list(db: &PgPool, v: &Value) -> Result<Value, Fault> {
         let parsed = serde_json::from_str::<BTreeMap<u32, i64>>(r.get("rewards"));
         let unreadable = parsed.is_err();
         let rewards = parsed.unwrap_or_default();
+        count += rewards.len();
+        if count > PAGE_REWARDS && !out.is_empty() {
+            break;
+        }
         if v["include_names"] == true {
             for id in rewards.keys() {
-                names.insert(
-                    *id,
-                    directory::lookup(*id).map_or("未命名物品", |r| r.1.as_str()),
-                );
+                names.entry(*id).or_insert_with(|| {
+                    let item = directory::lookup(*id);
+                    maxima.insert(*id, item.map_or(0, |r| RewardUse::Code.maximum(r)));
+                    item.map_or("未命名物品", |r| r.1.as_str())
+                });
             }
         }
         let mut entry = json!({"code":key,"kind":r.get::<String,_>("kind"),"rewards":rewards,
+            "reward_count":rewards.len(),"revision":settings::revision(&r),
             "quota":r.get::<i64,_>("quota"),"per_player_limit":r.get::<i64,_>("per_player_limit"),
             "used":r.get::<i64,_>("claimed"),"status":r.get::<&str,_>("status"),"source":"issued",
             "expires_at":r.get::<Option<String>,_>("expires_at"),"enabled":r.get::<bool,_>("enabled")});
@@ -285,13 +301,20 @@ pub(super) async fn list(db: &PgPool, v: &Value) -> Result<Value, Fault> {
         }
         out.push(entry);
     }
-    let mut result = json!({"codes":out, "builtin_codes":builtins(db).await?,
+    let has_more = remaining > out.len() as i64;
+    let mut result = json!({"builtin_codes":builtins(db).await?,
         "total":total,"enabled":active});
-    if paged {
+    if paged || has_more {
         result["has_more"] = json!(has_more);
+        result["next"] = json!(out
+            .last()
+            .filter(|_| has_more)
+            .and_then(|r| r["code"].as_str()));
     }
+    result["codes"] = Value::Array(out);
     if v["include_names"] == true {
-        result["item_names"] = json!(names)
+        result["item_names"] = json!(names);
+        result["item_maximums"] = json!(maxima);
     }
     Ok(result)
 }
@@ -335,12 +358,17 @@ pub(crate) async fn redeem(
     };
     // New unlimited codes count per player, without serializing different users.
     // Keep imported nonzero global counters advancing even for an unlimited code.
-    // No claim changes the lock branch. Withdrawal and edits wait for both.
+    // An editor can change the lock branch while a claim waits. If PostgreSQL
+    // rechecks and drops the shared candidate, lock the row by key regardless
+    // of the old snapshot's quota. Never fall through to a built-in code.
+    // KEY SHARE stays compatible with NO KEY UPDATE during that fallback, so
+    // two waiters need not upgrade conflicting shared locks. Every settings
+    // edit and withdrawal takes FOR UPDATE, excluding both claim paths.
     let row = sqlx::query(
         "WITH unlimited AS (
-             SELECT * FROM of_native_codes WHERE code=$1 AND quota=0 AND used=0 FOR SHARE
+             SELECT * FROM of_native_codes WHERE code=$1 AND quota=0 AND used=0 FOR KEY SHARE
          ), limited AS (
-             SELECT * FROM of_native_codes WHERE code=$1 AND (quota>0 OR used<>0) FOR UPDATE
+             SELECT * FROM of_native_codes WHERE code=$1 AND NOT EXISTS (SELECT FROM unlimited) FOR NO KEY UPDATE
          )
          SELECT kind, quota, used, rewards, per_player_limit,
                 enabled AND (expires_at IS NULL OR expires_at >=

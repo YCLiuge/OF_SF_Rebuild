@@ -1,5 +1,5 @@
 import { api, state, h, fmtNum, beijingOffsetWindow, copyText, notify, readScope } from '../../api.js';
-import { rewardPicker } from '../../reward_picker.js';
+import { rewardDetails, rewardPicker } from '../../reward_picker.js';
 
 function randomCode() {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -13,11 +13,25 @@ function limitInput(value, name) {
     step: 1, required: true, value });
 }
 
+function quotaInput(value, name) {
+  const maximum = state.operations['codes.issue'].inputSchema?.properties?.quota?.maximum;
+  return h('input', { type: 'number', name, class: 'mono', min: 0, max: maximum ?? 10000000,
+    step: 1, value, required: true });
+}
+
+// datetime-local is a Beijing wall clock, independent of the operator's time zone.
+function expiryTime(value) {
+  return value ? value.replace('T', ' ') + (value.length === 16 ? ':00' : '') : null;
+}
+
 function issuer(draft, signal, onIssued) {
   const saved = draft.codes;
-  const picker = rewardPicker('codes', rows => { saved.rewards = rows; }, { signal });
+  const preview = h('p', 'reward-summary span-2', '尚未选择奖励');
+  const picker = rewardPicker('codes', rows => {
+    saved.rewards = rows;
+    preview.textContent = rows.length ? '每次领取 ' + picker.summary() : '尚未选择奖励';
+  }, { signal });
   if (saved.rewards.length) picker.setItems(saved.rewards);
-  const fields = state.operations['codes.issue'].inputSchema?.properties || {};
   const codeInput = h('input', {
     type: 'text', name: 'code', class: 'mono', maxLength: 48, required: true, autocomplete: 'off',
     value: saved.code, placeholder: '字母、数字、下划线或短横线', pattern: '[a-zA-Z0-9_\\-]{1,48}',
@@ -28,15 +42,14 @@ function issuer(draft, signal, onIssued) {
     h('option', { value: 'inherit' }, '继承奖励码')
   );
   kindSelect.value = saved.kind;
-  const quotaInput = h('input', { type: 'number', name: 'quota', class: 'mono', min: 0,
-    max: fields.quota?.maximum ?? 10000000, step: 1, value: saved.quota, required: true });
+  const quotaField = quotaInput(saved.quota, 'quota');
   const perPlayerInput = limitInput(saved.perPlayer, 'per_player_limit');
   const expiryInput = h('input', { type: 'datetime-local', name: 'expires_at', class: 'mono', step: 1, value: saved.expiry });
   function remember() {
     Object.assign(saved, { code: codeInput.value, kind: kindSelect.value,
-      quota: quotaInput.value, perPlayer: perPlayerInput.value, expiry: expiryInput.value });
+      quota: quotaField.value, perPlayer: perPlayerInput.value, expiry: expiryInput.value });
   }
-  for (const input of [codeInput, kindSelect, quotaInput, perPlayerInput, expiryInput]) {
+  for (const input of [codeInput, kindSelect, quotaField, perPlayerInput, expiryInput]) {
     input.oninput = input.onchange = remember;
   }
 
@@ -51,7 +64,7 @@ function issuer(draft, signal, onIssued) {
     h('div', 'panel-body field-grid',
       h('label', 'field span-2', h('span', null, '兑换口令'), codeInput),
       h('label', 'field span-2', h('span', null, '口令类型'), kindSelect),
-      h('label', 'field', h('span', null, '全服总次数'), quotaInput,
+      h('label', 'field', h('span', null, '全服总次数'), quotaField,
         h('small', null, '填 0 不限总次数。')),
       h('label', 'field', h('span', null, '每角色领取上限（次）'), perPlayerInput,
         h('small', null, '填 2 或更大整数可重复领取。')),
@@ -61,7 +74,7 @@ function issuer(draft, signal, onIssued) {
           ...[7, 30, 90, 0].map(days => h('button', { type: 'button', class: 'ghost-btn xs', onClick: () => {
             expiryInput.value = days ? beijingOffsetWindow(days)[1].replace(' ', 'T') : '';
             remember();
-          } }, days ? '+' + days + ' 天' : '永不过期'))))),
+          } }, days ? '+' + days + ' 天' : '永不过期')))), preview),
     h('div', 'panel-foot', h('span', 'muted-note', '每次领取发放一份奖励，计入全服总次数。'), issueBtn)
   );
 
@@ -74,21 +87,21 @@ function issuer(draft, signal, onIssued) {
       return;
     }
     const code = codeInput.value.trim().toUpperCase();
-    const quota = quotaInput.valueAsNumber;
+    const quota = quotaField.valueAsNumber;
     const per_player_limit = perPlayerInput.valueAsNumber;
-    const expiry = expiryInput.value;
-    const expires_at = expiry ? expiry.replace('T', ' ') + (expiry.length === 16 ? ':00' : '') : null;
+    const expires_at = expiryTime(expiryInput.value);
     const total = quota ? '全服共 ' + fmtNum(quota) + ' 次' : '全服不限总次数';
-    if (!window.confirm(['确认签发' + kindSelect.selectedOptions[0].textContent + '「' + code + '」？',
+    const message = ['确认签发' + kindSelect.selectedOptions[0].textContent + '「' + code + '」？',
       total + '，每角色限领 ' + fmtNum(per_player_limit) + ' 次。',
-      expires_at ? '截至北京时间 ' + expires_at : '永不过期', '每次领取 ' + picker.summary()].join('\n'))) return;
+      expires_at ? '截至北京时间 ' + expires_at : '永不过期', '每次领取以下奖励。'].join('\n');
     draft.busy = issueBtn.disabled = form.inert = picker.host.inert = true;
     try {
+      if (!await picker.confirm(message, '确认签发') || signal.aborted) return;
       const res = await api('codes.issue', { code, kind: kindSelect.value, quota, per_player_limit, expires_at, rewards }, { signal });
       if (signal.aborted) return;
       notify('兑换码 ' + res.code + ' 已签发');
       codeInput.value = '';
-      quotaInput.value = '0';
+      quotaField.value = '0';
       perPlayerInput.value = '1';
       expiryInput.value = '';
       kindSelect.value = 'redemption';
@@ -143,21 +156,21 @@ function renderBuiltins(section, items, query, noIssued) {
   );
 }
 
-function rewardsCell(row, names) {
-  const entries = Object.entries(row.rewards || {}).map(([id, count]) =>
-    (names[id] || '#' + id) + ' × ' + fmtNum(count));
-  if (!entries.length) return row.description || '未记录奖励内容';
-  if (entries.length < 3) return entries.join('、');
-  return h('details', 'codes-rewards',
-    h('summary', null, entries[0] + ' 等 ' + entries.length + ' 项'),
-    h('ul', null, entries.map(text => h('li', null, text))));
+function codeItems(row, names, maximums) {
+  return Object.entries(row.rewards || {}).map(([id, quantity]) =>
+    ({ id: Number(id), name: names[id], quantity, maximum: maximums?.[id] }));
 }
 
-function codeRow(row, names, withdraw, edit) {
+function rewardsCell(row, names) {
+  return rewardDetails(row.reward_count ?? Object.keys(row.rewards || {}).length,
+    () => codeItems(row, names), row.description || '未记录奖励内容');
+}
+
+function codeRow(row, names, maximums, withdraw, edit) {
   const [status, tone] = states[row.status] || (row.enabled ? ['已启用', ''] : states.disabled);
   const type = row.kind === 'inherit' ? '继承奖励' : '普通兑换';
   const expiry = row.expires_at || '未设到期时间';
-  const editable = row.source === 'issued' && row.enabled && ['redemption', 'inherit'].includes(row.kind);
+  const editable = row.source === 'issued' && row.revision && ['redemption', 'inherit'].includes(row.kind);
   return h('tr', { dataset: { code: row.code } },
     h('td', 'codes-key',
       h('strong', 'mono', row.code),
@@ -167,13 +180,13 @@ function codeRow(row, names, withdraw, edit) {
       h('span', 'muted-note', expiry)),
     h('td', 'codes-limit', h('span', 'mono', fmtNum(row.used)), ' / ', row.quota ? fmtNum(row.quota) : '不限'),
     h('td', 'codes-player', h('div', 'codes-allowance',
-      h('span', row.per_player_limit > 1 ? 'tag accent' : '', fmtNum(row.per_player_limit) + ' 次'),
-      editable && state.operations['codes.issue'] && h('button', {
-        type: 'button', class: 'ghost-btn xs codes-edit', 'aria-label': '调整 ' + row.code + ' 每角色领取上限',
-        'aria-haspopup': 'dialog', onClick: () => edit(row),
-      }, '调整'))),
+      h('span', row.per_player_limit > 1 ? 'tag accent' : '', fmtNum(row.per_player_limit) + ' 次'))),
     h('td', 'codes-contents', rewardsCell(row, names)),
     h('td', 'codes-actions', h('div', 'row-actions', copyButton(row.code),
+      editable && state.operations['codes.issue'] && h('button', {
+        type: 'button', class: 'ghost-btn xs codes-edit', 'aria-label': '编辑 ' + row.code + ' 设置',
+        'aria-haspopup': 'dialog', onClick: () => edit(row, names, maximums),
+      }, '编辑设置'),
       row.source === 'issued' && row.status === 'active' && row.enabled && state.operations['codes.withdraw'] && h('button', {
         type: 'button', class: 'danger-btn xs', onClick: event => withdraw(row.code, event.currentTarget),
       }, '停用')))
@@ -268,57 +281,126 @@ export async function render({ body, draft, signal }) {
   }
   signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
 
-  function edit(row) {
-    if (draft.busy) return;
-    const input = limitInput(row.per_player_limit, 'new_per_player_limit');
-    const save = h('button', { type: 'submit', class: 'solid-btn sm', disabled: true }, '保存上限');
+  function edit(row, names, maximums) {
+    if (draft.busy || !canIssue || row.source !== 'issued' || !row.revision) return;
+    const lifetime = new AbortController();
+    const owner = AbortSignal.any([signal, lifetime.signal]);
+    const canToggle = !!state.operations['codes.withdraw'];
+    const quota = quotaInput(row.quota, 'new_quota');
+    const limit = limitInput(row.per_player_limit, 'new_per_player_limit');
+    const expiry = h('input', { type: 'datetime-local', name: 'new_expires_at', class: 'mono', step: 1,
+      value: row.expires_at?.replace(' ', 'T') || '' });
+    const enabled = h('select', { name: 'new_enabled' }, new Option('启用', 'true'), new Option('停用', 'false'));
+    enabled.value = String(row.enabled);
+    const status = h('p', { class: 'muted-note span-2', role: 'status' });
+    const preview = h('p', 'reward-summary span-2');
     const message = h('p', { class: 'alert-banner danger', role: 'alert', hidden: true });
-    const form = h('form', null,
-      h('header', 'panel-head', h('h2', null, '调整每角色领取上限'), h('strong', 'mono', row.code)),
-      h('div', 'panel-body',
-        h('p', null, '当前每角色限领 ' + fmtNum(row.per_player_limit) + ' 次，全服已领 ' + fmtNum(row.used) + ' 次。'),
-        h('label', 'field', h('span', null, '每角色新上限（次）'), input),
-        h('p', { class: 'muted-note', id: 'codes-limit-note' },
-          '已领取次数继续计入新上限，达到上限的角色无法再领。全服总次数、有效期和奖励内容保持不变。'),
-        message),
-      h('footer', 'panel-foot',
-        h('button', { type: 'button', class: 'ghost-btn sm', onClick: () => box.close() }, '取消'), save));
-    const box = h('dialog', { class: 'panel codes-limit-dialog', 'aria-label': '调整每角色领取上限',
-      'aria-describedby': 'codes-limit-note', onCancel: event => { if (draft.busy) event.preventDefault(); } }, form);
-    box.addEventListener('close', () => box.remove(), { once: true });
-    input.oninput = () => {
+    const save = h('button', { type: 'submit', class: 'solid-btn sm', form: 'code-settings', disabled: true }, '保存设置');
+    const cancel = h('button', { type: 'button', class: 'ghost-btn sm', onClick: () => box.close() }, '取消');
+    const type = row.kind === 'inherit' ? '继承奖励码' : '普通兑换码';
+    const chosen = codeItems(row, names, maximums);
+    let changedRewards = false, stale = false;
+    const picker = rewardPicker('codes', items => {
+      changedRewards = items.length !== chosen.length || items.some(item => row.rewards?.[item.id] !== item.quantity);
+      preview.textContent = items.length ? '每次领取 ' + picker.summary() : '请至少保留 1 种奖励。';
+      sync();
+    }, { signal: owner, id: 'code-edit', title: '每次领取的奖励' });
+    const form = h('form', { id: 'code-settings', class: 'field-grid' },
+      h('p', 'span-2', type + ' · 全服已领 ' + fmtNum(row.used) + ' 次'),
+      h('label', 'field', h('span', null, '全服总次数'), quota, h('small', null, '填 0 不限总次数。')),
+      h('label', 'field', h('span', null, '每角色领取上限（次）'), limit),
+      h('label', 'field span-2', h('span', null, '到期时间（北京时间，留空永不过期）'), expiry),
+      h('div', 'preset-chips span-2', [7, 30, 90, 0].map(days => h('button', {
+        type: 'button', class: 'ghost-btn xs', onClick: () => {
+          expiry.value = days ? beijingOffsetWindow(days)[1].replace(' ', 'T') : '';
+          sync();
+        },
+      }, days ? '+' + days + ' 天' : '永不过期'))),
+      canToggle && h('label', 'field span-2', h('span', null, '启用状态'), enabled),
+      status,
+      h('p', 'muted-note span-2', '已领取次数继续计入新上限。不会补发或撤回历史奖励，新奖励仅用于此后符合条件的领取。'),
+      preview);
+    const box = h('dialog', { class: 'panel codes-settings', 'aria-label': '编辑兑换码设置',
+      onCancel: event => { if (draft.busy) event.preventDefault(); } },
+      h('header', 'panel-head', h('h2', null, '编辑兑换码设置'), h('strong', 'mono', row.code)),
+      h('div', 'panel-body grid-mail', form, picker.host),
+      h('footer', 'panel-foot', message, h('div', 'row-actions', cancel, save)));
+    const close = () => box.close();
+    signal.addEventListener('abort', close, { once: true });
+    box.addEventListener('close', () => {
+      signal.removeEventListener('abort', close);
+      lifetime.abort();
+      box.remove();
+    }, { once: true });
+
+    function settings() {
+      return { code: row.code, revision: row.revision, update_settings: true,
+        quota: quota.valueAsNumber, per_player_limit: limit.valueAsNumber,
+        expires_at: expiryTime(expiry.value), ...(canToggle ? { enabled: enabled.value === 'true' } : {}) };
+    }
+    function sync() {
+      if (stale) return;
+      const values = settings();
+      const tooLow = values.quota > 0 && values.quota < row.used;
+      quota.setCustomValidity(tooLow ? '总次数不能低于已领取次数，填 0 可取消总次数限制。' : '');
+      const expired = values.expires_at && values.expires_at < beijingOffsetWindow(0)[0];
+      status.textContent = tooLow ? quota.validationMessage : '保存后状态预计为' +
+        ((values.enabled ?? row.enabled) === false ? '停用' : expired ? '已过期' :
+          values.quota && values.quota <= row.used ? '已领完' : '可领取') + '。';
+      status.classList.toggle('codes-warning', tooLow || !!expired);
+      const changed = values.quota !== row.quota || values.per_player_limit !== row.per_player_limit ||
+        values.expires_at !== row.expires_at || (canToggle && values.enabled !== row.enabled) || changedRewards;
+      save.disabled = !changed || !form.checkValidity();
       message.hidden = true;
-      save.disabled = !input.validity.valid || input.valueAsNumber === row.per_player_limit;
-    };
+    }
+    for (const field of [quota, limit, expiry, enabled]) field.oninput = field.onchange = sync;
     form.onsubmit = async event => {
       event.preventDefault();
-      if (draft.busy || save.disabled || !form.reportValidity()) return;
-      draft.busy = form.inert = true;
+      if (draft.busy || stale || save.disabled || !form.reportValidity() || !picker.reportValidity()) return;
+      const data = settings();
+      if (changedRewards) data.rewards = picker.values();
+      if (data.rewards?.length === 0 || (!changedRewards && !chosen.length)) {
+        message.textContent = '请至少保留 1 种奖励。';
+        message.hidden = false;
+        return;
+      }
+      const total = value => value ? fmtNum(value) + ' 次' : '不限';
+      const changes = ['确认修改' + type + '「' + row.code + '」？全服已领 ' + fmtNum(row.used) + ' 次。',
+        '全服总次数 ' + total(row.quota) + ' → ' + total(data.quota) + '，每角色 ' +
+          fmtNum(row.per_player_limit) + ' → ' + fmtNum(data.per_player_limit) + ' 次。',
+        '到期时间（北京）' + (row.expires_at || '永久') + ' → ' + (data.expires_at || '永久'),
+        status.textContent,
+        changedRewards ? '已领记录保留。后续每次奖励由 ' + fmtNum(chosen.length) + ' 种改为以下内容。' :
+          '已领记录和每次奖励保持不变。'];
+      draft.busy = box.inert = true;
       try {
-        await api('codes.issue', { code: row.code, update_limit: true, per_player_limit: input.valueAsNumber }, { signal });
+        if (!await picker.confirm(changes.join('\n'), '确认修改') || owner.aborted) return;
+        await api('codes.issue', data, { signal: owner });
         if (signal.aborted) return;
         box.close();
-        notify(row.code + ' 已调整为每角色限领 ' + fmtNum(input.valueAsNumber) + ' 次');
+        notify('已更新兑换码 ' + row.code + '。历史领取记录已保留。');
         await load();
         const current = Array.from(tbody.rows).find(tr => tr.dataset.code === row.code);
-        current?.querySelector('.codes-edit')?.focus({ preventScroll: true });
+        (current?.querySelector('.codes-edit') || filter).focus({ preventScroll: true });
       } catch (err) {
-        if (!signal.aborted) {
-          const stale = err.code === 'code_not_editable';
-          message.textContent = stale ? '这个兑换码已停用或不存在，无法调整。' : err.message;
-          message.hidden = false;
-          if (stale) {
-            input.disabled = save.disabled = true;
-            await load();
-          }
+        if (owner.aborted) return;
+        stale = ['code_settings_changed', 'code_not_editable', 'unknown_code'].includes(err.code);
+        message.textContent = stale ? '兑换码已变更，请关闭后重新编辑。' : err.code === 'code_quota_below_used' ?
+          '总次数不能低于最新领取次数，请提高额度或填 0。' : err.message;
+        message.hidden = false;
+        if (stale) {
+          save.disabled = true;
+          cancel.textContent = '关闭';
+          await load();
         }
       } finally {
-        draft.busy = form.inert = false;
+        draft.busy = box.inert = false;
       }
     };
+    picker.setItems(chosen);
     body.append(box);
     box.showModal();
-    input.select();
+    quota.select();
   }
 
   async function withdraw(code, button) {
@@ -356,12 +438,12 @@ export async function render({ body, draft, signal }) {
       if (res.total != null) count.textContent = res.total ? '共 ' + fmtNum(res.total) + ' 个 · 可领取 ' +
         fmtNum(res.enabled) + ' 个' : '';
       renderBuiltins(reference, res.builtin_codes || [], filter.value.trim(), !rows.length && !status.value);
-      nextCursor = res.has_more && rows.length ? rows.at(-1).code : '';
+      nextCursor = res.has_more && rows.length ? res.next || rows.at(-1).code : '';
       list.classList.toggle('codes-paged', !!nextCursor || cursors.length > 1);
       footer.hidden = list.querySelector('thead').hidden = !rows.length;
       page.textContent = '第 ' + cursors.length + ' 页 · 本页 ' + rows.length + ' 个';
       tbody.replaceChildren(...(rows.length
-        ? rows.map(row => codeRow(row, res.item_names || {}, withdraw, edit))
+        ? rows.map(row => codeRow(row, res.item_names || {}, res.item_maximums, withdraw, edit))
         : [h('tr', null, h('td', { colSpan: 6, class: 'codes-empty muted-note' },
             filter.value || status.value ? '没有符合筛选条件的签发记录。' : '暂未签发兑换码。'))]));
       next.disabled = !nextCursor;

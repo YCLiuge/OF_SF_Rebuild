@@ -62,6 +62,7 @@ pub(crate) fn gathering_tool(template: u32) -> bool {
 mod fashion;
 pub(crate) mod life;
 mod grants;
+mod mail_batch;
 mod settle;
 mod discoveries;
 pub(crate) mod game_day;
@@ -262,12 +263,14 @@ struct Letter {
     external: bool,
 }
 
-async fn inbox(tx: &mut Tx<'_>, uid: i64) -> Result<Vec<Letter>, sqlx::Error> {
+async fn inbox(tx: &mut Tx<'_>, uid: i64, target: Option<u32>) -> Result<Vec<Letter>, sqlx::Error> {
     let records: Vec<(Vec<u8>, bool, i64)> = sqlx::query_as(
         "SELECT payload,external_settlement AND EXISTS(SELECT FROM of_native_econ_offers o WHERE o.uid=m.uid AND o.mail_id=m.mail_id),
-         extract(epoch FROM transaction_timestamp())::bigint FROM of_native_econ_mail m WHERE uid=$1 ORDER BY mail_id",
+         extract(epoch FROM transaction_timestamp())::bigint FROM of_native_econ_mail m
+         WHERE uid=$1 AND ($2::bigint IS NULL OR m.mail_id=$2) ORDER BY mail_id",
     )
     .bind(uid)
+    .bind(target.map(i64::from))
     .fetch_all(&mut **tx)
     .await?;
     let mut letters = Vec::new();
@@ -347,8 +350,7 @@ pub async fn handle_session(
     let mut tx = pool.begin().await?;
     if msg == 1121 {
         let _: GetMailsReq = decode(body)?;
-        let mails = inbox(&mut tx, uid)
-            .await?
+        let mails = mail_batch::visible(inbox(&mut tx, uid, None).await?)
             .into_iter()
             .map(|m| m.data)
             .collect();
@@ -366,7 +368,27 @@ pub async fn handle_session(
         .parse::<i64>()
         .map_err(|_| invalid("invalid native session epoch"))?;
     let session = operation_session(&mut tx, uid, epoch).await?.to_string();
-    let box_ = inbox(&mut tx, uid).await?;
+    // Real IDs start at one. Reserve zero in the existing mail receipt table
+    // so a retry of a bounded "claim all" cannot advance into the next page.
+    let all_receipt = request.operate_type == CLAIM_ALL && packet != 0;
+    if all_receipt {
+        let cached: Option<Vec<u8>> = sqlx::query_scalar(
+            "SELECT reply FROM of_native_econ_collect WHERE uid=$1 AND session=$2 AND packet=$3 AND mail_id=0",
+        )
+        .bind(uid).bind(&session).bind(i64::from(packet)).fetch_optional(&mut *tx).await?;
+        if let Some(bytes) = cached {
+            tx.commit().await?;
+            return Ok(Some(vec![(1126, packet, bytes)]));
+        }
+    }
+    // Opening a single letter must not fetch every past campaign's attachments.
+    let target = matches!(request.operate_type, READ | CLAIM).then_some(request.mail_id);
+    let box_ = inbox(&mut tx, uid, target).await?;
+    let box_ = if request.operate_type == CLAIM_ALL {
+        mail_batch::visible(box_)
+    } else {
+        box_
+    };
     let letter = box_.iter().find(|m| m.data.mail_id == request.mail_id);
     let mut reply = OperateMailsRsp {
         status: OK,
@@ -463,7 +485,10 @@ pub async fn handle_session(
         }
         _ => reply.status = 3,
     }
-    if reply.encoded_len()>crate::wire::MAX_BODY || notices.iter().any(|f|f.2.len()>crate::wire::MAX_BODY) {
+    let size = reply.encoded_len();
+    if size > crate::wire::MAX_BODY || notices.iter().any(|f| f.2.len() > crate::wire::MAX_BODY)
+        || size + notices.iter().map(|f| f.2.len()).sum::<usize>() > mail_batch::OUTBOUND
+    {
         tx.rollback().await?;
         let failed=OperateMailsRsp{status:1350,operate_type:request.operate_type,..Default::default()};
         return Ok(Some(vec![(1126,packet,failed.encode_to_vec())]));
@@ -471,8 +496,18 @@ pub async fn handle_session(
     if !reply.mails.is_empty() {
         save(&mut tx, uid, &reply.mails).await?;
     }
+    let bytes = reply.encode_to_vec();
+    if all_receipt && reply.status == OK && !reply.mails.is_empty() {
+        // A verified resume retains its economic session. Receipts from an
+        // earlier session cannot be replayed and need not retain large bodies.
+        sqlx::query("DELETE FROM of_native_econ_collect WHERE uid=$1 AND mail_id=0 AND session<>$2")
+            .bind(uid).bind(&session).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO of_native_econ_collect VALUES($1,$2,$3,0,$4)")
+            .bind(uid).bind(&session).bind(i64::from(packet)).bind(&bytes)
+            .execute(&mut *tx).await?;
+    }
     tx.commit().await?;
-    let mut response = vec![(1126, packet, reply.encode_to_vec())];
+    let mut response = vec![(1126, packet, bytes)];
     response.append(&mut notices);
     Ok(Some(response))
 }
