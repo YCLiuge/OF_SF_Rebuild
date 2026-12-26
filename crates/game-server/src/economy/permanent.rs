@@ -51,7 +51,7 @@ pub(super) async fn roster(
     }
     Ok(Ok(changed))
 }
-fn packs(frames: &mut Frames, items: &[pb::ItemDetail]) -> Result<(), sqlx::Error> {
+pub(super) fn packs(frames: &mut Frames, items: &[pb::ItemDetail]) -> Result<(), sqlx::Error> {
     for group in items.chunks(256) {
         let p = pb::PackNotice {
             status: 1,

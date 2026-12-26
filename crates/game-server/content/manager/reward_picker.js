@@ -1,25 +1,142 @@
 import { api, h, fmtNum, state, readScope, notify } from './api.js';
 
+// Client UIAsset quality colors in their original order. Keep a text label
+// so that identical names are distinguishable independently of color vision.
+const qualityNames = ['灰色', '绿色', '蓝色', '紫色', '橙色'];
+const systemNames = { 1: '斩击', 2: '打击', 3: '射击', 4: '魔法', 6: '生活' };
+
+// The reference catalogue and the three grant pickers share search, paging and
+// cancellation. Only the reference catalogue can switch channels.
+export function rewardDirectory(channel, slot, onPage, opts = {}) {
+  const reference = channel === 'all';
+  const reads = readScope(opts.signal);
+  let offset = 0, pageSize = 24, pages = 0, revision = 0, timer;
+  const channels = reference && h('select', { 'aria-label': '适用渠道' },
+    new Option('全部物品', 'all'), new Option('邮件可发物品', 'mail'),
+    new Option('背包可发物品', 'inventory'), new Option('兑换码可发物品', 'codes'));
+  const group = h('select', { 'aria-label': reference ? '物品分类' : '奖励分类' },
+    new Option('全部分类', ''));
+  const search = h('input', {
+    type: 'search', placeholder: opts.placeholder || '搜索物品名称或编号…',
+    'aria-label': opts.ariaLabel || '搜索物品名称或编号',
+  });
+  const status = h('span', { class: 'muted-note mono', 'aria-live': 'polite' });
+  const previous = h('button', { type: 'button', class: 'ghost-btn xs', onClick: () => load(offset - pageSize) }, '上一页');
+  const next = h('button', { type: 'button', class: 'ghost-btn xs', onClick: () => load(offset + pageSize) }, '下一页');
+  const page = h('input', { type: 'text', inputmode: 'numeric', class: 'mono', 'aria-label': '物品页码' });
+  const pageCount = h('span', 'mono muted-note');
+  const controls = h('div', 'picker-controls',
+    h('div', 'picker-filters', channels, group, search),
+    h('div', 'picker-navigation', status,
+      h('div', 'picker-pages', previous, page, pageCount, next)));
+
+  function jump() {
+    const current = offset / pageSize + 1;
+    const input = page.value.trim();
+    const target = /^[0-9]+$/.test(input) ? Math.max(1, Math.min(pages, Number(input))) : current;
+    page.value = String(target);
+    if (target !== current) load((target - 1) * pageSize);
+  }
+  page.onchange = jump;
+  page.onkeydown = event => {
+    if (event.key === 'Enter') { event.preventDefault(); jump(); }
+  };
+
+  function pending() {
+    clearTimeout(timer);
+    previous.disabled = next.disabled = page.disabled = slot.inert = true;
+    slot.setAttribute('aria-busy', 'true');
+    status.textContent = '读取中…';
+    return ++revision;
+  }
+
+  async function load(start = 0, reveal = true) {
+    // A disabled page field can also fire change when it loses focus.
+    offset = Math.max(0, start);
+    const serial = pending();
+    const active = () => serial === revision && slot.isConnected && !opts.signal?.aborted;
+    try {
+      const result = await api('rewards.catalog', {
+        channel, offset, group: group.value || undefined,
+        query: search.value.trim().replace(/^#(?=[0-9]+$)/, '') || undefined,
+      }, { signal: reads.next() });
+      if (!active()) return;
+      if (group.options.length === 1) {
+        for (const [section, entries] of result.sections || []) {
+          group.append(h('optgroup', { label: section },
+            entries.map(([name, count]) => new Option(name + '（' + fmtNum(count) + '）', name))));
+        }
+        if (group.options.length === 1) {
+          for (const name of result.groups || []) group.add(new Option(name, name));
+        }
+      }
+      const items = result.items.map(row => {
+        const gear = result.equipment?.[row.id];
+        if (!gear) return row;
+        const [system, tier] = gear;
+        const quality = qualityNames[tier] ? qualityNames[tier] + '品质' : '品质 ' + tier;
+        return { ...row, variant: (systemNames[system] || '特殊') + ' · ' + quality };
+      });
+      pageSize = result.page_size || 24;
+      pages = Math.ceil(result.total / pageSize);
+      page.value = String(pages ? offset / pageSize + 1 : 0);
+      pageCount.textContent = '/ ' + pages;
+      status.textContent = result.total ? `${offset + 1}–${offset + items.length} / ${fmtNum(result.total)}` : '0 项';
+      previous.disabled = offset === 0;
+      next.disabled = offset + items.length >= result.total;
+      page.disabled = pages < 2;
+      onPage(items, channel, active);
+      // Never inherit the previous group's internal scroll or an anchored row.
+      slot.scrollTop = slot.scrollLeft = 0;
+      if (reveal && (document.activeElement === document.body || controls.contains(document.activeElement))) {
+        const top = slot.getBoundingClientRect().top;
+        const padding = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+        if (top < padding || top + 100 > window.innerHeight) controls.scrollIntoView({ block: 'start' });
+      }
+    } catch (err) {
+      if (!active()) return;
+      status.textContent = '读取失败';
+      page.value = pageCount.textContent = '';
+      slot.replaceChildren(h('div', 'picker-empty',
+        h('p', 'alert-banner danger', err.message),
+        h('button', { type: 'button', class: 'ghost-btn sm', onClick: () => load(offset) }, '重试')));
+    } finally {
+      if (active()) {
+        slot.inert = false;
+        slot.removeAttribute('aria-busy');
+      }
+    }
+  }
+
+  if (channels) channels.onchange = () => {
+    channel = channels.value;
+    group.replaceChildren(new Option('全部分类', ''));
+    load();
+  };
+  group.onchange = () => load();
+  // Some IMEs send the last input before compositionend. Debounce both sequences.
+  function scheduleSearch(event) {
+    reads.cancel();
+    pending();
+    if (!event.isComposing) timer = setTimeout(() => {
+      if (slot.isConnected && !opts.signal?.aborted) load();
+    }, 160);
+  }
+  search.addEventListener('input', scheduleSearch);
+  search.addEventListener('compositionend', scheduleSearch);
+  return { controls, start: () => load(0, false) };
+}
+
 export function rewardPicker(channel, onChange = () => {}, opts = {}) {
   const selected = new Map();
-  const reads = readScope(opts.signal);
   const hasCatalog = !!state.operations['rewards.catalog'];
   const inventory = channel === 'inventory';
   const action = inventory ? 'accounts.items.mutate' : channel === 'mail' ? 'mail.send' : 'codes.issue';
   const field = state.operations[action]?.inputSchema?.properties?.[inventory ? 'items' : 'rewards'];
   const limit = field?.items?.properties?.quantity?.maximum ?? (channel === 'mail' ? 4294967295 : 1000000);
   const maximum = row => Math.min(row.maximum ?? limit, limit);
-  let offset = 0, pageSize = 24, generation = 0, timer = null, rows = [];
-
-  const search = h('input', {
-    type: 'search', class: 'grow',
-    placeholder: opts.placeholder || '搜索物品名称或编号…', 'aria-label': opts.ariaLabel || '搜索物品名称或编号',
-  });
-  const groupSelect = h('select', { 'aria-label': '奖励分类' }, h('option', { value: '' }, '全部分类'));
-  const cards = h('div', 'picker-grid');
-  const pageInfo = h('span', 'muted-note mono');
-  const prevBtn = h('button', { type: 'button', class: 'ghost-btn xs', onClick: () => load(offset - pageSize) }, '上一页');
-  const nextBtn = h('button', { type: 'button', class: 'ghost-btn xs', onClick: () => load(offset + pageSize) }, '下一页');
+  const cards = h('div', { class: 'picker-grid', role: 'region', tabindex: 0, 'aria-label': '可选物品' });
+  const directory = hasCatalog && rewardDirectory(channel, cards, drawCards, opts);
   const basketTitle = h('span', 'field-label');
   const basketList = h('div', 'basket-list');
 
@@ -43,7 +160,7 @@ export function rewardPicker(channel, onChange = () => {}, opts = {}) {
       const qtyInput = h('input', {
         type: 'number', min: '1', max: row.maximum, step: '1', required: true,
         value: row.quantity, dataset: { count: String(id) },
-        'aria-label': `${row.name}数量`,
+        'aria-label': `${row.name}数量`, 'aria-describedby': 'basket-item-' + channel + '-' + id,
       });
       qtyInput.oninput = () => {
         row.quantity = qtyInput.value === '' ? '' : qtyInput.valueAsNumber;
@@ -64,7 +181,8 @@ export function rewardPicker(channel, onChange = () => {}, opts = {}) {
       );
       basketList.append(
         h('div', 'basket-item',
-          h('span', 'basket-item-name', `${row.name} `, h('small', 'mono muted-note', `#${id}`)),
+          h('span', { class: 'basket-item-name', id: 'basket-item-' + channel + '-' + id },
+            `${row.name} `, h('small', 'muted-note', [row.variant, '#' + id].filter(Boolean).join(' · '))),
           presetBtns,
           qtyInput,
           h('button', {
@@ -82,13 +200,14 @@ export function rewardPicker(channel, onChange = () => {}, opts = {}) {
       box.disabled = !box.checked && selected.size >= 16;
     }
   }
-  function drawCards() {
+  function drawCards(rows) {
     cards.replaceChildren();
     if (!rows.length) {
-      cards.append(h('p', 'muted-note', '未找到匹配物品。'));
+      cards.append(h('p', 'picker-empty muted-note', '未找到匹配物品，请更换分类或搜索词。'));
       return;
     }
-    for (const row of rows) {
+    for (const entry of rows) {
+      const row = { ...entry, maximum: maximum(entry) };
       const box = h('input', {
         type: 'checkbox',
         checked: selected.has(row.id),
@@ -107,51 +226,13 @@ export function rewardPicker(channel, onChange = () => {}, opts = {}) {
           box,
           h('span', null,
             h('strong', null, row.name),
-            h('small', null, `${row.group} · #${row.id} (≤${fmtNum(row.maximum)})`)
+            h('small', null, [row.group, row.variant].filter(Boolean).join(' · ')),
+            h('small', 'mono', '#' + row.id, ' · ≤' + fmtNum(row.maximum))
           )
         )
       );
     }
   }
-
-  async function load(start = 0) {
-    clearTimeout(timer);
-    const serial = ++generation;
-    offset = Math.max(0, start);
-    prevBtn.disabled = nextBtn.disabled = true;
-    pageInfo.textContent = '读取中…';
-    try {
-      const result = await api('rewards.catalog', {
-        channel: inventory ? 'mail' : channel,
-        offset,
-        group: groupSelect.value || undefined,
-        query: search.value.trim() || undefined,
-      }, { signal: reads.next() });
-      if (serial !== generation || !host.isConnected) return;
-      if (groupSelect.options.length === 1) {
-        for (const g of result.groups || []) groupSelect.add(new Option(g, g));
-      }
-      rows = (result.items || []).map(row => ({ ...row, maximum: maximum(row) }));
-      pageSize = result.page_size || 24;
-      pageInfo.textContent = result.total ? `${offset + 1}–${offset + rows.length} / ${fmtNum(result.total)}` : '0 项';
-      prevBtn.disabled = offset === 0;
-      nextBtn.disabled = offset + rows.length >= result.total;
-      drawCards();
-    } catch (err) {
-      if (serial !== generation || !host.isConnected) return;
-      pageInfo.textContent = '读取失败';
-      cards.replaceChildren(h('p', 'alert-banner danger', err.message));
-    }
-  }
-
-  search.oninput = () => {
-    clearTimeout(timer);
-    reads.cancel();
-    generation++;
-    prevBtn.disabled = nextBtn.disabled = true;
-    timer = setTimeout(() => { if (host.isConnected) load(0); }, 160);
-  };
-  groupSelect.onchange = () => load(0);
 
   // Issuing mail or codes does not imply access to the searchable catalog.
   // Operators with only write permission can supply known IDs. The server
@@ -172,13 +253,12 @@ export function rewardPicker(channel, onChange = () => {}, opts = {}) {
     return h('div', null, form, h('p', 'muted-note', '未获图鉴查询权限。可输入已知物品编号，提交时由服务器检查发放上限。'));
   }
 
-  const host = h('div', 'panel',
+  const host = h('div', 'panel reward-picker',
     h('div', 'panel-head',
-      h('h3', null, opts.title || (channel === 'mail' ? '物品附件选择器' : '兑换码奖励选择器')),
-      pageInfo
+      h('h3', null, opts.title || (channel === 'mail' ? '物品附件选择器' : '兑换码奖励选择器'))
     ),
     h('div', 'panel-body',
-      hasCatalog ? h('div', 'toolbar', search, groupSelect, prevBtn, nextBtn) : manualPicker(),
+      hasCatalog ? directory.controls : manualPicker(),
       hasCatalog && cards,
       channel === 'mail' && h('p', 'muted-note', `领取后同一种可堆叠物品的总数不能超过 ${fmtNum(limit)}。超限时本次领取的邮件都会保留，请消耗部分余额后再领。`),
       h('div', { style: undefined }, basketTitle, basketList)
@@ -186,7 +266,7 @@ export function rewardPicker(channel, onChange = () => {}, opts = {}) {
   );
 
   renderBasket();
-  if (hasCatalog) load(0);
+  if (hasCatalog) directory.start();
 
   return {
     host,
@@ -201,6 +281,7 @@ export function rewardPicker(channel, onChange = () => {}, opts = {}) {
           id: Number(it.id),
           name: it.name || `物品 ${it.id}`,
           group: it.group || '',
+          variant: it.variant || '',
           maximum: maximum(it),
           quantity: it.quantity ?? 1,
         });
@@ -220,6 +301,7 @@ export function rewardPicker(channel, onChange = () => {}, opts = {}) {
       notifyChange();
       return true;
     },
-    summary: () => [...selected.values()].map(r => `${r.name} × ${r.quantity}`).join('、'),
+    summary: () => [...selected.values()].map(r =>
+      [r.name, r.variant, '#' + r.id].filter(Boolean).join(' · ') + ' × ' + r.quantity).join('、'),
   };
 }

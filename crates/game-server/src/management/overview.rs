@@ -64,7 +64,7 @@ pub(super) async fn read(db: &PgPool) -> Result<Overview> {
         (SELECT count(*) FROM of_native_photos) AS photos,
         (SELECT count(*) FROM of_native_notices WHERE active) AS active_notices,
         (SELECT count(*) FROM of_native_mail_batches) AS mail_batches,
-        (SELECT count(*) FROM of_native_codes WHERE enabled) AS active_codes,
+        (SELECT count(*) FROM of_native_code_status WHERE status='active') AS active_codes,
         (SELECT count(*) FROM of_native_codes) AS total_codes,
         (SELECT count(*) FROM of_native_gm) AS gm_grants,
         (SELECT count(*) FROM of_native_econ_recruit_log) AS gacha_draws",

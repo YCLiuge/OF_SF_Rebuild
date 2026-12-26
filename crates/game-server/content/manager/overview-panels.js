@@ -100,7 +100,7 @@ export function metricsView(link) {
       [fmtNum(accounts), '已建角 ' + fmtNum(s.characters) + ratio],
       [fmtNum(c.pending_reports), '结案 ' + fmtNum(c.resolved_reports) + ' · 照片 ' + fmtNum(c.photos)],
       [bytes(size), '锁等待 ' + fmtNum(db.lock_waiters)],
-      [fmtNum(c.mail_batches), '有效兑换码 ' + fmtNum(c.active_codes)],
+      [fmtNum(c.mail_batches), '有效签发码 ' + fmtNum(c.active_codes) + ' / ' + fmtNum(c.total_codes)],
       [fmtNum(c.active_notices), 'GM 授权 ' + fmtNum(c.gm_grants)],
     ];
     const hidePending = !(c.pending_reports > 0);

@@ -118,6 +118,9 @@ fn rules() -> Result<&'static Catalog, sqlx::Error> {
         .get()
         .ok_or_else(|| invalid("shop catalog not loaded"))
 }
+pub(super) fn released_equipment() -> Result<&'static Set<u32>, sqlx::Error> {
+    Ok(&rules()?.released)
+}
 /// World, reward and leaf pools use the same authoring tables as fixed shop
 /// bundles, with individual rolls across the eligible leaves for game rewards.
 pub(crate) fn roll_reward(id: u32, world: u32, level: u32) -> Result<Map<u32, i64>, sqlx::Error> {

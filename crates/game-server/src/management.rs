@@ -2,6 +2,8 @@
 mod actions;
 pub(crate) mod banners;
 pub(crate) mod calendar;
+#[cfg(test)]
+mod code_tests;
 mod codes;
 mod configuration;
 pub(crate) mod fireworks;

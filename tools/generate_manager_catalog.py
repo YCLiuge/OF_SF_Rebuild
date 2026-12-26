@@ -1,5 +1,6 @@
 """Regenerate stock content and check its API against the native operation registry."""
 from argparse import ArgumentParser
+from copy import deepcopy
 import json
 import shutil
 from pathlib import Path
@@ -20,15 +21,48 @@ def check_contract(legacy):
         entry=registry.get(name)
         if entry is None:
             raise ValueError(f"Stock operation missing from native registry: {name}")
-        schema=entry["inputSchema"]
-        if name=="capacity.set":
-            # The native admission controller supports larger realms than the stock maximum.
-            field=schema["properties"]["limit"]
-            stock_max=stock["inputSchema"]["properties"]["limit"]["maximum"]
-            if field["maximum"]<stock_max:
-                raise ValueError("Native capacity is below the stock contract")
-            schema={**schema,"properties":{**schema["properties"],"limit":{**field,"maximum":stock_max}}}
-        if (schema!=stock["inputSchema"] or entry["availability"]!=stock["availability"]
+        # Reconstruct the exact native extensions over the stock schema. This
+        # validates all original fields too, without rewriting the checked-in registry.
+        expected=deepcopy(stock["inputSchema"])
+        fields=expected["properties"]
+        availability=stock["availability"]
+        if name=="rewards.catalog":
+            fields["channel"]["enum"]+=["inventory","all"]
+        elif name=="codes.issue":
+            fields["per_player_limit"]={"maximum":10000000,"minimum":1,"type":"integer"}
+            fields["update_limit"]={"enum":[True],"type":"boolean"}
+            required=expected["required"]
+            if required!=["code","quota","rewards"]:
+                raise ValueError("Changed stock issuance contract")
+            expected["required"]=["code"]
+            expected["oneOf"]=[{"required":required[1:],"not":{"required":["update_limit"]}},
+                               {"required":["update_limit","per_player_limit"],"maxProperties":3}]
+        elif name=="codes.list":
+            fields["status"]={"type":"string","enum":["active","expired","exhausted","disabled"]}
+            fields["limit"]={"type":"integer","minimum":1,"maximum":100}
+            for key in ("query","after"):
+                fields[key]={"type":"string","maxLength":48}
+        elif name=="mail.send":
+            fields["rewards"]["items"]["properties"]["quantity"]["maximum"]=2**32-1
+        elif name=="capacity.set":
+            fields["limit"]["maximum"]=1000000
+        elif name in ("rules.schedule","rules.set"):
+            points={"type":"integer","minimum":0,"maximum":2**31-1}
+            override={"type":"object","additionalProperties":False,"patternProperties":{"^[1-9][0-9]*$":points}}
+            fields.update(home_furniture_point_limit=points, public_furniture_point_limit=points,
+                          public_furniture_point_overrides={"type":"object","properties":{"1000":override,"9999":override},
+                                                           "additionalProperties":False})
+        elif name=="fireworks.set":
+            expected.pop("minProperties",None)
+            fields["start"].pop("minLength",None)
+            window={"type":"object","additionalProperties":False,"required":["start","minutes"],
+                    "properties":{"start":fields["start"],"minutes":fields["minutes"]}}
+            fields["windows"]={"type":"array","minItems":1,"maxItems":1440,"items":window}
+        elif name=="release.withdraw":
+            fields["version"]={"minLength":1,"maxLength":24,"type":"string"}
+        elif name=="realm.stop":
+            availability="any"  # The native supervisor also handles standby transitions.
+        if (entry["inputSchema"]!=expected or entry["availability"]!=availability
                 or ("read" in entry["handler"])!=stock["readOnly"]):
             raise ValueError(f"Stock and native contracts differ: {name}")
     print(f"Verified {len(OPERATIONS)} stock contracts in {len(registry)} native registrations")
@@ -36,6 +70,7 @@ def check_contract(legacy):
 
 def generate(legacy):
     check_contract(legacy)
+    from tools.manager_reward_groups import generate as generate_rewards
     from realm_admin import execute
     from realm_reward_catalog import catalog
     import realm_plaza as plaza
@@ -47,7 +82,7 @@ def generate(legacy):
     target=ROOT/"crates/game-server/content"
     def save(filename,data):
         (target/filename).write_bytes(json.dumps(data,ensure_ascii=False,separators=(",",":"),sort_keys=True).encode())
-    save("manager-rewards.json",catalog())
+    generate_rewards(legacy/"resources/data",catalog())
     with TemporaryDirectory() as scratch:
         state=Path(scratch)
         static={}

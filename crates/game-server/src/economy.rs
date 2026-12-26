@@ -54,6 +54,7 @@ pub(crate) fn preferred_weapon_type(actor: u32) -> Option<u32> {
     equipment::get().ok()?.preferred_weapon_type(actor)
 }
 pub(crate) mod gear;
+pub(crate) mod weapon_set;
 pub(crate) fn gathering_tool(template: u32) -> bool {
     template != 0
         && catalog::get().is_ok_and(|c| c.equipment_systems.get(&(1401, template)) == Some(&6))

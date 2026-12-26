@@ -78,6 +78,8 @@ def verify_reward_workflows(js, until, get, post, query):
     assert js("window.codeFilter.isConnected && window.codeFilter.value==='page_test_'")
     _click_btn(js, until, "上一页", "#workbench .panel-foot")
     until(lambda: js("document.querySelector('#workbench tbody tr strong')?.textContent==='PAGE_TEST_001'"))
+    from manager_codes_browser_checks import verify_codes
+    verify_codes(js, until, get, query)
 
     inventory = js("""(async () => {
       const {createInventoryView} = await import('/admin/features/players/inventory.js');
@@ -118,8 +120,16 @@ def verify_reward_workflows(js, until, get, post, query):
 def verify_catalog_search(get):
     catalog_path = Path(__file__).resolve().parents[1] / "crates/game-server/content/manager-rewards.json"
     catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
-    for channel, maximum in (("mail", 3), ("codes", 4)):
-        eligible = [row for row in catalog if row[maximum]]
+    def expected(row, channel):
+        # Only mail promotes the bulk tier to the full unsigned stack size.
+        limits = dict(mail=4294967295 if row[3] == 1_000_000 else row[3], inventory=row[3], codes=row[4])
+        item = dict(id=row[0], name=row[1], group=row[2], maximum=limits.get(channel, 0))
+        if channel == "all":
+            item["limits"] = limits
+        return item
+
+    for channel, maximum in (("mail", 3), ("inventory", 3), ("codes", 4), ("all", None)):
+        eligible = [row for row in catalog if maximum is None or row[maximum]]
         groups = sorted({row[2] for row in eligible})
         for search, group, offset in (("", "", 24), ("", groups[1], 24), ("101", "", 0),
                                       ("101", "", 1), ("00101", "", 0), ("礼包", "", 10),
@@ -137,5 +147,5 @@ def verify_catalog_search(get):
             result = get("rewards.catalog?" + urlencode(params))
             assert result["groups"] == groups and result["total"] == len(matches), (
                 channel, repr(search), repr(group), offset, result["total"], len(matches))
-            assert result["items"] == [dict(id=r[0], name=r[1], group=r[2], maximum=r[maximum])
-                                       for r in matches[offset:offset + 24]], (channel, repr(search), repr(group), offset)
+            assert result["items"] == [expected(r, channel) for r in matches[offset:offset + 24]], (
+                channel, repr(search), repr(group), offset)

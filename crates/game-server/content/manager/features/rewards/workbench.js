@@ -10,7 +10,8 @@ const tabs = {
 export async function renderRewardsHub(host, ctx, opts = {}) {
   const draft = { mail: { scope: opts.recipient ? 'account' : 'existing', username: opts.recipient || '',
     title: '', sender: '区服管理', body: '', days: 30, rewards: [] },
-    codes: { code: '', kind:'redemption', quota:'0', expiry:'', rewards:[] } };
+    codes: { code: '', kind:'redemption', quota:'0', perPlayer:'1', expiry:'', rewards:[],
+      query:'', status:'', expanded:false } };
   const available = Object.entries(tabs).filter(([tab]) => ctx.canVisit('rewards', tab));
   if (!available.length) return;
   let active;

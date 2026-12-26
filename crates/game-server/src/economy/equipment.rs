@@ -165,6 +165,22 @@ impl Catalog {
     pub(super) fn weapon_kind(&self, id: u32) -> Option<u32> {
         self.weapon.rows.get(&id).map(|r| n(&r["new_weapon_type"]))
     }
+    pub(super) fn playable_weapon(&self, id: u32) -> bool {
+        let Some(row) = self.weapon.rows.get(&id) else {
+            return false;
+        };
+        let Some(properties) = self.weapon.groups.get(&n(&row["weapon_property_i_d"])) else {
+            return false;
+        };
+        let levels = list(&properties["weapon_property_group_info"]);
+        n(&row["item_i_d"]) == id
+            && matches!(n(&row["new_weapon_system_type"]), 1..=4)
+            && n(&row["normal_spell_i_d"]) != 0
+            && n(&row["roll_spell_group_i_d"]) != 0
+            && self.families.get(&id).is_some_and(|name| !name.is_empty() && !name.ends_with('/'))
+            && !levels.is_empty()
+            && levels.iter().all(|g| (1..=n(&g["max_level"])).contains(&n(&g["min_level"])))
+    }
     pub(super) fn instance_matches(&self, kind: i32, item: u32, template: u32) -> bool {
         item == template
             || (kind == 2

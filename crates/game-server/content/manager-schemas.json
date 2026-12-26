@@ -152,15 +152,15 @@
     "handler": {"write": "codes"},
     "access": "operator",
     "availability": "any",
-    "description": "Issue a realm code with per-account and optional global redemption limits.",
-    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"code": {"minLength": 1, "type": "string"}, "expires_at": {"type": ["string", "null"]}, "kind": {"enum": ["redemption", "inherit"], "type": "string"}, "quota": {"maximum": 10000000, "minimum": 0, "type": "integer"}, "rewards": {"items": {"additionalProperties": false, "properties": {"item": {"minimum": 1, "type": "integer"}, "quantity": {"maximum": 1000000, "minimum": 1, "type": "integer"}}, "required": ["item", "quantity"], "type": "object"}, "maxItems": 16, "type": "array"}}, "required": ["code", "quota", "rewards"], "type": "object"}
+    "description": "签发普通或继承码。调整已签发码时只提交口令、update_limit 与新的每角色上限，保留历史次数。",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"code": {"minLength": 1, "type": "string"}, "expires_at": {"type": ["string", "null"]}, "kind": {"enum": ["redemption", "inherit"], "type": "string"}, "per_player_limit": {"maximum": 10000000, "minimum": 1, "type": "integer"}, "update_limit": {"enum": [true], "type": "boolean"}, "quota": {"maximum": 10000000, "minimum": 0, "type": "integer"}, "rewards": {"items": {"additionalProperties": false, "properties": {"item": {"minimum": 1, "type": "integer"}, "quantity": {"maximum": 1000000, "minimum": 1, "type": "integer"}}, "required": ["item", "quantity"], "type": "object"}, "maxItems": 16, "type": "array"}}, "required": ["code"], "oneOf": [{"required": ["quota", "rewards"], "not": {"required": ["update_limit"]}}, {"required": ["update_limit", "per_player_limit"], "maxProperties": 3}], "type": "object"}
   },
   "codes.list": {
     "handler": {"read": "codes"},
     "access": "operator",
     "availability": "any",
-    "description": "List issued redemption and inheritance codes with validity and quota.",
-    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"include_names": {"type": "boolean"}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}, "after": {"type": "string", "maxLength": 48}, "query": {"type": "string", "maxLength": 48}}, "required": [], "type": "object"}
+    "description": "列出历史签发码、兑换次数及内置口令。可按口令和可用状态筛选签发记录。",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"status": {"type": "string", "enum": ["active", "expired", "exhausted", "disabled"]}, "include_names": {"type": "boolean"}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}, "after": {"type": "string", "maxLength": 48}, "query": {"type": "string", "maxLength": 48}}, "required": [], "type": "object"}
   },
   "codes.withdraw": {
     "handler": {"write": "codes"},
@@ -592,8 +592,8 @@
     "handler": {"read": "rewards"},
     "access": "operator",
     "availability": "any",
-    "description": "Search the supported mail or redemption reward catalogue.",
-    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"channel": {"enum": ["mail", "codes"], "type": "string"}, "group": {"minLength": 1, "type": "string"}, "offset": {"maximum": 1000000, "minimum": 0, "type": "integer"}, "query": {"minLength": 1, "type": "string"}}, "required": ["channel"], "type": "object"}
+    "description": "按名称、编号和类别查看邮件、兑换、库存或完整物品目录。",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"channel": {"enum": ["mail", "codes", "inventory", "all"], "type": "string"}, "group": {"minLength": 1, "type": "string"}, "offset": {"maximum": 1000000, "minimum": 0, "type": "integer"}, "query": {"minLength": 1, "type": "string"}}, "required": ["channel"], "type": "object"}
   },
   "rules.catalog": {
     "handler": {"read": "configuration"},

@@ -141,7 +141,7 @@ pub(crate) async fn role(tx: &mut Tx<'_>, uid: i64, r: &Value) -> Result<()> {
             continue;
         }
         sqlx::query(
-            "INSERT INTO of_native_code_claim SELECT $1,code FROM of_native_codes WHERE code=$2",
+            "INSERT INTO of_native_code_claim(uid,code) SELECT $1,code FROM of_native_codes WHERE code=$2",
         )
         .bind(uid)
         .bind(str_(code)?)

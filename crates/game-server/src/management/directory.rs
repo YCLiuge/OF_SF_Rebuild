@@ -29,40 +29,15 @@ impl RewardUse {
         }
     }
 }
-// Sorted from the original realm_reward_catalog.catalog(), including the original
-// localized operator labels, groups, per-channel eligibility and per-item limits.
+mod catalog;
+
+// Sorted item IDs, localized names and grant limits come from the stock catalogue.
+// tools/manager_reward_groups.py classifies each row from the client resource tables.
 static REWARDS: LazyLock<Vec<Reward>> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../content/manager-rewards.json"))
         .expect("invalid bundled reward catalogue")
 });
 
-#[derive(Default)]
-struct RewardChannel {
-    all: Vec<usize>,
-    groups: BTreeMap<&'static str, Vec<usize>>,
-}
-
-struct RewardIndex {
-    mail: RewardChannel,
-    codes: RewardChannel,
-    names: Vec<String>,
-}
-
-static REWARD_INDEX: LazyLock<RewardIndex> = LazyLock::new(|| {
-    let mut mail = RewardChannel::default();
-    let mut codes = RewardChannel::default();
-    let mut names = Vec::with_capacity(REWARDS.len());
-    for (index, (_, name, group, mail_max, code_max)) in REWARDS.iter().enumerate() {
-        names.push(crate::accounts::case_fold(name.chars()));
-        for (channel, maximum) in [(&mut mail, mail_max), (&mut codes, code_max)] {
-            if *maximum != 0 {
-                channel.all.push(index);
-                channel.groups.entry(group.as_str()).or_default().push(index);
-            }
-        }
-    }
-    RewardIndex { mail, codes, names }
-});
 pub(super) fn lookup(id: u32) -> Option<&'static Reward> {
     REWARDS
         .binary_search_by_key(&id, |r| r.0)
@@ -305,59 +280,7 @@ pub(super) async fn mutate(db: &PgPool, actor: &str, v: &Value) -> Result<Value,
     Ok(json!({"ok":true,"action":action,"kicked_online":kicked,"delivered_live":delivered}))
 }
 pub(super) fn rewards(v: &Value) -> Result<Value, Fault> {
-    actions::only(v, &["channel", "group", "query", "offset"])?;
-    let channel = actions::text(v, "channel", 10)?;
-    if !matches!(channel, "codes" | "mail") {
-        return Err(Fault::bad());
-    }
-    let raw = v["query"].as_str().unwrap_or("");
-    // The original operator UI uses Python str.strip().casefold() without NFKC.
-    let trimmed = raw.trim_matches(|c: char| c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c));
-    let query = crate::accounts::case_fold(trimmed.chars());
-    let group = v["group"].as_str().unwrap_or("");
-    let offset = v
-        .get("offset")
-        .map_or(Some(0), Value::as_i64)
-        .filter(|n| (0..=1000000).contains(n))
-        .ok_or(Fault::bad())? as usize;
-    if query.len() > 512 || group.len() > 128 {
-        return Err(Fault::bad());
-    }
-    let index = &*REWARD_INDEX;
-    let selected = if channel == "mail" { &index.mail } else { &index.codes };
-    let groups: Vec<_> = selected.groups.keys().collect();
-    let rows = if group.is_empty() {
-        selected.all.as_slice()
-    } else {
-        selected.groups.get(group).map(Vec::as_slice).unwrap_or_default()
-    };
-    let mut items = Vec::new();
-    let usage = if channel == "mail" { RewardUse::Mail } else { RewardUse::Code };
-    let item = |r: &Reward| json!({"id":r.0,"name":r.1,"group":r.2,"maximum":usage.maximum(r)});
-    let total = if query.is_empty() {
-        items.extend(rows.iter().skip(offset).take(24).map(|&i| item(&REWARDS[i])));
-        rows.len()
-    } else if query.bytes().all(|b| b.is_ascii_digit()) {
-        // Preserve the original exact decimal ID match, including leading zeros.
-        let row = query.parse::<u32>().ok().filter(|id| id.to_string() == query)
-            .and_then(lookup).filter(|r| usage.maximum(r) != 0 && (group.is_empty() || group == r.2));
-        if let Some(r) = row.filter(|_| offset == 0) {
-            items.push(item(r));
-        }
-        usize::from(row.is_some())
-    } else {
-        let mut total = 0;
-        for &i in rows {
-            if index.names[i].contains(&query) {
-                if total >= offset && items.len() < 24 {
-                    items.push(item(&REWARDS[i]));
-                }
-                total += 1;
-            }
-        }
-        total
-    };
-    Ok(json!({"items":items,"groups":groups,"total":total,"page_size":24}))
+    catalog::search(v)
 }
 fn world_level(row: &sqlx::postgres::PgRow) -> u32 {
     #[derive(Clone, PartialEq, prost::Message)]
