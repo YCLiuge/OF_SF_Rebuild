@@ -403,8 +403,8 @@ impl Server {
                 )
                 .await
             }
-            // A missing launcher release must never fall through to a same-named Mod manifest.
-            ["", "mod", "v1", "realms", "ofsf", "channels", delivery::LAUNCHER, "current"] => {
+            // Missing Windows releases must not fall through to same-named Mod manifests.
+            ["", "mod", "v1", "realms", "ofsf", "channels", delivery::LAUNCHER | delivery::COMPONENTS, "current"] => {
                 self.header(&mut socket, "404 Not Found", &[], 0).await
             }
             ["", "mod", "v1", "realms", realm, "channels", channel, "current"]

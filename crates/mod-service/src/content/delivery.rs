@@ -1,4 +1,4 @@
-//! An independent signed channel on the existing read-only HTTPS object routes.
+//! Independent signed channels on the existing read-only HTTPS object routes.
 //! No game database, Mod publication scope, or per-player state is involved.
 use super::{
     byte_range, capacity::Capacity, hash_string, read_small, reject_reparse, Artifact, Request,
@@ -18,14 +18,17 @@ use std::{
 };
 use tokio::{io::AsyncWriteExt, net::TcpStream, sync::watch, time::timeout};
 
+mod components;
 mod entry;
 mod launcher;
 
 pub(super) const LAUNCHER: &str = "windows-launcher";
-const CHANNELS: [(&str, &str); 3] = [
+pub(super) const COMPONENTS: &str = "windows-components";
+const CHANNELS: [(&str, &str); 4] = [
     ("android", "ofsf.android.v1"),
     ("windows-taptap", "ofsf.windows.taptap.v1"),
     (LAUNCHER, "ofsf.windows.launcher.v1"),
+    (COMPONENTS, "ofsf.windows.components.v1"),
 ];
 const MAX_MANIFEST: u64 = 512 * 1024;
 const BLOCK: u64 = 8 * 1024 * 1024;
@@ -99,10 +102,11 @@ impl Config {
         if !path.try_exists()? {
             return Ok(None);
         }
-        let limit = if name == LAUNCHER {
+        let single_object = matches!(name, LAUNCHER | COMPONENTS);
+        let limit = if single_object {
             ensure!(
                 fs::symlink_metadata(&path)?.is_file(),
-                "invalid launcher manifest"
+                "invalid {name} manifest"
             );
             launcher::MAX_MANIFEST
         } else {
@@ -118,12 +122,16 @@ impl Config {
         UnparsedPublicKey::new(&RSA_PKCS1_2048_8192_SHA256, key)
             .verify(&payload, &STANDARD.decode(doc.signature)?)
             .map_err(|_| anyhow::anyhow!("invalid game release signature"))?;
-        if name == LAUNCHER {
-            let (sequence, files) = launcher::index(&self.store, &payload, scope, old)?;
-            // A newer publication may have replaced the manifest while we verified the binary.
+        if single_object {
+            let (sequence, files) = if name == COMPONENTS {
+                components::index(&self.store, &payload, scope, old)?
+            } else {
+                launcher::index(&self.store, &payload, scope, old)?
+            };
+            // A newer publication may have replaced the manifest while we verified the object.
             ensure!(
                 read_small(&path, limit)? == bytes,
-                "launcher manifest changed"
+                "{name} manifest changed"
             );
             return Ok(Some(Version {
                 sequence,

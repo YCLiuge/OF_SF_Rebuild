@@ -1,4 +1,4 @@
-//! The launcher channel signs exactly one bounded binary. Keep the two game schemas extensible.
+//! The launcher and its optional runtime pack have separate strict manifests.
 use super::{hash_string, Artifact, Version, BLOCK};
 use anyhow::{ensure, Result};
 use ring::digest::{Context, SHA256};
@@ -22,10 +22,19 @@ struct Manifest {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Binary {
+pub(super) struct Binary {
     sha256: String,
     size: u64,
     chunks: Vec<String>,
+}
+
+impl Binary {
+    pub(super) fn valid(&self, max_size: u64) -> bool {
+        (1..=max_size).contains(&self.size)
+            && hash_string(&self.sha256)
+            && self.chunks.len() as u64 == self.size.div_ceil(BLOCK)
+            && self.chunks.iter().all(|h| hash_string(h))
+    }
 }
 
 fn valid_version(version: &str) -> bool {
@@ -57,24 +66,27 @@ pub(super) fn index(
             && valid_version(&doc.version),
         "invalid Windows launcher manifest"
     );
+    verified(store, doc.launcher, MAX_BINARY, doc.sequence, old)
+}
+
+pub(super) fn verified(
+    store: &Path,
+    binary: Binary,
+    max_size: u64,
+    sequence: u64,
+    old: Option<&Version>,
+) -> Result<(u64, HashMap<String, Artifact>)> {
     ensure!(
-        doc.sequence > old.map_or(0, |v| v.sequence) && doc.sequence < (1 << 53),
-        "stale launcher sequence"
+        sequence > old.map_or(0, |v| v.sequence) && sequence < (1 << 53),
+        "stale Windows release sequence"
     );
-    let binary = doc.launcher;
-    ensure!(
-        (1..=MAX_BINARY).contains(&binary.size)
-            && hash_string(&binary.sha256)
-            && binary.chunks.len() as u64 == binary.size.div_ceil(BLOCK)
-            && binary.chunks.iter().all(|h| hash_string(h)),
-        "invalid launcher object"
-    );
+    ensure!(binary.valid(max_size), "invalid Windows object");
 
     // Check both the resume map and full object once per candidate, never on an HTTP request.
     let path = store.join("objects").join(&binary.sha256);
     ensure!(
         fs::symlink_metadata(&path)?.is_file(),
-        "invalid launcher file"
+        "invalid Windows file"
     );
     let file = Artifact::open(&path, Some(binary.size))?;
     let mut reader = &file.file;
@@ -94,19 +106,31 @@ pub(super) fn index(
         }
         ensure!(
             hex::encode(part.finish()) == expected,
-            "launcher chunk mismatch"
+            "Windows object chunk mismatch"
         );
     }
     ensure!(
         hex::encode(whole.finish()) == binary.sha256,
-        "launcher hash mismatch"
+        "Windows object hash mismatch"
     );
-    Ok((doc.sequence, HashMap::from([(binary.sha256, file)])))
+    Ok((sequence, HashMap::from([(binary.sha256, file)])))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn launcher_limit_stays_at_32_mib() {
+        for (size, valid) in [(32_u64 << 20, true), ((32_u64 << 20) + 1, false)] {
+            let binary = Binary {
+                sha256: "a".repeat(64),
+                size,
+                chunks: vec!["b".repeat(64); size.div_ceil(BLOCK) as usize],
+            };
+            assert_eq!(binary.valid(MAX_BINARY), valid);
+        }
+    }
 
     #[test]
     fn versions_match_the_windows_resource_format() {
