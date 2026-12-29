@@ -10,6 +10,28 @@ export const limits = [
   ['movement','位置每秒同步（次）',1,5]
 ];
 export const address = a => a.ip+':'+a.port;
+export const maxIgnored=128;
+const utf8=new TextEncoder();
+const unsafeName=/[\p{Cc}\p{Cs}<>\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/u;
+const endpoint=/:\/\/|(?:\d{1,3}\.){3}\d{1,3}|::|(?:[\da-f]{1,4}:){2}|:\d{1,5}\b/i;
+
+// Only the part before "&" survives a restart. Never use advertised identities as addresses.
+export function serverName(origin){
+  if(typeof origin!=='string'||origin.length>144||unsafeName.test(origin)||utf8.encode(origin).length>144)return '';
+  const name=origin.split('&',1)[0].trim();
+  return name && utf8.encode(name).length<=96 && !endpoint.test(name)?name:'';
+}
+export function ignoreIssue(names){
+  if(names.length>maxIgnored)return '最多可忽略 '+maxIgnored+' 个服名。';
+  const seen=new Set();
+  for(const name of names){
+    if(!name || serverName(name)!==name)return '请输入完整服名，不能含地址、& 后缀、首尾空格或特殊控制字符，最长 96 字节。';
+    const key=name.toLowerCase();
+    if(seen.has(key))return '名单中已有这个服名，匹配时不区分大小写。';
+    seen.add(key);
+  }
+  return '';
+}
 export const formatScope = p => [
   p.presence && '广场互见',
   p.presence && p.nearby && p.rooms.some(r=>r.dir!=='visible') && '附近文字',
@@ -17,6 +39,8 @@ export const formatScope = p => [
 ].filter(Boolean).join(' · ') || '未选范围';
 
 export function validate(plan, report) {
+  const message=ignoreIssue(plan.ignored??[]);
+  if(message)return {message};
   const names=new Set();
   for (const [index,p] of plan.partners.entries()) {
     const fail=message=>({index,message});
@@ -58,6 +82,9 @@ export function confirmation(plan) {
     p.presence && '广场 '+rows(p.rooms,p.nearby),
     p.world && '世界 '+rows(p.channels,true),
   ].filter(Boolean).join('  ')).join('\n');
+  const mode=plan.mesh?'开启多服互通，已选线路之间可按范围转发访客和文字。不会自动连接发现的地址。':'仅直连已选合作服。';
+  const ignored=plan.ignored?.length?'本服忽略 '+plan.ignored.length+' 个来源。忽略无法阻止对端转发。':'';
   return '确认按以下范围开启互通？编号左侧为本服，右侧为对方。\n\n'+lines+
-    '\n\n互见会共享昵称、基础角色和位置。允许发送的频道还会共享文字。RemoteLink v2 本身不加密，请先核实对方和传输线路。';
+    '\n\n'+mode+ignored+'\n互见会共享昵称、基础角色和位置。允许发送的频道还会共享文字。'+
+    '对端网络可能继续转发这些信息。RemoteLink v2 本身不加密，请先核实对方和传输线路。';
 }

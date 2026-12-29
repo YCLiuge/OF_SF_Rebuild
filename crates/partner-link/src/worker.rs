@@ -1,9 +1,9 @@
 //! Process boundary: a connected ephemeral UDP socket and two bounded pipes.
-//! No database handle, account credentials, HTTP, listen port or peer discovery.
+//! Network discovery only reads topology data. Never dial an advertised IP.
 use crate::{
     ipc::{self, Down, Fault, Item, Start, Up, MAX_BATCH},
     kcp::Session,
-    policy::MAX_PAIRS,
+    policy::{valid_ignored, MAX_PAIRS},
     protocol::{pack, Bridge},
     wire::Packet,
 };
@@ -20,6 +20,28 @@ const LEASE_MS: u64 = 6000;
 const LINK_TIMEOUT: u64 = 9000;
 const SYNC_MS: u64 = 3000;
 const FLUSH_MS: u64 = 40;
+const SUBSCRIPTION_MS: u64 = 200;
+
+#[derive(Default)]
+struct Heartbeats {
+    sent: Vec<u32>,
+    periodic: u64,
+    earliest: u64,
+}
+impl Heartbeats {
+    // Called once after draining a batch of parent frames. A send advertises
+    // only the last occupancy, with at most five state changes per second.
+    fn due(&mut self, now: u64, mesh: bool, occupied: &[u32]) -> bool {
+        if now < self.periodic && (!mesh || now < self.earliest || self.sent == occupied) {
+            return false;
+        }
+        self.sent.clear();
+        self.sent.extend_from_slice(occupied);
+        self.periodic = now + SYNC_MS;
+        self.earliest = now + SUBSCRIPTION_MS;
+        true
+    }
+}
 
 pub fn run() {
     let (tx, rx) = mpsc::sync_channel(8);
@@ -64,10 +86,12 @@ fn serve(rx: &Receiver<Down>, mut up: impl FnMut(&Up) -> io::Result<()>) -> Resu
     let mut session = Session::new(bridge.conv);
     let mut buf = [0; 1600];
     let epoch = Instant::now();
-    let (mut lease, mut retry, mut ping, mut flush, mut window) = (0, 0, 0, 0, 0);
+    let (mut lease, mut retry, mut flush, mut window) = (0, 0, 0, 0);
+    let mut heartbeats = Heartbeats::default();
     let (mut packets, mut messages, mut volume) = (0, 0, 0);
     let mut occupied = vec![];
     let mut items: Vec<Item> = vec![];
+    let mut previous_nodes = None;
     loop {
         let now = epoch.elapsed().as_millis() as u64;
         if now > lease + LEASE_MS {
@@ -93,6 +117,11 @@ fn serve(rx: &Receiver<Down>, mut up: impl FnMut(&Up) -> io::Result<()>) -> Resu
                     }
                     lease = now;
                     occupied = new;
+                    if bridge.start.mesh {
+                        occupied.retain(|ch| bridge.start.rooms.contains(ch));
+                        occupied.sort_unstable();
+                        occupied.dedup();
+                    }
                     if !tx.is_empty() {
                         for msg in bridge.transmit(tx)? {
                             session.queue(&pack(&msg)?)?;
@@ -110,15 +139,32 @@ fn serve(rx: &Receiver<Down>, mut up: impl FnMut(&Up) -> io::Result<()>) -> Resu
                 retry = now + 2000;
             }
         } else {
-            if now >= ping {
+            if heartbeats.due(now, bridge.start.mesh, &occupied) {
                 session.queue(&pack(&bridge.heartbeat(&occupied))?)?;
-                ping = now + SYNC_MS;
             }
             for k in session.poll(now)? {
                 send_kcp(&socket, bridge.conv, k)?
             }
         }
+        let (nodes, resync) = bridge.maintain(now, &mut items);
+        if let Some(nodes) = nodes {
+            if previous_nodes.as_ref() != Some(&nodes) {
+                up(&Up::Nodes(nodes.clone())).map_err(|_| Fault::Worker)?;
+                previous_nodes = Some(nodes);
+            }
+        }
+        if resync {
+            session.queue(&pack(&bridge.refresh())?)?;
+        }
         if now >= flush || items.len() >= MAX_BATCH / 2 {
+            while items.len() > MAX_BATCH {
+                let part = items.drain(..MAX_BATCH).collect();
+                up(&Up::Frame {
+                    items: part,
+                    filtered: 0,
+                })
+                .map_err(|_| Fault::Worker)?;
+            }
             if !items.is_empty() || bridge.filtered > 0 {
                 let frame = Up::Frame {
                     items: std::mem::take(&mut items),
@@ -191,6 +237,9 @@ fn validate(start: &Start) -> Result<()> {
     if start.rooms.len() > MAX_PAIRS
         || start.channels.len() > MAX_PAIRS
         || start.expected_prefix.len() > 64
+        || !valid_ignored(&start.ignored)
+        || (!start.site.is_empty()
+            && (start.site.len() != 16 || !start.site.bytes().all(|b| b.is_ascii_hexdigit())))
         || start.target.port < 1024
         || start.target.ip.is_unspecified()
         || start.target.ip.is_multicast()
@@ -199,4 +248,21 @@ fn validate(start: &Start) -> Result<()> {
         return Err(Fault::Worker);
     }
     Ok(())
+}
+
+#[test]
+fn mesh_coalesces_subscription_changes_without_delaying_periodic_heartbeats() {
+    let mut clock = Heartbeats::default();
+    assert!(clock.due(0, true, &[]));
+    assert!(!clock.due(20, true, &[1]));
+    assert!(!clock.due(50, true, &[1, 2]));
+    assert!(clock.due(SUBSCRIPTION_MS, true, &[2]));
+    assert!(!clock.due(400, true, &[2]));
+    assert!(clock.due(401, true, &[]));
+    assert!(!clock.due(400 + SYNC_MS, true, &[]));
+    assert!(clock.due(401 + SYNC_MS, true, &[]));
+    let mut direct = Heartbeats::default();
+    assert!(direct.due(0, false, &[]));
+    assert!(!direct.due(500, false, &[1]));
+    assert!(direct.due(SYNC_MS, false, &[1]));
 }

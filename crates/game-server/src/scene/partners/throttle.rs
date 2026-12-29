@@ -37,7 +37,12 @@ impl Throttle {
             return false;
         }
         if self.actors.len() >= MAX_IDS && !self.actors.contains_key(&t.id) {
-            return false;
+            // A departed speaker no longer needs a slot once both limits expire.
+            self.actors
+                .retain(|_, a| a.next > now || now.saturating_sub(a.last) < 20_000);
+            if self.actors.len() >= MAX_IDS {
+                return false;
+            }
         }
         let a = self.actors.entry(t.id).or_default();
         let step = u64::from(limits.interval_ms);
@@ -97,5 +102,22 @@ mod tests {
         assert!(p.admit(&limits, &msg, 1500));
         msg.id = 1;
         assert!(p.admit(&limits, &msg, 20501));
+    }
+    #[test]
+    fn expired_speakers_do_not_lock_the_channel() {
+        let mut t = Throttle::default();
+        for id in 1..=MAX_IDS as u32 {
+            t.actors.insert(id, Pace::default());
+        }
+        let fresh = Text {
+            id: 2000,
+            name: "guest".into(),
+            world: true,
+            channel: 1,
+            body: "hi".into(),
+        };
+        assert!(!t.admit(&Limits::default(), &fresh, 1));
+        assert!(t.admit(&Limits::default(), &fresh, 20_001));
+        assert_eq!(t.actors.len(), 1);
     }
 }

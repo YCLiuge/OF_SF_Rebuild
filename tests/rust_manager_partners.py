@@ -1,4 +1,4 @@
-"""Offline Manager acceptance: temporary DB, test-only addresses, all switches closed."""
+"""Offline Manager acceptance with a temporary DB and the master switch kept off."""
 from argparse import ArgumentParser
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
@@ -6,8 +6,11 @@ from copy import deepcopy
 import json
 import os
 from pathlib import Path
+from subprocess import Popen
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
+
+from websocket import WebSocketTimeoutException
 
 from rust_manager_sakura import Realm
 from rust_manager_mod_browser import ROOT, isolated_postgres, edge_page, wait
@@ -39,8 +42,9 @@ def permissions(a):
     data=a.call(reader, READ)
     assert data['available'], data
     assert data['registry']==fixtures()
-    assert all(st['state']=='off' for st in data['status'])
-    assert not data['plan']['enabled']
+    assert all(st['state']=='off' and st['nodes']==[] and not st['standby']
+               and st['relayed']==st['relay_chat']==0 for st in data['status'])
+    assert not data['plan']['enabled'] and not data['plan']['mesh'] and data['plan']['ignored']==[]
     for p in data['plan']['partners']:
         assert not p['enabled'] and p['nearby'] and p['presence'] and p['world']
         assert p['rooms']==p['channels']==[dict(local=1,peer=1,dir='both')]
@@ -63,8 +67,14 @@ def permissions(a):
         elif case=='owner':
             first['rooms'][0]['local']=1000001
         a.call(editor,EDIT,bad,400,err)
+    for names in (['East','east'], ['East&session'], [' east'], ['<x>'], ['East\u202e'],
+                  ['服'*33], [str(n) for n in range(129)]):
+        bad=deepcopy(body)
+        bad['plan'].update(mesh=True,ignored=names)
+        a.call(editor,EDIT,bad,400,'partner_ignore')
     assert a.call(editor,READ)['revision']==data['revision']
     # Never enable the master switch in this test.
+    body['plan'].update(mesh=True,ignored=['临时服'])
     second=body['plan']['partners'][1]
     second.update(enabled=True,address=fixtures()[1]['addresses'][1])
     second['channels'][0].update(peer=4,dir='receive')
@@ -77,10 +87,104 @@ def permissions(a):
     stopped=a.call(editor,EDIT,dict(action='disconnect'))
     assert not any(p['enabled'] for p in stopped['plan']['partners'])
     assert not stopped['plan']['enabled']
+    assert stopped['plan']['mesh'] and stopped['plan']['ignored']==['临时服']
     logs=a.query("SELECT detail FROM of_native_management_audit WHERE operation='partners.manage' ORDER BY seq")
     assert [json.loads(item)['action'] for item in logs]==['save','disconnect']
     assert '192.0.2.' not in str(logs)
-    print('PASS scopes, owner delegation, foreign targets, concurrent edits, emergency cutoff and audit',flush=True)
+    print('PASS scopes, owner delegation, foreign targets, mesh settings, ignore rules, concurrent edits, cutoff and audit',flush=True)
+
+
+def offline_nodes(page):
+    # Only decorate reads from the local test Manager. Block activation even if the
+    # browser stops honouring the cancelled confirmation in a future change.
+    def node(origin,hops,confirmed=True,ignored=False,visitors=0,dropped=0):
+        return dict(origin=origin,hops=hops,confirmed=confirmed,ignored=ignored,
+                    visitors=visitors,dropped=dropped)
+    nodes=[node('Aurora&restart',1),node('North&restart',2,visitors=7,dropped=9),
+           node('临时服&restart',3,False,True),node('x'*96+'&restart',3,False),
+           node('192.0.2.91:11000&restart',1),node('<b data-injected>伪装</b>',2)]
+    page.js("""(()=>{
+        const localFetch=window.fetch.bind(window);
+        window.pairProbe={reads:0,activations:0,nodes:"""+json.dumps(nodes)+"""};
+        window.fetch=async(path,init)=>{
+            if(path==='/admin/v1/operations/partners.manage' && JSON.parse(init.body).plan?.enabled){
+                pairProbe.activations++;
+                throw Error('offline fixture');
+            }
+            const response=await localFetch(path,init);
+            if(path!=='/admin/v1/operations/partners.view'||!response.ok)return response;
+            const body=await response.json();
+            Object.assign(body.result.status[0],{nodes:[pairProbe.nodes[0]],standby:true});
+            Object.assign(body.result.status[1],{nodes:pairProbe.nodes,relayed:3,relay_chat:21});
+            pairProbe.reads++;
+            return Response.json(body);
+        };
+    })()""")
+
+
+def node_controls(page):
+    js=page.js
+    def refresh():
+        previous=js("pairProbe.reads")
+        page.click('.wb-header button','刷新')
+        wait(lambda:js("pairProbe.reads")>previous and js("!document.querySelector('.wb-header button').disabled"))
+
+    def type_name(value):
+        js("""(value=>{
+            const entry=document.querySelector('.pair-ignore-entry input');
+            entry.value=value;entry.dispatchEvent(new Event('input',{bubbles:true}));
+        })("""+json.dumps(value)+")")
+
+    def names():
+        return js("Array.from(document.querySelectorAll('.pair-ignore-name bdi'),n=>n.textContent)")
+
+    # A clean poll must not detach the current line's input handlers from the draft.
+    refresh()
+    page.click('.pair-scope button','＋ 添加线路')
+    assert js("document.querySelectorAll('.pair-scope .pair-map input').length===6")
+    assert js("""(()=>{
+        const section=document.querySelector('.pair-nodes'),text=section.innerText;
+        return section.querySelectorAll('.pair-node').length===6 &&
+          !section.querySelector('.pair-warning') && section.childNodes.length===section.children.length &&
+          ['North','2 跳','已确认','待确认','已忽略','访客 7 人','已丢弃 9 条',
+           '转发访客 3 人','已转发文字 21 条'].every(t=>text.includes(t)) &&
+          !text.includes('restart')&&!text.includes('192.0.2.')&&!section.querySelector('[data-injected]') &&
+          !section.querySelector('.pair-node:nth-child(n+5) button');
+    })()""")
+    assert names()==['临时服']
+    page.click('.pair-ignore-name button')
+    assert names()==[]
+    page.click('.pair-network .pair-toggle input')
+    assert js("!document.querySelector('.pair-network .pair-toggle input').checked")
+    type_name('South')
+    refresh()
+    assert js("""!document.querySelector('.pair-network .pair-toggle input').checked &&
+        document.querySelector('.pair-ignore-entry input').value==='South'""")
+    assert names()==[]
+    page.click('.pair-ignore-entry button')
+    assert names()==['South']
+    for invalid in ('south','South&session','服'*33,'<b>','192.0.2.44:11000'):
+        type_name(invalid)
+        page.click('.pair-ignore-entry button')
+        assert js("!document.querySelector('.pair-ignore [role=alert]').hidden") and names()==['South']
+    type_name('')
+    page.click('.pair-network .pair-toggle input')
+    page.click('.pair-node:nth-child(2) button','忽略')
+    assert names()==['South','North']
+    assert js("document.querySelector('.pair-node:nth-child(2) button').disabled")
+    page.click('.pair-node:nth-child(4) button','忽略')
+    assert names()[-1]=='x'*96
+    for width in (390,320):
+        page.viewport(width,844)
+        page.fits('long server names '+str(width))
+        assert js("""Array.from(document.querySelectorAll('.pair-ignore-list,.pair-node-list'))
+            .every(el=>el.scrollWidth<=el.clientWidth+1)""")
+        if width==320:
+            js("document.querySelector('.pair-nodes').scrollIntoView({block:'center'})")
+            page.screenshot('partners-nodes-320')
+    page.viewport(1366,960)
+    page.click('.pair-ignore-name:last-child button')
+    assert names()==['South','North']
 
 
 def browser(a,page):
@@ -94,9 +198,13 @@ def browser(a,page):
             page.click('#operations [data-nav=partners]')
         page.route('partners')
         wait(lambda:js("document.querySelectorAll('.pair-choice').length===2"))
+    offline_nodes(page)
     page.viewport(1440,900)
     login('readers')
     assert js("document.querySelector('.pair-editor').disabled && !document.querySelector('.pair-actions')")
+    assert js("""document.querySelector('.pair-network .pair-toggle input').disabled &&
+        !document.querySelector('.pair-network button,.pair-ignore-entry,.pair-node button') &&
+        document.querySelector('.pair-nodes').textContent.includes('去重待命')""")
     page.click('#logout')
     wait(lambda:js("document.getElementById('workspace').hidden"))
     login('editor')
@@ -111,20 +219,23 @@ def browser(a,page):
     page.viewport(1366,960)
     js("document.documentElement.dataset.theme='dark'")
     page.click('[data-partner-index="1"]')
+    js("document.querySelector('.pair-nodes').scrollIntoView({block:'center'})")
     page.screenshot('partners-dark')
-    page.click('.pair-scope button','＋ 添加线路')
-    assert js("document.querySelectorAll('.pair-scope .pair-map input').length===6")
+    node_controls(page)
     page.click('.pair-editor .panel-head input')
     page.click('.pair-summary input')
     js("window.confirm=(s)=>{window.confirmation=s;return false}")
     page.click('.pair-actions .solid-btn')
-    assert js("window.confirmation.includes('192.0.2.3') && window.confirmation.includes('文字')")
+    assert js("""['192.0.2.3','文字','多服互通','不会自动连接','对端网络','忽略 2 个来源']
+        .every(s=>window.confirmation.includes(s)) && pairProbe.activations===0""")
     assert not a.call(a.root,READ)['plan']['enabled']
     page.click('.pair-summary input')
     page.click('.pair-actions .solid-btn')
     wait(lambda:js("document.querySelector('.pair-message').textContent.includes('范围已保存')"))
     conf=a.call(a.root,READ)
     assert not conf['plan']['enabled'] and conf['plan']['partners'][1]['enabled']
+    assert conf['plan']['mesh'] and conf['plan']['ignored']==['South','North']
+    assert all(st['state']=='off' and not st['nodes'] for st in conf['status'])
     assert len(conf['plan']['partners'][1]['rooms'])==2
     page.click('.pair-limits summary')
     js("""const el=document.querySelector('.pair-limits input');el.value='650';
@@ -132,8 +243,26 @@ def browser(a,page):
     a.call(a.root,EDIT,dict(action='disconnect'))
     page.click('.wb-header button','刷新')
     wait(lambda:js("document.querySelector('.pair-actions .solid-btn').disabled && document.querySelector('.pair-message').textContent.includes('草稿')"))
-    assert js("document.querySelector('.pair-limits input').value==='650'")
-    print('PASS real Manager browser, two roles, mobile layout, cancel activation, draft conflict',flush=True)
+    assert js("document.querySelector('.pair-limits input').value==='650' && pairProbe.activations===0")
+    print('PASS Manager roles, mobile layout, offline nodes, ignore edits, cancel activation, draft conflict',flush=True)
+
+
+def open_manager(stack,port,screenshots):
+    origin=f'http://127.0.0.1:{port}/admin/'
+    try:
+        return stack.enter_context(edge_page(origin,screenshots))
+    except WebSocketTimeoutException:
+        # Retry only the initial renderer handshake. Keep the shared helper's fresh
+        # profile, loopback-only debugging and blocked external name resolution.
+        chrome=Path(os.environ['ProgramFiles'])/'Google/Chrome/Application/chrome.exe'
+        if not chrome.is_file():
+            raise
+        print('Edge renderer did not respond, retrying with local headless Chrome',flush=True)
+        def launch(command,**options):
+            assert Path(command[0]).name.lower()=='msedge.exe'
+            return Popen([chrome,*command[1:]],**options)
+        with patch('rust_manager_mod_browser.subprocess.Popen',launch):
+            return stack.enter_context(edge_page(origin,screenshots))
 
 
 def main(args):
@@ -146,8 +275,7 @@ def main(args):
             a=Realm(stack,args,temp/'realm',21500)
         permissions(a)
         if not args.api_only:
-            page=stack.enter_context(edge_page(f'http://127.0.0.1:{a.port}/admin/',args.screenshots))
-            browser(a,page)
+            browser(a,open_manager(stack,a.port,args.screenshots))
 
 
 if __name__=='__main__':

@@ -11,6 +11,27 @@ pub const MAX_PARTNERS: usize = 8;
 pub const MAX_PAIRS: usize = 32;
 pub const MAX_VISITORS: usize = 256;
 pub const MAX_IDS: usize = 1024;
+pub const MAX_NODES: usize = 128;
+pub const MAX_IGNORED: usize = 128;
+
+/// The part before '&' survives a RemoteLink restart. Match whole names,
+/// never a prefix ("East" must not match "East2").
+pub fn server_name(origin: &str) -> &str {
+    origin.split('&').next().unwrap_or_default().trim()
+}
+pub fn valid_origin(origin: &str) -> bool {
+    let name = server_name(origin);
+    !name.is_empty() && name.len() <= 96 && origin.len() <= 144
+        && !origin.chars().any(|c| c.is_control() || matches!(c,
+            '<'|'>'|'\u{061c}'|'\u{200b}'..='\u{200f}'|'\u{2028}'..='\u{202e}'|'\u{2060}'..='\u{206f}'|'\u{feff}'))
+}
+pub fn valid_ignored(names: &[String]) -> bool {
+    let mut seen = HashSet::new();
+    names.len() <= MAX_IGNORED
+        && names
+            .iter()
+            .all(|s| valid_origin(s) && server_name(s) == s && seen.insert(s.to_lowercase()))
+}
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "snake_case")]
@@ -163,6 +184,10 @@ pub struct Settings {
 #[serde(deny_unknown_fields)]
 pub struct Plan {
     pub enabled: bool,
+    #[serde(default)]
+    pub mesh: bool,
+    #[serde(default)]
+    pub ignored: Vec<String>,
     pub partners: Vec<Settings>,
 }
 
@@ -175,6 +200,8 @@ impl Plan {
         }];
         Self {
             enabled: false,
+            mesh: false,
+            ignored: Vec::new(),
             partners: registry
                 .iter()
                 .map(|e| Settings {
@@ -201,6 +228,9 @@ impl Plan {
     ) -> Result<(), &'static str> {
         if !validate_registry(registry) || self.partners.len() != registry.len() {
             return Err("partner_registry");
+        }
+        if !valid_ignored(&self.ignored) {
+            return Err("partner_ignore");
         }
         if self.enabled && !self.partners.iter().any(|p| p.enabled) {
             return Err("partner_none");
@@ -360,6 +390,22 @@ mod tests {
         let mut b = list();
         b[0].addresses[0].ip = Ipv4Addr::LOCALHOST;
         assert!(!validate_registry(&b));
+    }
+    #[test]
+    fn names_are_literals_and_old_plans_remain_closed() {
+        let old: Plan = serde_json::from_str(r#"{"enabled":false,"partners":[]}"#).unwrap();
+        assert!(!old.mesh && old.ignored.is_empty());
+        let mut plan = Plan::closed(&list());
+        plan.ignored = vec!["BEEf".into(), "测试服".into()];
+        assert!(plan.validate(&list(), (1, 5), (1, 5)).is_ok());
+        for name in ["", "beEF", "other&42", " xx", "xx\n", "<x>", "xx\u{202e}"] {
+            plan.ignored.push(name.to_string());
+            assert_eq!(
+                plan.validate(&list(), (1, 5), (1, 5)),
+                Err("partner_ignore")
+            );
+            plan.ignored.pop();
+        }
     }
     #[test]
     fn separate_scopes() {

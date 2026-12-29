@@ -1,10 +1,10 @@
 //! One supervised process per explicitly enabled neighbour. Retry transport
 //! errors with backoff; a policy error requires an explicit operator action.
-use super::{projection::Projection, Control, Slot, Status};
+use super::{mesh, projection::Projection, Control, Slot, Status};
 use crate::scene::{self, Scene};
 use of_partner_link::{
     ipc::{self, Down, Fault, Start, Up, MAX_BATCH, MAX_IPC},
-    policy::Settings,
+    policy::{self, Settings},
 };
 use std::{process::Stdio, sync::Arc, time::Duration};
 use tokio::{
@@ -51,6 +51,11 @@ pub(super) async fn supervise(
             _=desired.changed()=>None,
             e=connect(&scene,&control,&slot,&settings,&mut projection,&mut state)=>Some(e),
         };
+        control
+            .board
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(slot.index);
         // The old worker has been dropped and killed. The counterpart expires
         // its previous direct neighbour after nine seconds. Do not overlap.
         cooldown = Instant::now() + Duration::from_secs(12);
@@ -69,6 +74,9 @@ pub(super) async fn supervise(
         state.fault = Some(reason);
         state.visitors = 0;
         state.local = 0;
+        state.nodes.clear();
+        state.standby = false;
+        state.relayed = 0;
         if state.state == "online" && scene::millis() - state.since > 60_000 {
             retry = 0
         }
@@ -124,6 +132,22 @@ impl Drop for Reader {
         self.0.abort()
     }
 }
+fn valid_nodes(nodes: &[ipc::Node], ignored: &[String]) -> bool {
+    let mut seen = std::collections::HashSet::new();
+    !nodes.is_empty()
+        && nodes.len() <= policy::MAX_NODES
+        && nodes.iter().enumerate().all(|(i, n)| {
+            let name = policy::server_name(&n.origin).to_lowercase();
+            policy::valid_origin(&n.origin)
+                && seen.insert(&n.origin)
+                && (if i == 0 {
+                    n.hops == 1 && n.confirmed
+                } else {
+                    (2..=policy::MAX_NODES + 1).contains(&(n.hops as usize))
+                })
+                && ignored.iter().any(|s| s.to_lowercase() == name) == n.ignored
+        })
+}
 async fn connect(
     scene: &Scene,
     c: &Control,
@@ -160,7 +184,15 @@ async fn connect(
     };
     let (tx, mut rx) = mpsc::channel(16);
     let _reader = Reader(tokio::spawn(listen(r, tx)));
+    let plan = c.snapshot().plan;
+    let multi = plan.mesh && plan.partners.iter().filter(|p| p.enabled).count() > 1;
+    if multi {
+        p.enable_transit();
+    }
     let start = Start {
+        mesh: plan.mesh,
+        ignored: plan.ignored.clone(),
+        site: c.site.clone(),
         target: settings.address.clone(),
         expected_prefix: c.registry[slot.index].prefix.clone(),
         rooms: settings
@@ -194,14 +226,23 @@ async fn connect(
                     let (scene_limits,world_limits)=super::bounds();
                     let revision={
                         let current=c.current.read().unwrap_or_else(|e|e.into_inner());
-                        if !current.plan.enabled || current.plan.partners.get(slot.index)!=Some(settings)
+                        if !current.plan.enabled || current.plan.mesh!=plan.mesh || current.plan.ignored!=plan.ignored
+                            || current.plan.partners.get(slot.index)!=Some(settings)
                             || current.plan.validate(&c.registry,scene_limits,world_limits).is_err(){
                             return Err(Fault::Suppressed)
                         }
                         current.revision
                     };
                     let (occupied,mut items)=if let Some(ch)=chat.as_mut(){
-                        let (occupied,mut items)=p.tick(scene,state)?;
+                        let mut batch=if multi {
+                            let (actors,messages)=p.offer();
+                            if now<3000 {
+                                mesh::Batch{standby:true,..Default::default()}
+                            } else {
+                                c.board.lock().unwrap_or_else(|e|e.into_inner()).exchange(slot.index,actors,messages)
+                            }
+                        } else {mesh::Batch::default()};
+                        let (occupied,mut items)=if multi {p.routed_tick(scene,state,&batch)?} else {p.tick(scene,state)?};
                         let ch:&mut tokio::sync::broadcast::Receiver<super::Chat>=ch;
                         for _ in 0..64{
                             if items.len()>=MAX_BATCH{break}
@@ -214,6 +255,7 @@ async fn connect(
                                 Err(_)=>break,
                             }
                         }
+                        if multi {p.transit_chat(std::mem::take(&mut batch.chat),&mut items,now,state);}
                         (occupied,items)
                     }else{(vec![],vec![])};
                     state.sent+=items.len() as u64;
@@ -226,6 +268,12 @@ async fn connect(
                             state.state="online";state.since=scene::millis();state.remote=name;
                             chat=Some(c.chat.subscribe());
                             slot.set(state.clone());
+                        }
+                        Up::Nodes(nodes) if chat.is_some() && plan.mesh && valid_nodes(&nodes,&plan.ignored)=>{
+                            if multi {
+                                c.board.lock().unwrap_or_else(|e|e.into_inner()).update(slot.index,&nodes);
+                            }
+                            state.nodes=nodes;
                         }
                         Up::Refresh if chat.is_some()=>p.refresh(),
                         Up::Frame{items,filtered}=>{

@@ -82,6 +82,7 @@ async fn commit(db: &PgPool, actor: &str, c: Arc<Control>, edit: Edit) -> Result
     let mut stored = next.plan.clone();
     stored.enabled = false;
     let detail = json!({"action":action,"enabled":next.plan.enabled,"from":next.revision,
+        "mesh":next.plan.mesh,"ignored":next.plan.ignored,
         "links":next.plan.partners.iter().map(|p|json!({"id":p.id,"enabled":p.enabled,"protocol":p.protocol,
         "room":p.presence,"nearby":p.nearby,"world":p.world,"rooms":p.rooms,"channels":p.channels,
         "limits":p.limits})).collect::<Vec<_>>()});

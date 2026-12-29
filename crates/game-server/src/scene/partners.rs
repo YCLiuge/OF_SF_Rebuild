@@ -1,5 +1,6 @@
-//! Outbound, two-party RemoteLink v2 extension. The host owns policy and
+//! Outbound RemoteLink v2 extension with opt-in multi-network projection. The host owns policy and
 //! projections; the optional worker has no account or game socket access.
+mod mesh;
 mod process;
 mod projection;
 #[cfg(test)]
@@ -9,7 +10,7 @@ mod throttle;
 use super::{store::Stream, Peer, Scene};
 use crate::runtime::Runtime;
 use of_partner_link::{
-    ipc::Fault,
+    ipc::{Fault, Node},
     policy::{self, Endpoint, Plan, Settings, PLAZA},
 };
 use serde::Serialize;
@@ -57,6 +58,8 @@ pub(crate) struct Control {
     current: RwLock<Config>,
     slots: Vec<Arc<Slot>>,
     chat: broadcast::Sender<Chat>,
+    site: String,
+    board: std::sync::Mutex<mesh::Board>,
 }
 #[derive(Default, Clone, Serialize)]
 struct Status {
@@ -71,6 +74,10 @@ struct Status {
     received: u64,
     filtered: u64,
     pressure: u64,
+    nodes: Vec<Node>,
+    standby: bool,
+    relayed: usize,
+    relay_chat: u64,
 }
 impl Status {
     fn new(state: &'static str) -> Self {
@@ -172,11 +179,17 @@ impl Control {
     }
     pub(crate) fn apply(&self, next: Config) {
         let mut state = self.current.write().unwrap_or_else(|e| e.into_inner());
+        let reconfigure = (state.plan.mesh || next.plan.mesh) && state.plan != next.plan
+            || state.plan.ignored != next.plan.ignored;
+        if reconfigure {
+            *self.board.lock().unwrap_or_else(|e| e.into_inner()) = mesh::Board::default();
+        }
         for (slot, p) in self.slots.iter().zip(&next.plan.partners) {
             let wanted = (next.plan.enabled && p.enabled).then(|| p.clone());
             // Unchanged neighbours stay connected. An explicit save can rearm
             // a stopped link after its topology was corrected.
-            let restart = slot.status.read().unwrap_or_else(|e| e.into_inner()).state == "blocked";
+            let restart = reconfigure
+                || slot.status.read().unwrap_or_else(|e| e.into_inner()).state == "blocked";
             slot.desired.send_if_modified(|prior| {
                 if *prior == wanted && !restart {
                     return false;
@@ -279,6 +292,8 @@ async fn load(rt: &Runtime) -> Result<Control, &'static str> {
         digest,
         slots,
         chat: broadcast::channel(128).0,
+        site: format!("{:016x}", rand::random::<u64>()),
+        board: Default::default(),
         update: Default::default(),
     })
 }

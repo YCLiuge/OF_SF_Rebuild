@@ -1,13 +1,14 @@
-//! Reduced, single-neighbour RemoteLink v2. In particular, this worker is never
-//! a route to a second server. Only this instance's fresh heartbeat opens a link.
+//! Pinned UDP neighbour, with optional name-based v2 multi-hop delivery.
+//! All items passed to the game are reconstructed from the public fields.
 use crate::{
-    ipc::{Avatar, Fault, Item, Pose, Start, Text, Up, MAX_BATCH},
-    policy::{nickname, plain_text, MAX_IDS, PLAZA},
+    graph::Graph,
+    ipc::{Avatar, Fault, Item, Node, Pose, Start, Text, Up, MAX_BATCH, TRANSIT_BASE, TRANSIT_BIT},
+    policy::{nickname, plain_text, server_name, valid_origin, MAX_IDS, MAX_VISITORS, PLAZA},
     wire::*,
 };
 use prost::Message;
 use std::{
-    collections::{BTreeMap, HashMap, HashSet, VecDeque},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -75,10 +76,55 @@ impl Seen {
 #[derive(Default)]
 struct Entry {
     version: u64,
+    origin: String,
+    raw: u32,
     // Use the live directory's display name. Chats cannot override that name.
     name: Option<String>,
     actor: Option<Avatar>,
 }
+
+// Offline and out-of-scope reports still order older arrivals, but must not
+// occupy live directory slots. An alias can be restored only for its owner.
+const RETIRED_LIMIT: usize = MAX_IDS * 4;
+type Identity = (String, u32);
+#[derive(Default, Clone, Copy)]
+struct Retired {
+    version: u64,
+    alias: Option<u32>,
+    sequence: u64,
+}
+#[derive(Default)]
+struct History {
+    latest: HashMap<Identity, Retired>,
+    order: BTreeMap<u64, Identity>,
+    serial: u64,
+}
+impl History {
+    fn remove(&mut self, key: &Identity) -> Option<Retired> {
+        let entry = self.latest.remove(key)?;
+        self.order.remove(&entry.sequence);
+        Some(entry)
+    }
+    fn record(&mut self, key: Identity, version: u64, alias: Option<u32>) {
+        let prior = self.remove(&key);
+        if self.latest.len() >= RETIRED_LIMIT {
+            if let Some((_, oldest)) = self.order.pop_first() {
+                self.latest.remove(&oldest);
+            }
+        }
+        self.serial += 1;
+        self.order.insert(self.serial, key.clone());
+        self.latest.insert(
+            key,
+            Retired {
+                version,
+                alias: alias.or_else(|| prior.and_then(|v| v.alias)),
+                sequence: self.serial,
+            },
+        );
+    }
+}
+
 pub(super) struct Bridge {
     pub start: Start,
     pub conv: u32,
@@ -94,15 +140,41 @@ pub(super) struct Bridge {
     sent_version: u64,
     seen: Seen,
     directory: HashMap<u32, Entry>,
+    graph: Graph,
+    // Directory IDs are scoped to a server instance, not globally unique.
+    aliases: HashMap<String, HashMap<u32, u32>>,
+    retired: History,
+    visible: HashSet<u32>,
+    waiting: BTreeSet<u32>,
+    missed: bool,
+    next_id: u32,
+    next_report: u64,
+    next_sync: u64,
+    needs_sync: bool,
     pub filtered: u32,
 }
 impl Bridge {
     pub fn new(start: Start) -> Self {
         let instance = nonce();
+        let tag = if start.site.is_empty() {
+            instance[..8].to_owned()
+        } else {
+            format!("{}-{}", start.site, &instance[..8])
+        };
         Self {
+            graph: Graph::new(&start.site, &start.ignored),
+            aliases: HashMap::new(),
+            retired: History::default(),
+            visible: HashSet::new(),
+            waiting: BTreeSet::new(),
+            missed: false,
+            next_id: 1,
+            next_report: 0,
+            next_sync: 0,
+            needs_sync: false,
             start,
             conv: rand::random::<u32>().max(1),
-            me: format!("Rota&{}&{}", &instance[..8], timestamp() / 1_000_000_000),
+            me: format!("Rota&{}&{}", tag, timestamp() / 1_000_000_000),
             instance,
             remote: String::new(),
             accepted: false,
@@ -141,7 +213,8 @@ impl Bridge {
         if h.protocol_version != 2 || !matches!(h.kind, 1 | 4) {
             return Err(Fault::Protocol);
         }
-        if h.server_name.is_empty()
+        if !valid_origin(&h.server_name)
+            || self.graph.local(&h.server_name)
             || h.server_name.len() > 144
             || h.server_name == self.me
             || h.server_name.chars().any(char::is_control)
@@ -182,7 +255,7 @@ impl Bridge {
             self.sent_version = timestamp().max(self.sent_version + 1);
             msg.state_version = self.sent_version;
         }
-        if kind == DATA {
+        if kind == DATA && !self.start.mesh {
             msg.relay_to.push(self.remote.clone())
         }
         msg
@@ -200,6 +273,128 @@ impl Bridge {
         self.envelope(SERVERS)
     }
 
+    fn withdraw(&mut self, out: &mut Vec<Item>) {
+        if !self.graph.changed {
+            return;
+        }
+        self.graph.changed = false;
+        let gone: Vec<_> = self
+            .directory
+            .values()
+            .filter(|e| !self.graph.permit(&e.origin))
+            .map(|e| ((e.origin.clone(), e.raw), e.version))
+            .collect();
+        for (key, version) in gone {
+            self.retire(key, version, out);
+        }
+        // Do not promote another actor from a path being withdrawn.
+        self.promote(out);
+        // Directory frames may precede the matching heartbeat. Request a
+        // coalesced resync, not one request per discovery or per actor.
+        self.needs_sync = true;
+    }
+    pub fn maintain(&mut self, now: u64, out: &mut Vec<Item>) -> (Option<Vec<Node>>, bool) {
+        if !self.start.mesh || self.last_beat.is_none() {
+            return (None, false);
+        }
+        self.graph.expire(&self.remote, now);
+        self.withdraw(out);
+        let sync = self.needs_sync && now >= self.next_sync;
+        if sync {
+            self.needs_sync = false;
+            self.next_sync = now + 5000;
+        }
+        let nodes = if now >= self.next_report {
+            self.next_report = now + 1000;
+            let mut nodes = self.graph.status();
+            let mut counts = HashMap::new();
+            for entry in self.visible.iter().filter_map(|id| self.directory.get(id)) {
+                *counts.entry(entry.origin.as_str()).or_insert(0u16) += 1;
+            }
+            for node in &mut nodes {
+                node.visitors = counts
+                    .get(node.origin.as_str())
+                    .copied()
+                    .unwrap_or_default();
+            }
+            Some(nodes)
+        } else {
+            None
+        };
+        (nodes, sync)
+    }
+    fn known_id(&self, origin: &str, raw: u32) -> Option<u32> {
+        if !self.start.mesh {
+            return Some(raw);
+        }
+        self.aliases.get(origin)?.get(&raw).copied()
+    }
+    fn assign(&mut self, key: &Identity) -> Option<u32> {
+        let (origin, raw) = key;
+        if let Some(id) = self.known_id(origin, *raw) {
+            self.retired.remove(key);
+            return Some(id);
+        }
+        // The limit applies to concurrent entries. A queued IPC frame may
+        // still refer to a retired alias, so never give it to a different UID.
+        let id = if let Some(id) = self.retired.remove(key).and_then(|r| r.alias) {
+            id
+        } else {
+            if self.next_id >= TRANSIT_BIT {
+                return None;
+            }
+            let id = self.next_id;
+            self.next_id += 1;
+            if origin.starts_with("Rota&") && *raw >= TRANSIT_BASE {
+                id | TRANSIT_BIT
+            } else {
+                id
+            }
+        };
+        self.aliases
+            .entry(origin.clone())
+            .or_default()
+            .insert(*raw, id);
+        Some(id)
+    }
+
+    fn hide(&mut self, id: u32, out: &mut Vec<Item>) {
+        self.waiting.remove(&id);
+        if self.visible.remove(&id) {
+            out.push(Item::Leave(id));
+        }
+    }
+    fn retire(&mut self, key: Identity, version: u64, out: &mut Vec<Item>) {
+        let (origin, raw) = &key;
+        let id = self.known_id(origin, *raw);
+        if let Some(id) = id {
+            if self.directory.remove(&id).is_some() {
+                self.hide(id, out);
+                if std::mem::take(&mut self.missed) {
+                    self.needs_sync = true;
+                }
+            }
+            if let Some(entries) = self.aliases.get_mut(origin) {
+                entries.remove(raw);
+                if entries.is_empty() {
+                    self.aliases.remove(origin);
+                }
+            }
+        }
+        self.retired.record(key, version, id);
+    }
+    fn promote(&mut self, out: &mut Vec<Item>) {
+        while self.visible.len() < MAX_VISITORS {
+            let Some(id) = self.waiting.pop_first() else {
+                break;
+            };
+            if let Some(actor) = self.directory.get(&id).and_then(|e| e.actor.as_ref()) {
+                self.visible.insert(id);
+                out.push(Item::Enter(actor.clone()));
+            }
+        }
+    }
+
     pub fn receive(
         &mut self,
         buf: &[u8],
@@ -208,41 +403,60 @@ impl Bridge {
         out: &mut Vec<Item>,
     ) -> Result<()> {
         let m = unpack(buf)?;
-        if !self.accepted
-            || m.origin != self.remote
-            || !m.addrs.is_empty()
-            || m.peer_names
-                .iter()
-                .chain(&m.relay_to)
-                .any(|s| s != &self.me)
-            || m.player_servers
-                .iter()
-                .any(|s| !s.is_empty() && s != &self.remote)
+        if !self.accepted {
+            return Err(Fault::Protocol);
+        }
+        if self.start.mesh && (m.origin == self.me || self.graph.local(&m.origin)) {
+            return Ok(());
+        }
+        if !self.start.mesh
+            && (m.origin != self.remote
+                || !m.addrs.is_empty()
+                || m.peer_names
+                    .iter()
+                    .chain(&m.relay_to)
+                    .any(|s| s != &self.me)
+                || m.player_servers
+                    .iter()
+                    .any(|s| !s.is_empty() && s != &self.remote))
         {
             return Err(Fault::Topology);
         }
         if !uuid(&m.id) {
             return Err(Fault::Protocol);
         }
-        if !self.seen.fresh(m.id) {
+        if !self.seen.fresh(m.id.clone()) {
             return Ok(());
         }
         let count = out.len();
         match m.kind {
             HEARTBEAT => {
-                if m.has_state && m.state_version > self.beat {
-                    if m.peer_names.len() != 1 {
-                        return Err(Fault::Topology);
-                    }
+                let direct = m.origin == self.remote;
+                if (!direct && self.last_beat.is_none()) || !m.has_state {
+                    return Ok(());
+                }
+                if !self.start.mesh && m.peer_names.len() != 1 {
+                    return Err(Fault::Topology);
+                }
+                if !self.graph.state(&m, &self.remote, &self.me, now) {
+                    return Ok(());
+                }
+                if self.start.mesh {
+                    self.withdraw(out);
+                }
+                if direct && m.state_version > self.beat {
                     self.beat = m.state_version;
                     if self.last_beat.is_none() {
-                        events.push(Up::Ready(nickname(
-                            self.remote.split('&').next().unwrap_or_default(),
-                        )));
+                        self.needs_sync = false; // Ready sends the initial directory request.
+                        self.next_sync = now + 1000;
+                        events.push(Up::Ready(nickname(server_name(&self.remote))));
                     }
                     self.last_beat = Some(now);
                 }
                 return Ok(());
+            }
+            _ if self.last_beat.is_none() || !self.graph.permit(&m.origin) => {
+                self.graph.reject(&m.origin);
             }
             SERVERS => {
                 if self.last_beat.is_some()
@@ -255,19 +469,19 @@ impl Bridge {
                 }
                 return Ok(());
             }
-            4 => return Err(Fault::Identity),
-            _ if self.last_beat.is_none()
-                || !m.channel_owner_server.is_empty()
-                || m.channel_owner_id != 0 => {}
+            4 if m.origin == self.remote => return Err(Fault::Identity),
+            _ if !m.channel_owner_server.is_empty() || m.channel_owner_id != 0 => {}
             PLAYER => {
                 if let Some(info) = m.player_info {
-                    self.update(info, m.state_version, out)?
+                    self.update(&m.origin, info, m.state_version, out)?
                 }
             }
             DATA if m.player_servers.is_empty() => match (m.msg_id, &m.datas[..]) {
-                (CHAT, [room, sid, cid]) => self.chat(*room, *sid, *cid, &m.payload, out),
+                (CHAT, [room, sid, cid]) => {
+                    self.chat(&m.origin, *room, *sid, *cid, &m.payload, out)
+                }
                 (MOVEMENT, [PLAZA, ch]) if self.start.rooms.contains(ch) => {
-                    self.movement(*ch, &m.payload, out)
+                    self.movement(&m.origin, *ch, &m.payload, out)
                 }
                 _ => {}
             },
@@ -276,27 +490,41 @@ impl Bridge {
         if out.len() == count {
             self.filtered = self.filtered.saturating_add(1)
         }
-        if out.len() > MAX_BATCH {
+        if out.len() > MAX_BATCH + crate::policy::MAX_VISITORS {
             return Err(Fault::Capacity);
         }
         Ok(())
     }
-    fn update(&mut self, info: Info, version: u64, out: &mut Vec<Item>) -> Result<()> {
-        let id = info.player_id;
-        if id == 0 || version == 0 {
+    fn update(
+        &mut self,
+        origin: &str,
+        mut info: Info,
+        version: u64,
+        out: &mut Vec<Item>,
+    ) -> Result<()> {
+        if info.player_id == 0 || version == 0 {
             return Ok(());
         }
-        if self.directory.len() >= MAX_IDS && !self.directory.contains_key(&id) {
-            return Err(Fault::Capacity);
-        }
-        let entry = self.directory.entry(id).or_default();
-        if version <= entry.version {
+        let raw = info.player_id;
+        let key = (origin.to_owned(), raw);
+        let active = self
+            .known_id(origin, raw)
+            .and_then(|id| self.directory.get(&id));
+        if active.is_some_and(|e| version <= e.version)
+            || self
+                .retired
+                .latest
+                .get(&key)
+                .is_some_and(|e| version <= e.version)
+        {
             return Ok(());
         }
-        entry.version = version;
-        entry.name =
+        if origin != self.remote {
+            let tag: String = nickname(server_name(origin)).chars().take(6).collect();
+            info.player_name = format!("{tag}·{}", nickname(&info.player_name));
+        }
+        let name =
             (!info.offline && !self.start.channels.is_empty()).then(|| nickname(&info.player_name));
-        let old = &mut entry.actor;
         let next = if !info.offline
             && info.scene_id == PLAZA
             && self.start.rooms.contains(&info.channel_id)
@@ -308,17 +536,51 @@ impl Bridge {
         } else {
             None
         };
-        if *old != next {
-            if let Some(a) = &next {
-                out.push(Item::Enter(a.clone()))
-            } else if old.is_some() {
-                out.push(Item::Leave(id))
+        if name.is_none() && next.is_none() {
+            self.retire(key, version, out);
+            self.promote(out);
+            return Ok(());
+        }
+        if active.is_none() && self.directory.len() >= MAX_IDS {
+            if !self.start.mesh {
+                return Err(Fault::Capacity);
             }
-            *old = next;
+            // Ask for a new snapshot once there is space. Never evict a live
+            // identity or let an older report take this one's place.
+            self.missed = true;
+            self.retired.record(key, version, None);
+            self.graph.reject(origin);
+            return Ok(());
+        }
+        let Some(id) = self.assign(&key) else {
+            self.graph.reject(origin);
+            return Ok(());
+        };
+        let next = next.map(|mut a| {
+            a.id = id;
+            a
+        });
+        let entry = self.directory.entry(id).or_default();
+        entry.version = version;
+        entry.origin = key.0;
+        entry.raw = raw;
+        entry.name = name;
+        if entry.actor != next {
+            entry.actor = next;
+            if let Some(a) = &entry.actor {
+                if self.visible.contains(&id) {
+                    out.push(Item::Enter(a.clone()));
+                } else {
+                    self.waiting.insert(id);
+                }
+            } else {
+                self.hide(id, out);
+            }
+            self.promote(out);
         }
         Ok(())
     }
-    fn chat(&self, room: u32, sid: u32, cid: u32, b: &[u8], out: &mut Vec<Item>) {
+    fn chat(&self, origin: &str, room: u32, sid: u32, cid: u32, b: &[u8], out: &mut Vec<Item>) {
         if b.len() > 2048 {
             return;
         }
@@ -333,13 +595,12 @@ impl Bridge {
         if m.expression != 0 || m.player_id == 0 || !plain_text(&m.text) {
             return;
         }
+        let Some(id) = self.known_id(origin, m.player_id) else {
+            return;
+        };
         let (channel, name) = match kind {
-            0 if sid == PLAZA => {
-                let Some(a) = self
-                    .directory
-                    .get(&m.player_id)
-                    .and_then(|e| e.actor.as_ref())
-                else {
+            0 if sid == PLAZA && self.visible.contains(&id) => {
+                let Some(a) = self.directory.get(&id).and_then(|e| e.actor.as_ref()) else {
                     return;
                 };
                 if a.channel != cid {
@@ -349,11 +610,7 @@ impl Bridge {
             }
             // World chat subscribes to the chat room, never the sender's scene.
             1 if self.start.channels.contains(&room) => {
-                let Some(name) = self
-                    .directory
-                    .get(&m.player_id)
-                    .and_then(|e| e.name.as_ref())
-                else {
+                let Some(name) = self.directory.get(&id).and_then(|e| e.name.as_ref()) else {
                     return;
                 };
                 (room, name.clone())
@@ -361,14 +618,14 @@ impl Bridge {
             _ => return,
         };
         out.push(Item::Say(Text {
-            id: m.player_id,
+            id,
             name,
             world: kind == 1,
             channel,
             body: m.text.trim().to_owned(),
         }))
     }
-    fn movement(&mut self, channel: u32, b: &[u8], out: &mut Vec<Item>) {
+    fn movement(&mut self, origin: &str, channel: u32, b: &[u8], out: &mut Vec<Item>) {
         let Ok(Movement {
             status: 0 | 1,
             data,
@@ -380,11 +637,10 @@ impl Bridge {
             return;
         }
         for d in data {
-            let Some(a) = self
-                .directory
-                .get_mut(&d.player_id)
-                .and_then(|e| e.actor.as_mut())
-            else {
+            let Some(id) = self.known_id(origin, d.player_id) else {
+                continue;
+            };
+            let Some(a) = self.directory.get_mut(&id).and_then(|e| e.actor.as_mut()) else {
                 continue;
             };
             if channel != a.channel {
@@ -407,6 +663,9 @@ impl Bridge {
                 }
                 if next.valid() && next != a.pose {
                     a.pose = next;
+                    if !self.visible.contains(&id) {
+                        continue;
+                    }
                     out.push(Item::Move {
                         id: a.id,
                         channel,
@@ -473,6 +732,9 @@ impl Bridge {
                         .contains(&t.channel) =>
                 {
                     let mut m = self.envelope(DATA);
+                    if self.start.mesh {
+                        m.relay_to = self.graph.destinations(&self.remote, None);
+                    }
                     m.msg_id = CHAT;
                     m.datas = if t.world {
                         vec![t.channel, 0, 0]
@@ -498,7 +760,19 @@ impl Bridge {
             }
         }
         for (ch, flow) in moves {
-            let mut m = self.envelope(DATA);
+            let mut m = if self.start.mesh {
+                // v2 handles the packet locally at every hop. An empty relay
+                // list still delivers to the direct neighbour.
+                let targets = self.graph.destinations(&self.remote, Some(ch));
+                if targets.is_empty() && !self.graph.subscribed(&self.remote, ch) {
+                    continue;
+                }
+                let mut m = self.envelope(DATA);
+                m.relay_to = targets;
+                m
+            } else {
+                self.envelope(DATA)
+            };
             m.msg_id = MOVEMENT;
             m.datas = vec![PLAZA, ch];
             m.payload = flow.encode_to_vec();

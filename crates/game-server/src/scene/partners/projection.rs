@@ -1,6 +1,6 @@
 //! Read only the selected public rooms. Visitor identities never become
 //! Accounts, Peers, native room members, Mod sessions or gameplay targets.
-use super::{throttle::Throttle, Chat, Status};
+use super::{mesh, throttle::Throttle, Chat, Status};
 use crate::{
     profile::roster,
     proto as pb,
@@ -55,26 +55,44 @@ pub(super) struct Projection {
     sent: Throttle,
     refresh: bool,
     budget: usize,
+    transit: Option<Vec<Text>>,
+    standby: bool,
+    relay: mesh::Relay,
 }
-struct Aliases {
+pub(super) struct Aliases {
     known: HashMap<u32, u32>,
     // A random start in a disjoint interval per generation. No real UIDs
     // leave the process even for messages without a visible scene actor.
-    base: u32,
+    next: u32,
+    end: u32,
 }
 impl Aliases {
-    fn new(base: u32) -> Self {
+    pub(super) fn new(next: u32, end: u32) -> Self {
         Self {
-            base,
+            next,
+            end,
             known: Default::default(),
         }
     }
-    fn get(&mut self, uid: u32) -> Result<u32, Fault> {
-        let n = self.known.len();
-        if n >= MAX_IDS && !self.known.contains_key(&uid) {
-            return Err(Fault::Capacity);
+    /// Keep active actors and recent senders. Reclaim only the lookup entries,
+    /// never the assigned numbers: a stale client may still display the old ID.
+    pub(super) fn get(&mut self, uid: u32, active: impl Fn(u32) -> bool) -> Result<u32, Fault> {
+        if let Some(&id) = self.known.get(&uid) {
+            return Ok(id);
         }
-        Ok(*self.known.entry(uid).or_insert(self.base + n as u32))
+        if self.known.len() >= MAX_IDS {
+            let recent = self.next.saturating_sub((MAX_IDS / 2) as u32);
+            self.known.retain(|&key, id| *id >= recent || active(key));
+        }
+        // A local display slot is deliberately finite. Rotate the worker and
+        // withdraw its projections before its range can reach a neighbouring one.
+        if self.next >= self.end || self.known.len() >= MAX_IDS {
+            return Err(Fault::Transport);
+        }
+        let id = self.next;
+        self.next += 1;
+        self.known.insert(uid, id);
+        Ok(id)
     }
 }
 fn native_hero(id: u32) -> u32 {
@@ -197,14 +215,21 @@ impl Projection {
             guests: Default::default(),
             outbound: Default::default(),
             screens: Default::default(),
-            local_ids: Aliases::new(100_000_000 + rand::random::<u32>() % 800_000_000),
+            local_ids: Aliases::new(
+                100_000_000 + rand::random::<u32>() % 780_000_000,
+                of_partner_link::ipc::TRANSIT_BASE,
+            ),
             remote_ids: Aliases::new(
-                800_000 + index as u32 * 25_000 + rand::random::<u32>() % 23_000,
+                800_000 + index as u32 * 25_000 + rand::random::<u32>() % 2048,
+                825_000 + index as u32 * 25_000,
             ),
             received: Default::default(),
             sent: Default::default(),
             refresh: false,
             budget: MAX_TICK_BYTES,
+            transit: None,
+            standby: false,
+            relay: Default::default(),
         }
     }
     pub fn refresh(&mut self) {
@@ -232,7 +257,9 @@ impl Projection {
                         false
                     } else {
                         let id = a.id;
-                        a.id = self.remote_ids.get(id)?;
+                        a.id = self
+                            .remote_ids
+                            .get(id, |key| self.guests.contains_key(&key))?;
                         a.name = display(&self.settings, &a.name);
                         a.issued = [0; 3];
                         self.guests.insert(id, a);
@@ -257,6 +284,7 @@ impl Projection {
                         false
                     }
                 }
+                Item::Say(_) if self.standby => false,
                 Item::Say(t) => self.deliver(scene, t, now, status)?,
             };
             if allowed {
@@ -283,20 +311,41 @@ impl Projection {
         {
             return Ok(false);
         }
-        let id = self.remote_ids.get(t.id)?;
-        let recipients: Vec<_> = if t.world {
-            if !scene::world_channel(channel) {
-                return Ok(false);
+        if t.world && !scene::world_channel(channel) {
+            return Ok(false);
+        }
+        let id = self
+            .remote_ids
+            .get(t.id, |key| self.guests.contains_key(&key))?;
+        if !t.world
+            && !self
+                .guests
+                .get(&t.id)
+                .is_some_and(|a| a.channel == t.channel)
+        {
+            return Ok(false);
+        }
+        let mut shared = false;
+        if let Some(pending) = &mut self.transit {
+            if pending.len() < 64 && t.id & of_partner_link::ipc::TRANSIT_BIT == 0 {
+                let mut next = t.clone();
+                next.id = id;
+                next.name = policy::nickname(&format!("{}·{}", self.settings.label, t.name));
+                next.channel = channel;
+                pending.push(next);
+                shared = true;
             }
+        }
+        let recipients: Vec<_> = if t.world {
             let Some(group) = scene.world[channel as usize % 64]
                 .try_lock()
                 .ok()
                 .and_then(|s| s.get(&channel).cloned())
             else {
-                return Ok(false);
+                return Ok(shared);
             };
             let Ok(g) = group.try_lock() else {
-                return Ok(false);
+                return Ok(shared);
             };
             g.members
                 .iter()
@@ -304,13 +353,6 @@ impl Projection {
                 .map(|(&uid, p)| (uid, p.generation))
                 .collect()
         } else {
-            if !self
-                .guests
-                .get(&t.id)
-                .is_some_and(|a| a.channel == t.channel)
-            {
-                return Ok(false);
-            }
             self.screens
                 .iter()
                 .filter(|(_, s)| s.visit.room == channel && s.actors.contains_key(&id))
@@ -361,7 +403,7 @@ impl Projection {
                 }
             }
         }
-        Ok(any)
+        Ok(any || shared)
     }
 
     fn sample(&self, scene: &Scene) -> Samples {
@@ -431,6 +473,93 @@ impl Projection {
         s
     }
 
+    pub fn enable_transit(&mut self) {
+        self.transit = Some(Vec::new());
+        self.standby = true;
+    }
+    pub fn offer(&mut self) -> (Vec<Avatar>, Vec<Text>) {
+        let mut pool = self
+            .guests
+            .iter()
+            .filter(|(id, _)| **id & of_partner_link::ipc::TRANSIT_BIT == 0)
+            .map(|(_, a)| a)
+            .collect::<Vec<_>>();
+        pool.sort_unstable_by_key(|a| a.id);
+        let mut actors = Vec::new();
+        let mut per_room = BTreeMap::new();
+        for a in pool {
+            if actors.len() >= mesh::RELAY_CAP {
+                break;
+            }
+            let Some(ch) = self.settings.local_room(a.channel) else {
+                continue;
+            };
+            let count = per_room.entry(ch).or_insert(0u32);
+            if *count >= self.settings.limits.visitors || !scene::public_channel(ch) {
+                continue;
+            }
+            *count += 1;
+            let hero = native_hero(a.hero);
+            let preset = roster::issued_outfit(hero);
+            actors.push(Avatar {
+                id: a.id,
+                name: policy::nickname(&a.name),
+                channel: ch,
+                hero,
+                pose: a.pose,
+                issued: [preset.hat, preset.hair, preset.clothes],
+            });
+        }
+        (actors, self.transit.take().unwrap_or_default())
+    }
+    pub fn routed_tick(
+        &mut self,
+        scene: &Scene,
+        st: &mut Status,
+        batch: &mesh::Batch,
+    ) -> Result<(Vec<u32>, Vec<Item>), Fault> {
+        let refresh = self.refresh || self.standby != batch.standby;
+        self.standby = batch.standby;
+        self.transit = Some(Vec::new());
+        st.standby = self.standby;
+        st.pressure += batch.skipped as u64;
+        let (mut occupied, mut items) = if self.standby {
+            self.clear(scene);
+            st.local = 0;
+            st.visitors = 0;
+            let old = std::mem::take(&mut self.outbound);
+            (vec![], old.values().map(|a| Item::Leave(a.id)).collect())
+        } else {
+            self.tick(scene, st)?
+        };
+        if !batch.visitors.is_empty() && self.settings.presence && !self.standby {
+            // Subscribe only when the corresponding room has viewers elsewhere.
+            for pair in &self.settings.rooms {
+                if !occupied.contains(&pair.peer)
+                    && batch
+                        .visitors
+                        .iter()
+                        .any(|src| src.iter().any(|a| a.channel == pair.local))
+                {
+                    occupied.push(pair.peer);
+                }
+            }
+        }
+        self.relay
+            .presence(&self.settings, batch, refresh, &mut items, st);
+        Ok((occupied, items))
+    }
+    pub fn transit_chat(
+        &mut self,
+        messages: Vec<Text>,
+        items: &mut Vec<Item>,
+        now: u64,
+        st: &mut Status,
+    ) {
+        self.relay
+            .messages(&self.settings, messages, items, &mut self.sent, now, st);
+    }
+
     pub fn tick(&mut self, scene: &Scene, st: &mut Status) -> Result<(Vec<u32>, Vec<Item>), Fault> {
         self.budget = MAX_TICK_BYTES;
         let samples = self.sample(scene);
@@ -451,7 +580,9 @@ impl Projection {
         let mut next = BTreeMap::new();
         for mut a in samples.local {
             let uid = a.id;
-            a.id = self.local_ids.get(uid)?;
+            a.id = self.local_ids.get(uid, |key| {
+                self.outbound.contains_key(&key) || next.contains_key(&key)
+            })?;
             next.insert(uid, a);
         }
         for (&id, a) in &self.outbound {
@@ -462,41 +593,18 @@ impl Projection {
                 next.insert(id, a.clone());
             }
         }
-        let mut out = vec![];
-        for (uid, a) in &self.outbound {
-            if next
-                .get(uid)
-                .is_none_or(|b| a.hero != b.hero || a.name != b.name || a.channel != b.channel)
-            {
-                out.push(Item::Leave(a.id))
-            }
-        }
-        for (uid, a) in &next {
-            match self.outbound.get(uid) {
-                Some(old) if !self.refresh && old == a => {}
-                Some(old)
-                    if !self.refresh
-                        && old.channel == a.channel
-                        && old.name == a.name
-                        && old.hero == a.hero =>
-                {
-                    out.push(Item::Move {
-                        id: a.id,
-                        channel: a.channel,
-                        hero: a.hero,
-                        pose: a.pose,
-                    })
-                }
-                _ => out.push(Item::Enter(a.clone())),
-            }
-        }
+        let mut out = Vec::new();
+        mesh::delta(&self.outbound, &next, self.refresh, &mut out);
         st.local = next.len();
         self.outbound = next;
         self.refresh = false;
         Ok((samples.occupied, out))
     }
     pub fn forward(&mut self, scene: &Scene, event: Chat, now: u64) -> Result<Option<Item>, Fault> {
-        if event.at.elapsed() > Duration::from_secs(2) || !policy::plain_text(&event.body) {
+        if self.standby
+            || event.at.elapsed() > Duration::from_secs(2)
+            || !policy::plain_text(&event.body)
+        {
             return Ok(None);
         }
         let Some(ch) = self.settings.route(event.world, event.channel, true) else {
@@ -527,7 +635,9 @@ impl Projection {
             return Ok(None);
         }
         let t = Text {
-            id: self.local_ids.get(event.uid)?,
+            id: self
+                .local_ids
+                .get(event.uid, |key| self.outbound.contains_key(&key))?,
             name: event.name,
             body: event.body,
             channel: ch,

@@ -24,6 +24,23 @@
 .pair-status.online { color:var(--ok); }
 .pair-status.retry,.pair-status.connecting,.pair-status.cooldown { color:var(--warn); }
 .pair-status.blocked { color:var(--danger); }
+.pair-network,.pair-ignore,.pair-nodes { display:grid; grid-template-columns:minmax(0,1fr); gap:9px; min-width:0; }
+.pair-network,.pair-nodes { padding:16px 20px; }
+.pair-network h2 { font-size:16px; margin:0; }
+.pair-network h3 { font-size:14px; margin:0; }
+.pair-ignore,.pair-nodes { border-top:1px solid var(--border); }
+.pair-ignore { padding-top:12px; margin-top:3px; }
+.pair-ignore-entry { display:flex; flex-wrap:wrap; gap:8px; max-width:520px; }
+.pair-ignore-entry input { flex:1 1 240px; }
+.pair-ignore-list,.pair-ignore-name { display:flex; align-items:center; gap:8px; min-width:0; }
+.pair-ignore-list { flex-wrap:wrap; max-height:210px; overflow:auto; }
+.pair-ignore-name { padding:4px 5px 4px 12px; max-width:100%; background:var(--soft); border-radius:var(--radius-sm); }
+.pair-ignore-name button { flex:none; }
+.pair-ignore-name bdi,.pair-node bdi { min-width:0; font-weight:600; font-size:13px; overflow-wrap:anywhere; }
+.pair-node-list { max-height:310px; overflow:auto; }
+.pair-node { display:grid; align-items:center; grid-template-columns:minmax(0,1fr) minmax(115px,.7fr) 84px; gap:12px; padding:10px 0; }
+.pair-node+.pair-node { border-top:1px solid var(--border); }
+.pair-node button { justify-self:end; }
 .pair-work { display:grid; gap:var(--space); grid-template-columns:minmax(245px,.37fr) minmax(0,1fr); align-items:start; min-width:0; }
 .pair-work>:only-child { grid-column:1/-1; }
 .pair-rail { min-width:0; }
@@ -61,12 +78,17 @@ fieldset.pair-editor { padding:0; margin:0; min-width:0; opacity:1; }
   .pair-stats>div:first-child { grid-column:1/-1; display:flex; align-items:center; gap:10px; }
   .pair-map,.pair-map.pair-note { grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(88px,1.2fr) 46px; gap:5px; }
   .pair-map select,.pair-map input,.pair-map button { padding-inline:5px; }
-  .pair-endpoint,.pair-scope,.pair-limits,.pair-summary,.pair-choice,.pair-actions { padding:12px; }
+  .pair-endpoint,.pair-scope,.pair-limits,.pair-summary,.pair-choice,.pair-actions,.pair-network,.pair-nodes { padding:12px; }
+  .pair-node { grid-template-columns:minmax(0,1fr) auto; gap:4px 8px; }
+  .pair-node>.pair-note { grid-column:1; }
+  .pair-node button { grid-column:2; grid-row:1/3; }
+  .pair-network button,.pair-node button { min-height:40px; }
   .pair-choice { align-content:start; }
   .pair-choice code { font-size:11px; }
   .pair-actions .pair-row { width:100%; justify-content:flex-end; }
 }
 @media (max-width:420px) {
+  .pair-ignore-entry button { width:100%; }
   .pair-rail { grid-template-columns:minmax(0,1fr); }
   .pair-map,.pair-map.pair-note { grid-template-columns:minmax(0,1fr) minmax(0,1fr) 88px; }
   .pair-map button { grid-column:1/-1; justify-self:end; }

@@ -1,5 +1,6 @@
-//! One outbound RemoteLink v2 endpoint per isolated worker. No discovery or routing.
+//! One pinned RemoteLink v2 neighbour per worker. Discover logical nodes only.
 
+mod graph;
 pub mod ipc;
 mod kcp;
 pub mod policy;

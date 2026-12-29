@@ -1,5 +1,5 @@
 import { h, state, readScope, fmtTime, fmtNum } from '../../api.js';
-import { flows, limits, address, formatScope, validate, confirmation } from './model.js';
+import { flows, limits, address, formatScope, validate, confirmation, serverName, ignoreIssue, maxIgnored } from './model.js';
 
 const button=(label,onClick,cls='ghost-btn sm',props={})=>
   h('button',{type:'button',class:cls,onClick,...props},label);
@@ -12,7 +12,7 @@ const problems={
   timeout:'未收到有效心跳。请检查对方在线状态和 UDP 转发。',
   transport:'UDP 通信中断，请检查线路。',worker:'连接进程已退出。',
   protocol:'收到不符合 v2 协议的数据。',identity:'对方身份或协商信息与预期不符。',
-  topology:'发现额外节点或转发信息。请与对方确认已限制为两服直连。',
+  topology:'线路通报的节点与互通设置不符。请核实对端网络和多服开关。',
   capacity:'数据量超出安全上限。',suppressed:'区服范围或配置已变更。'
 };
 const offline={
@@ -39,10 +39,17 @@ function toggle(label,checked,onChange,disabled=false) {
 
 export async function renderPartners(host,ctx){
   const canEdit=!!state.operations['partners.manage'],reads=readScope(ctx.signal);
-  let report,draft,selected=0,dirty=false,busy=false,stale=false,timer,expanded=false;
+  let report,activePlan,draft,selected=0,dirty=false,busy=false,stale=false,timer,expanded=false;
   const sync=h('span','pair-note');
   const notice=h('div',{role:'status',class:'pair-message',hidden:true});
   const live=h('div','pair-live');
+  const network=h('section',{class:'panel pair-network',hidden:true});
+  const nodes=h('section','pair-nodes');
+  const issue=h('div',{class:'pair-warning',role:'alert',hidden:true});
+  const entry=h('input',{type:'text',autocomplete:'off','aria-label':'要忽略的稳定服名',
+    placeholder:'输入服名，不含 & 后缀或地址',
+    onInput:()=>{issue.hidden=true;update();},
+    onKeydown:e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();addName();}}});
   const body=h('div','pair-work',note('正在读取合作服设置…'));
   const refresh=button('刷新',()=>load(true),'ghost-btn');
   const disconnect=button('立即断开全部',()=>submit(true),'danger-btn',{hidden:true});
@@ -51,8 +58,8 @@ export async function renderPartners(host,ctx){
   const formState=h('span','pair-note');
   const footer=h('div','pair-actions',formState,row(reset,save));
   host.replaceChildren(h('div','wb-header',
-    h('div',null,h('h1','wb-title','跨服互通'),note('广场互见与文字聊天 · 仅连接批准的合作服')),
-    row(sync,refresh,canEdit&&disconnect)),notice,h('div','pair-page',live,body,canEdit&&footer));
+    h('div',null,h('h1','wb-title','跨服互通'),note('广场互见与文字聊天 · 只直连已选的批准地址')),
+    row(sync,refresh,canEdit&&disconnect)),notice,h('div','pair-page',live,network,body,canEdit&&footer));
   footer.hidden=true;
   ctx.signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
 
@@ -60,7 +67,7 @@ export async function renderPartners(host,ctx){
     notice.textContent=text;notice.hidden=!text;notice.classList.toggle('problem',problem);
   }
   function update(){
-    dirty=!!draft && JSON.stringify(report.plan)!==JSON.stringify(draft);
+    dirty=!!draft && (!!entry.value || JSON.stringify(report.plan)!==JSON.stringify(draft));
     const retry=report.status?.some((st,i)=>st.state==='blocked'&&draft?.enabled&&draft.partners[i]?.enabled);
     save.disabled=busy||stale||(!dirty&&!retry);
     reset.disabled=busy||(!dirty&&!stale);
@@ -76,7 +83,7 @@ export async function renderPartners(host,ctx){
       if(!dirty||window.confirm('放弃本页更改并读取最新配置？'))await load(true,true);
       return;
     }
-    draft=structuredClone(report.plan);tell();draw();
+    entry.value='';issue.hidden=true;draft=structuredClone(report.plan);tell();draw();
   }
   function change(set,{redraw=false}={}){
     if(!canEdit||busy)return;
@@ -84,6 +91,57 @@ export async function renderPartners(host,ctx){
     if(redraw)draw();else update();
   }
   function changeFlag(obj,key){return value=>change(()=>{obj[key]=value},{redraw:true});}
+  function addName(name=entry.value,manual=true){
+    if(!canEdit||busy)return;
+    const error=ignoreIssue([...draft.ignored,name]);
+    if(error){
+      issue.textContent=error;issue.hidden=false;
+      entry.focus();return;
+    }
+    change(()=>{
+      draft.ignored.push(name);
+      if(manual)entry.value='';
+      issue.hidden=true;
+    },{redraw:true});
+    if(manual)entry.focus();
+  }
+  function drawNetwork(){
+    const names=draft.ignored;
+    network.hidden=false;
+    entry.disabled=busy;
+    network.replaceChildren(
+      h('div','pair-between',h('h2',null,'多服与忽略名单'),
+        toggle('多服互通',draft.mesh,changeFlag(draft,'mesh'),!canEdit||busy)),
+      note('开启后，本服沿已选线路发现其他服务器。线路之间按互见范围和聊天方向转发访客与文字，不会自动连接其他地址。'),
+      note('关闭多服后只允许直连，发现其他节点会隔离该线路。对端网络仍可能继续转发已收到的信息。'),
+      h('div','pair-ignore',
+        h('div','pair-between',h('h3',null,'本服忽略名单'),h('span','pair-note',names.length+' / '+maxIgnored)),
+        note('按完整服名匹配，不区分大小写，重启后仍生效。只过滤本服收到的该来源访客和文字，不断开线路，也无法阻止对端接收或转发。'),
+        canEdit&&h('div','pair-ignore-entry',entry,button('添加忽略',()=>addName(),'ghost-btn',{disabled:busy})),
+        issue,
+        names.length?h('div','pair-ignore-list',names.map((name,i)=>
+          h('div','pair-ignore-name',h('bdi',null,serverName(name)||'已隐藏的服名'),
+            canEdit&&button('移除',()=>change(()=>{names.splice(i,1);issue.hidden=true;},{redraw:true}),
+              'ghost-btn sm',{disabled:busy,'aria-label':'移除第 '+(i+1)+' 个忽略服名'})))):note('暂未忽略任何服名。')));
+  }
+  function drawNodes(st){
+    const list=st.nodes??[], names=new Set(draft.ignored.map(n=>n.toLowerCase()));
+    const last=nodes.querySelector('.pair-node-list')?.scrollTop||0;
+    nodes.replaceChildren(
+      h('div','pair-between',h('h3',null,'本线路节点 · '+list.length),
+        h('span','pair-note','转发访客 '+fmtNum(st.relayed??0)+' 人 · 已转发文字 '+fmtNum(st.relay_chat??0)+' 条')),
+      ...(st.standby?[h('div','pair-warning','去重待命中。线路有重叠或尚未确认来源，暂不重复传输。')]:[]),
+      list.length?h('div','pair-node-list',list.map(node=>{
+        const name=serverName(node.origin);
+        const listed=names.has(name.toLowerCase());
+        return h('div','pair-node',stack(h('bdi',null,name||'已隐藏的服名'),
+          note([fmtNum(node.hops)+' 跳',node.confirmed?'已确认':'待确认',node.ignored&&'已忽略'].filter(Boolean).join(' · '))),
+          note('访客 '+fmtNum(node.visitors)+' 人 · 已丢弃 '+fmtNum(node.dropped)+' 条'),
+          canEdit&&!!name&&button(listed?'已在名单':node.ignored?'撤销移除':'忽略',()=>addName(name,false),'ghost-btn sm',
+            {disabled:busy||listed||names.size>=maxIgnored}));
+      })):note(!activePlan.enabled?'互通已关闭。':activePlan.mesh?'尚未收到本线路的节点信息。':'多服互通未启用。'));
+    if(list.length)nodes.querySelector('.pair-node-list').scrollTop=last;
+  }
   function mapping(p,world){
     const rows=world?p.channels:p.rooms, active=world?p.world:p.presence;
     const noun=world?'频道':'线路', [min,max]=world?report.world:report.scene;
@@ -123,16 +181,17 @@ export async function renderPartners(host,ctx){
     const warnings=st.fault?problems[st.fault]||'连接中断。':'';
     const field=(label,value)=>h('div',null,h('small',null,label),h('strong',null,value));
     const on=report.status.filter(s=>s.state==='online').length;
-    const master=report.plan.enabled;
+    const master=activePlan.enabled;
     live.replaceChildren(h('section','panel pair-summary',
       h('div','pair-between',stack(row(h('strong',null,master?'互通已开启':'互通已关闭'),h('span','pair-note',on+' / '+report.status.length+' 已连接')),
-        note(master?'仅按已保存的范围工作。重启主服后需重新开启。':'总开关关闭时不会连接合作服或发送玩家数据。')),
+        note(master?(activePlan.mesh?'多服互通中。':'仅直连已选合作服。')+'重启主服后需重新开启。':'总开关关闭时不会连接合作服或发送玩家数据。')),
         toggle('互通总开关',draft.enabled,changeFlag(draft,'enabled'),!canEdit||busy)),
-      h('div','pair-stats',field(report.plan.partners[selected].label,pill(st)),
+      h('div','pair-stats',field(activePlan.partners[selected].label,pill(st)),
         field('本服角色 / 访客',st.local+' / '+st.visitors),field('已发 / 已收',fmtNum(st.sent)+' / '+fmtNum(st.received)),
         field('范围或规则过滤',fmtNum(st.filtered)),field('拥堵跳过',fmtNum(st.pressure))),
       !!warnings&&h('div','pair-warning',warnings,
         st.retry_at?' 预计 '+fmtTime(st.retry_at)+' 重试。':st.state==='blocked'?' 核实后可保存并重连。':'')));
+    drawNodes(st);
     disconnect.hidden=!canEdit||!(master||report.status.some(s=>s.state!=='off'));
     disconnect.disabled=busy;
     body.querySelectorAll('[data-partner-index]').forEach(el=>{
@@ -142,20 +201,20 @@ export async function renderPartners(host,ctx){
 
   function draw(){
     if(!report.available){
-      live.replaceChildren();disconnect.hidden=true;footer.hidden=true;
+      live.replaceChildren();network.hidden=true;disconnect.hidden=true;footer.hidden=true;
       body.replaceChildren(h('section','panel panel-body',h('h2',null,'互通已关闭'),note(offline[report.reason]||'插件尚未就绪。')));
       return;
     }
-    footer.hidden=!canEdit;
+    footer.hidden=!canEdit;drawNetwork();
     const p=draft.partners[selected],e=report.registry[selected];
     const rail=h('section','panel pair-rail',h('div','panel-head',h('h2',null,'合作服'),h('span','pair-note',draft.partners.length+' 个')),
       draft.partners.map((item,i)=>button(
         [h('div','pair-between',h('strong',null,item.label||'未命名'),pill(report.status[i])),
           h('code',null,address(item.address)),h('span','pair-note',item.enabled?'已选用 · '+formatScope(item):'未选用')],
-        ()=>{selected=i;expanded=false;draw();body.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});},
+        ()=>{selected=i;expanded=false;nodes.replaceChildren();draw();body.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});},
         'pair-choice',{'aria-pressed':String(selected===i),dataset:{partnerIndex:String(i)}})),
       h('div','pair-help',h('strong',null,'本服优先'),note('好友私聊、表情、道具、技能和 Mod 数据留在本服。访客显示基础外观。'),
-        note('仅支持两服直连。检测到第三服时，相关线路会被隔离。协议本身不加密。')));
+        note('RemoteLink v2 本身不加密。请先核实合作服和传输线路。')));
     const protocol=select(p.protocol,[['pending_tcp','待核实 · 暂不连接'],['link_v2','RemoteLink v2 · UDP/KCP']],
       value=>change(()=>{p.protocol=value;if(value!=='link_v2')p.enabled=false},{redraw:true}));
     const choices=e.addresses.map(a=>[address(a),address(a)]);
@@ -173,23 +232,29 @@ export async function renderPartners(host,ctx){
           field('批准地址',select(address(p.address),choices,value=>change(()=>p.address=structuredClone(e.addresses.find(a=>address(a)===value))),{disabled:choices.length===1})),
           field('连接协议',protocol)),
         !!e.note&&h('div',e.protocol==='pending_tcp'?'pair-warning':'pair-note',e.note)),
-      mapping(p,false),mapping(p,true),details);
+      nodes,mapping(p,false),mapping(p,true),details);
     body.replaceChildren(rail,editor);
     metrics();update();
   }
   function receive(next,force){
+    if(next.available){
+      next.plan.mesh??=false;next.plan.ignored??=[];
+      if(force||!dirty||next.status.length===report.status.length)activePlan=next.plan;
+    }
     if(force||!report||!dirty){
       const rebuild=force||!report||next.revision!==report.revision||next.available!==report.available;
-      report=next;draft=structuredClone(next.plan);stale=false;
-      if(selected>=(draft?.partners.length||0))selected=0;
+      report=next;stale=false;
       if(rebuild) {
+        // Keep the draft objects captured by input handlers until the form is rebuilt.
+        entry.value='';issue.hidden=true;draft=structuredClone(next.plan);
+        if(selected>=(draft?.partners.length||0))selected=0;
         if(report.review)tell('批准清单或区服范围有变化。已关闭互通并恢复默认范围，请核对后保存。',true);
         else if(!canEdit)tell('当前为只读。修改设置需要站长授予跨服管理权限。');
         draw();return;
       }
     }else if(!next.available||next.revision!==report.revision){
       stale=true;tell('服务器配置已改变，本页草稿仍保留。请先读取最新配置再修改。',true);
-      if(next.available){report.status=next.status;disconnect.hidden=false;}
+      if(next.available&&next.status.length===report.status.length){report.status=next.status;metrics();}
       update();return;
     }else report.status=next.status;
     if(report.available){metrics();update();}
@@ -215,6 +280,9 @@ export async function renderPartners(host,ctx){
   async function submit(stop){
     if(!canEdit||busy||(!stop&&save.disabled))return;
     if(!stop){
+      if(entry.value){
+        issue.textContent='请先点击「添加忽略」或清空服名输入框。';issue.hidden=false;entry.focus();return;
+      }
       const error=validate(draft,report);
       if(error){selected=error.index??selected;expanded=true;draw();tell(error.message,true);return;}
     }

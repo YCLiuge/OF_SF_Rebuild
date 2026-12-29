@@ -10,6 +10,9 @@ fn start() -> Start {
         expected_prefix: "Demo".to_owned(),
         rooms: vec![1],
         channels: vec![6],
+        mesh: false,
+        ignored: vec![],
+        site: String::new(),
     }
 }
 fn hello(b: &Bridge) -> Hello {
@@ -228,4 +231,316 @@ fn message_size_limits_and_minimal_egress() {
     assert_eq!(i.chat_channel_id, 0);
     assert_eq!(i.badge_id, 0);
     assert_eq!(i.dungeon_id, 0);
+}
+
+const EAST: &str = "East&aaaa0001&10";
+const LEAF: &str = "Leaf&bbbb0002&20";
+const SITE: &str = "0123456789abcdef";
+
+fn mesh() -> Bridge {
+    let mut b = Bridge::new(Start {
+        mesh: true,
+        site: SITE.into(),
+        ignored: vec!["Mute".into()],
+        ..start()
+    });
+    let h = hello(&b);
+    accept(&mut b, h);
+    b
+}
+
+fn state(origin: &str, version: u64, peers: &[&str], rooms: &[u32]) -> Link {
+    Link {
+        kind: HEARTBEAT,
+        id: nonce(),
+        origin: origin.into(),
+        has_state: true,
+        state_version: version,
+        peer_names: peers.iter().map(|s| (*s).to_owned()).collect(),
+        subs: rooms
+            .iter()
+            .map(|&c| (u64::from(PLAZA) << 32) | u64::from(c))
+            .collect(),
+        ..Default::default()
+    }
+}
+
+fn visitor(origin: &str, id: u32, version: u64) -> Link {
+    Link {
+        kind: PLAYER,
+        id: nonce(),
+        origin: origin.into(),
+        state_version: version,
+        player_info: Some(profile(guest(id))),
+        ..Default::default()
+    }
+}
+
+fn enter(b: &mut Bridge, origin: &str, raw: u32, version: u64) -> Avatar {
+    let items = receive(b, &visitor(origin, raw, version));
+    let [Item::Enter(actor)] = items.as_slice() else {
+        panic!("expected one visitor from {origin}, got {items:?}");
+    };
+    actor.clone()
+}
+
+#[test]
+fn mesh_requires_the_selected_neighbour_and_every_reciprocal_hop() {
+    let mut b = mesh();
+    let (direct, me) = (b.remote.clone(), b.me.clone());
+    let anonymous = "&00000000&0";
+    receive(&mut b, &state(EAST, 1, &[&direct], &[]));
+    receive(&mut b, &state(&direct, 1, &[EAST], &[]));
+    assert!(b.last_beat.is_none());
+    receive(&mut b, &state(&direct, 2, &[&me, EAST, anonymous], &[]));
+    receive(&mut b, &state(anonymous, 1, &[&direct], &[]));
+    receive(&mut b, &state(LEAF, 1, &[EAST], &[1]));
+    receive(&mut b, &state(EAST, 2, &[LEAF], &[]));
+    assert!(b
+        .graph
+        .status()
+        .iter()
+        .any(|n| n.origin == EAST && !n.confirmed));
+    for origin in [anonymous, EAST, LEAF, "Unknown"] {
+        assert!(receive(&mut b, &visitor(origin, 7, 15)).is_empty());
+    }
+    assert!(b.directory.is_empty());
+
+    receive(&mut b, &state(EAST, 3, &[&direct, LEAF], &[]));
+    let local = enter(&mut b, &direct, 7, 100);
+    let east = enter(&mut b, EAST, 7, 14);
+    let leaf = enter(&mut b, LEAF, 7, 1);
+    assert_eq!(HashSet::from([local.id, east.id, leaf.id]).len(), 3);
+    assert_eq!(east.name, "East·小林");
+    assert_eq!(leaf.name, "Leaf·小林");
+    let (nodes, _) = b.maintain(60, &mut vec![]);
+    let nodes = nodes.unwrap();
+    assert_eq!(nodes.len(), 3);
+    for (node, name) in nodes.iter().zip([&*direct, EAST, LEAF]) {
+        assert_eq!(node.origin, name);
+        assert!(node.confirmed && node.visitors == 1);
+    }
+    assert_eq!(nodes.iter().map(|n| n.hops).collect::<Vec<_>>(), [1, 2, 3]);
+
+    // A stale edge cannot keep a leaf alive after the intermediate server drops it.
+    assert_eq!(
+        receive(&mut b, &state(EAST, 4, &[&direct], &[])),
+        [Item::Leave(leaf.id)]
+    );
+    receive(&mut b, &state(EAST, 3, &[&direct, LEAF], &[]));
+    assert!(receive(&mut b, &visitor(LEAF, 7, 2)).is_empty());
+    assert_eq!(b.directory[&east.id].actor.as_ref(), Some(&east));
+    receive(&mut b, &state(EAST, 5, &[&direct, LEAF], &[]));
+    assert_eq!(enter(&mut b, LEAF, 7, 3), leaf);
+    let mut gone = visitor(LEAF, 7, 4);
+    gone.player_info.as_mut().unwrap().offline = true;
+    assert_eq!(receive(&mut b, &gone), [Item::Leave(leaf.id)]);
+    assert!(receive(&mut b, &visitor(LEAF, 7, 3)).is_empty());
+    let mut out = vec![];
+    b.maintain(15_050, &mut out);
+    assert_eq!(out, [Item::Leave(east.id)]);
+    assert_eq!(b.directory[&local.id].actor.as_ref(), Some(&local));
+}
+
+#[test]
+fn mesh_ignores_the_exact_source_name_across_restarts() {
+    let mut b = mesh();
+    let (direct, me) = (b.remote.clone(), b.me.clone());
+    let other = "Mute2&33333333&10";
+    for (version, name) in [(1, "Mute&11111111&10"), (2, "mUTE&22222222&20")] {
+        receive(&mut b, &state(&direct, version, &[&me, name, other], &[]));
+        receive(&mut b, &state(name, 1, &[&direct], &[1]));
+        receive(&mut b, &state(other, version, &[&direct], &[1]));
+        assert!(receive(&mut b, &visitor(name, 19, 1)).is_empty());
+        assert!(b.known_id(name, 19).is_none());
+        assert!(b
+            .graph
+            .status()
+            .iter()
+            .any(|n| { n.origin == name && n.confirmed && n.ignored && n.dropped == 1 }));
+        assert_eq!(b.graph.destinations(&direct, None), [other]);
+    }
+    assert_eq!(enter(&mut b, other, 19, 1).name, "Mute2·小林");
+}
+
+#[test]
+fn mesh_routes_movement_by_subscription_and_suppresses_local_reflections() {
+    let mut b = mesh();
+    let (direct, me) = (b.remote.clone(), b.me.clone());
+    let sibling = format!("Rota&{SITE}-88888888&20");
+    receive(&mut b, &state(&direct, 1, &[&me, EAST, &sibling], &[]));
+    receive(&mut b, &state(&sibling, 1, &[&direct], &[1]));
+    receive(&mut b, &state(EAST, 1, &[&direct, LEAF], &[2]));
+    receive(&mut b, &state(LEAF, 1, &[EAST], &[1]));
+    let actor = guest(42);
+    let movement = Item::Move {
+        id: actor.id,
+        channel: actor.channel,
+        hero: actor.hero,
+        pose: actor.pose,
+    };
+    let say = |world| {
+        Item::Say(Text {
+            id: 42,
+            name: "小林".into(),
+            world,
+            channel: if world { 6 } else { 1 },
+            body: "你好".into(),
+        })
+    };
+    let sent = b
+        .transmit(vec![
+            Item::Enter(actor),
+            say(false),
+            say(true),
+            movement.clone(),
+        ])
+        .unwrap();
+    assert!(sent[0].relay_to.is_empty());
+    for m in &sent[1..3] {
+        assert_eq!(m.msg_id, CHAT);
+        assert_eq!(m.relay_to, [EAST, LEAF]);
+    }
+    assert_eq!(sent[3].msg_id, MOVEMENT);
+    assert_eq!(sent[3].relay_to, [LEAF]);
+    for m in &sent {
+        assert!(receive(&mut b, m).is_empty());
+    }
+    assert!(receive(&mut b, &visitor(&sibling, 42, 2)).is_empty());
+    assert!(b.directory.is_empty());
+    receive(&mut b, &state(LEAF, 2, &[EAST], &[]));
+    assert!(b.transmit(vec![movement.clone()]).unwrap().is_empty());
+    receive(&mut b, &state(&direct, 2, &[&me, EAST], &[1]));
+    assert!(b.transmit(vec![movement]).unwrap()[0].relay_to.is_empty());
+
+    let bridge = "Rota&fedcba9876543210-88888888&20";
+    receive(&mut b, &state(&direct, 3, &[&me, bridge], &[]));
+    receive(&mut b, &state(bridge, 1, &[&direct], &[1]));
+    assert_ne!(enter(&mut b, bridge, TRANSIT_BASE, 1).id & TRANSIT_BIT, 0);
+    assert_eq!(enter(&mut b, &direct, TRANSIT_BASE, 1).id & TRANSIT_BIT, 0);
+}
+
+fn offline(origin: &str, raw: u32, version: u64) -> Link {
+    let mut m = visitor(origin, raw, version);
+    m.player_info.as_mut().unwrap().offline = true;
+    m
+}
+
+#[test]
+fn mesh_orders_offline_first_and_out_of_scope_without_allocating_aliases() {
+    let mut b = mesh();
+    let (direct, me) = (b.remote.clone(), b.me.clone());
+    receive(&mut b, &state(&direct, 1, &[&me, EAST], &[]));
+    receive(&mut b, &state(EAST, 1, &[&direct], &[]));
+    assert!(receive(&mut b, &offline(EAST, 42, 4)).is_empty());
+    assert!(receive(&mut b, &visitor(EAST, 42, 3)).is_empty());
+    assert!(b.aliases.is_empty() && b.directory.is_empty());
+    let other = enter(&mut b, &direct, 42, 1);
+    let live = enter(&mut b, EAST, 42, 5);
+    assert_ne!(live.id, other.id);
+    receive(&mut b, &state(&direct, 2, &[&me], &[]));
+    assert!(b.known_id(EAST, 42).is_none());
+    assert!(!b.directory.contains_key(&live.id));
+    assert_eq!(b.known_id(&direct, 42), Some(other.id));
+    receive(&mut b, &state(&direct, 3, &[&me, EAST], &[]));
+    assert!(receive(&mut b, &visitor(EAST, 42, 5)).is_empty());
+    assert_eq!(enter(&mut b, EAST, 42, 6), live);
+    b.start.channels.clear();
+    let mut elsewhere = visitor(EAST, 43, 8);
+    elsewhere.player_info.as_mut().unwrap().channel_id = 12;
+    assert!(receive(&mut b, &elsewhere).is_empty());
+    assert!(receive(&mut b, &visitor(EAST, 43, 7)).is_empty());
+    assert!(b.known_id(EAST, 43).is_none());
+}
+
+#[test]
+fn mesh_releases_inactive_directory_slots_without_reassigning_ids() {
+    let mut b = mesh();
+    let (direct, me) = (b.remote.clone(), b.me.clone());
+    receive(&mut b, &state(&direct, 1, &[&me], &[]));
+    let permanent = enter(&mut b, &direct, 1, 1);
+    let mut last = permanent.id;
+    for raw in 2..=MAX_IDS as u32 + 3 {
+        let current = enter(&mut b, &direct, raw, 1);
+        assert!(current.id > last);
+        last = current.id;
+        assert_eq!(
+            receive(&mut b, &offline(&direct, raw, 2)),
+            [Item::Leave(last)]
+        );
+        assert!(b.known_id(&direct, raw).is_none());
+    }
+    assert_eq!(b.directory.len(), 1);
+    assert_eq!(b.aliases[&direct].len(), 1);
+    assert_eq!(b.known_id(&direct, 1), Some(permanent.id));
+    for raw in 1..=RETIRED_LIMIT as u32 {
+        b.retired.record((EAST.into(), raw), 4, None);
+        b.retired.record((EAST.into(), raw), 5, None);
+    }
+    assert_eq!(b.retired.latest.len(), RETIRED_LIMIT);
+    assert_eq!(b.retired.order.len(), RETIRED_LIMIT);
+    // Even after forgetting a version, an old IPC alias is never reused.
+    assert!(enter(&mut b, &direct, 2, 10).id > last);
+}
+
+#[test]
+fn mesh_promotes_waiting_visitor_with_latest_pose_only_after_a_departure() {
+    let mut b = mesh();
+    let (direct, me) = (b.remote.clone(), b.me.clone());
+    receive(&mut b, &state(&direct, 1, &[&me], &[1]));
+    for raw in 1..=MAX_VISITORS as u32 {
+        enter(&mut b, &direct, raw, 1);
+    }
+    let raw = MAX_VISITORS as u32 + 1;
+    assert!(receive(&mut b, &visitor(&direct, raw, 1)).is_empty());
+    let id = b.known_id(&direct, raw).unwrap();
+    let mut spare = guest(raw);
+    spare.pose.pos[0] = 999;
+    let mut movement = b
+        .transmit(vec![Item::Move {
+            id: raw,
+            channel: 1,
+            hero: spare.hero,
+            pose: spare.pose,
+        }])
+        .unwrap()
+        .pop()
+        .unwrap();
+    movement.origin = direct.clone();
+    assert!(receive(&mut b, &movement).is_empty());
+    assert_eq!(b.visible.len(), MAX_VISITORS);
+    assert!(b.waiting.contains(&id));
+    let old = b.known_id(&direct, 1).unwrap();
+    spare.id = id;
+    spare.issued = [0; 3];
+    assert_eq!(
+        receive(&mut b, &offline(&direct, 1, 2)),
+        [Item::Leave(old), Item::Enter(spare)]
+    );
+    assert_eq!(b.visible.len(), MAX_VISITORS);
+    assert!(b.waiting.is_empty());
+}
+
+#[test]
+fn mesh_full_directory_requests_a_snapshot_only_after_space_returns() {
+    let mut b = mesh();
+    let (direct, me) = (b.remote.clone(), b.me.clone());
+    receive(&mut b, &state(&direct, 1, &[&me], &[]));
+    for raw in 1..=MAX_IDS as u32 + 1 {
+        let info = Info {
+            player_id: raw,
+            scene_id: 8888,
+            ..Default::default()
+        };
+        b.update(&direct, info, 1, &mut vec![]).unwrap();
+    }
+    let extra = MAX_IDS as u32 + 1;
+    assert!(b.known_id(&direct, extra).is_none());
+    assert_eq!(b.directory.len(), MAX_IDS);
+    assert!(!b.maintain(2000, &mut vec![]).1);
+    assert!(receive(&mut b, &offline(&direct, 1, 2)).is_empty());
+    assert!(b.maintain(2001, &mut vec![]).1);
+    assert!(!b.maintain(2002, &mut vec![]).1);
+    assert!(receive(&mut b, &visitor(&direct, extra, 1)).is_empty());
+    assert!(enter(&mut b, &direct, extra, 2).id > MAX_IDS as u32);
 }

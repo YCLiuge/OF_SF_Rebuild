@@ -212,6 +212,8 @@ fn committed_only_no_dm_or_cross_instance_leaks() {
     let cfg = settings();
     let c = Arc::new(Control {
         registry: vec![],
+        site: String::from("test"),
+        board: Default::default(),
         digest: String::new(),
         update: Default::default(),
         slots: vec![],
@@ -219,6 +221,7 @@ fn committed_only_no_dm_or_cross_instance_leaks() {
             plan: Plan {
                 enabled: true,
                 partners: vec![cfg.clone()],
+                ..Default::default()
             },
             revision: 1,
             changed_by: String::new(),
@@ -316,4 +319,121 @@ fn backpressure_preserves_the_game_socket_and_control_path() {
     assert_eq!(v.len(), n + 1);
     assert_eq!(v.last().unwrap().msg_id, 1008);
     assert!(a.partner_frame(1936, body));
+}
+
+fn node(name: &str) -> Node {
+    Node {
+        origin: name.into(),
+        hops: 1,
+        confirmed: true,
+        ignored: false,
+        visitors: 0,
+        dropped: 0,
+    }
+}
+
+#[test]
+fn overlap_elects_one_route_and_releases_on_disconnect() {
+    let mut b = mesh::Board::default();
+    let a = node("A&1");
+    let c = node("C&3");
+    let mut mid = node("B&2");
+    mid.hops = 2;
+    b.update(1, &[c, mid.clone()]);
+    b.update(0, &[a, mid]);
+    assert!(!b.exchange(0, vec![], vec![]).standby);
+    assert!(b.exchange(1, vec![], vec![]).standby);
+    b.remove(0);
+    assert!(!b.exchange(1, vec![], vec![]).standby);
+    assert!(b.exchange(0, vec![], vec![]).standby);
+}
+
+#[test]
+fn disjoint_routes_only_relay_shared_public_rooms_and_plain_chat_once() {
+    use of_partner_link::ipc::{TRANSIT_BASE, TRANSIT_BIT};
+    let scene = Scene::new();
+    let mut a = Projection::new(settings(), 0);
+    let mut other = settings();
+    other.rooms[0].peer = 12;
+    other.channels[0].peer = 11;
+    let mut b = Projection::new(other, 1);
+    let mut switch = mesh::Board::default();
+    let mut sa = Status::default();
+    let mut sb = Status::default();
+    a.enable_transit();
+    b.enable_transit();
+    switch.update(0, &[node("A&1")]);
+    switch.update(1, &[node("B&2")]);
+    for (i, p, st) in [(0, &mut a, &mut sa), (1, &mut b, &mut sb)] {
+        let batch = switch.exchange(i, vec![], vec![]);
+        let (rooms, out) = p.routed_tick(&scene, st, &batch).unwrap();
+        assert!(
+            rooms.is_empty() && out.is_empty(),
+            "no phantom movement subscription"
+        );
+    }
+    let once = TRANSIT_BIT | 37;
+    a.ingest(
+        &scene,
+        vec![
+            enter(9),
+            enter(once),
+            say(9, false, "附近"),
+            say(9, true, "世界"),
+            say(9, true, "[em:1]"),
+            say(once, false, "不再转发"),
+            say(10, false, "不在场"),
+        ],
+        10,
+        &mut sa,
+    )
+    .unwrap();
+    let (actors, msgs) = a.offer();
+    assert_eq!((actors.len(), msgs.len()), (1, 2));
+    let response = switch.exchange(0, actors, msgs);
+    assert!(response.chat.is_empty());
+    let batch = switch.exchange(1, vec![], vec![]);
+    let (rooms, mut out) = b.routed_tick(&scene, &mut sb, &batch).unwrap();
+    assert_eq!(rooms, [12]);
+    b.transit_chat(batch.chat, &mut out, 10, &mut sb);
+    let [Item::Enter(actor), Item::Say(near), Item::Say(world)] = out.as_slice() else {
+        panic!("{out:?}")
+    };
+    assert!(actor.id >= TRANSIT_BASE && actor.hero != 101099 && actor.issued[2] != 0);
+    assert_eq!(actor.id, near.id);
+    assert_eq!(
+        (near.channel, near.world, near.body.as_str()),
+        (12, false, "附近")
+    );
+    assert_eq!(
+        (world.channel, world.world, world.body.as_str()),
+        (11, true, "世界")
+    );
+    assert_eq!(sb.relay_chat, 2);
+    assert_eq!(sb.relayed, 1);
+    let next = switch.exchange(1, vec![], vec![]);
+    assert!(next.chat.is_empty());
+    assert!(b.routed_tick(&scene, &mut sb, &next).unwrap().1.is_empty());
+    switch.remove(0);
+    let next = switch.exchange(1, vec![], vec![]);
+    let (rooms, out2) = b.routed_tick(&scene, &mut sb, &next).unwrap();
+    assert!(rooms.is_empty());
+    assert_eq!(out2, vec![Item::Leave(actor.id)]);
+    assert_eq!(sb.relayed, 0);
+}
+
+#[test]
+fn busy_routes_do_not_reuse_active_aliases_or_lock_out_new_visitors() {
+    use std::collections::HashSet;
+    let mut ids = projection::Aliases::new(800_000, 825_000);
+    let mut seen = HashSet::new();
+    for uid in 1..=4096 {
+        let assigned = ids.get(uid, |k| k == 1).unwrap();
+        assert!(seen.insert(assigned));
+    }
+    assert_eq!(ids.get(1, |_| false).unwrap(), 800_000);
+    assert!(ids.get(2, |_| false).unwrap() > 804_095);
+    let mut last = projection::Aliases::new(824_999, 825_000);
+    assert_eq!(last.get(10, |_| false).unwrap(), 824_999);
+    assert_eq!(last.get(11, |_| false), Err(Fault::Transport));
 }

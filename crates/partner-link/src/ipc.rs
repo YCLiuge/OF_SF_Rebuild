@@ -12,7 +12,30 @@ pub struct Start {
     pub expected_prefix: String,
     pub rooms: Vec<u32>,
     pub channels: Vec<u32>,
+    #[serde(default)]
+    pub mesh: bool,
+    #[serde(default)]
+    pub ignored: Vec<String>,
+    #[serde(default)]
+    pub site: String,
 }
+
+/// No addresses cross this boundary. Node names are untrusted display data.
+#[derive(Debug, PartialEq, Eq, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Node {
+    pub origin: String,
+    pub hops: u16,
+    pub confirmed: bool,
+    pub ignored: bool,
+    pub visitors: u16,
+    pub dropped: u64,
+}
+
+// Internal identity bit, never a real player ID. A projected visitor already
+// bridged between networks must not be bridged a second time.
+pub const TRANSIT_BIT: u32 = 1 << 30;
+pub const TRANSIT_BASE: u32 = 900_000_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Pose {
@@ -83,6 +106,7 @@ pub enum Fault {
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Up {
     Ready(String),
+    Nodes(Vec<Node>),
     Refresh,
     Frame { items: Vec<Item>, filtered: u32 },
     End(Fault),
