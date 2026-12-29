@@ -38,6 +38,10 @@ pub(super) struct Manager {
 }
 
 impl Manager {
+    pub(super) fn partners(&self) -> &crate::scene::partners::Hub {
+        &self.rt.scene.partners
+    }
+
     pub(super) async fn warn_update(
         &self,
         db: &PgPool,

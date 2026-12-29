@@ -8,6 +8,7 @@ mod chat;
 mod emotes;
 mod fanout;
 pub(crate) mod federation;
+pub(crate) mod partners;
 mod furniture_view;
 pub(crate) mod gomoku;
 mod instance;
@@ -153,6 +154,7 @@ struct ChatChannel {
 }
 
 pub struct Scene {
+    pub(crate) partners: partners::Hub,
     federation_range: std::sync::OnceLock<(u32, u32)>,
     players: Shards<u32, Arc<Connection>>,
     rooms: rooms::Index,
@@ -464,6 +466,7 @@ fn place(
 impl Scene {
     pub fn new() -> Self {
         Self {
+            partners: partners::Hub::default(),
             federation_range: std::sync::OnceLock::new(),
             players: std::array::from_fn(|_| Mutex::default()),
             rooms: rooms::Index::new(),

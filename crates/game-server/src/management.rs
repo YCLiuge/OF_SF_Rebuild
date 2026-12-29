@@ -14,6 +14,7 @@ pub(crate) use mail::{load_mail_batches, poll_mail, CampaignMail, MailPoll};
 mod directory;
 mod delivery;
 mod sakura;
+mod partners;
 mod endpoint;
 mod game;
 mod identity;

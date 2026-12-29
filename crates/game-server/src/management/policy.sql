@@ -55,6 +55,17 @@ CREATE TABLE IF NOT EXISTS of_native_gm (
     uid bigint PRIMARY KEY REFERENCES of_native_players(uid) ON DELETE CASCADE,
     granted timestamptz NOT NULL DEFAULT now()
 );
+-- Only the scope is persisted. The process-local master switch is always
+-- closed on startup, including on a restored database or a second realm.
+CREATE TABLE IF NOT EXISTS of_native_partner_plan (
+    singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+    revision bigint NOT NULL DEFAULT 0 CHECK (revision >= 0),
+    plan text NOT NULL DEFAULT '',
+    registry text NOT NULL DEFAULT '',
+    changed_by text NOT NULL DEFAULT '',
+    changed_at timestamptz
+);
+INSERT INTO of_native_partner_plan(singleton) VALUES(true) ON CONFLICT DO NOTHING;
 CREATE TABLE IF NOT EXISTS of_native_management_audit (
     seq bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(),
     actor text NOT NULL, operation text NOT NULL, uid bigint, outcome text NOT NULL, detail text NOT NULL

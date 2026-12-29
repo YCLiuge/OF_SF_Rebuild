@@ -7,6 +7,8 @@ export const operationTitles = {
   'resources.features.reload':'发布区服特色资源',
   'mod.publish':'直接发布受管 Mod（含 DLL 和资源，限站长授权）',
   'delivery.manage':'设置游戏下载限速和并发',
+  'partners.view':'查看跨服互通与连接状态',
+  'partners.manage':'设置跨服范围和开关',
   'sakura.lines':'查看游戏线路与账号流量',
   'sakura.manage':'编辑线路备注和维护标记',
   'banner.list':'查看游戏横幅记录', 'banner.publish':'立即或定时发送游戏横幅', 'banner.cancel':'撤销待发游戏横幅',

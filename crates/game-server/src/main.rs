@@ -40,6 +40,7 @@ use tokio::{net::TcpListener, sync::watch};
 
 fn main() -> Result<()> {
     match env::args_os().nth(1).as_deref().and_then(std::ffi::OsStr::to_str){
+        Some("partner-worker") => { of_partner_link::run(); return Ok(()) }
         Some("--help")=>{println!("{}",settings::HELP);return Ok(())}
         Some("content")=>return catalog::command(env::args_os().skip(2)),
         Some("create-player")=>return tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(management::profile_issue::create(env::args_os().skip(2))),
@@ -137,6 +138,7 @@ async fn run(settings:settings::Settings,workers:settings::Workers,
         (http_socket.local_addr()?,game_socket.local_addr()?),handoff).await?;
     if admin_stop.phase() == Phase::Exiting { return Ok(()); }
     realm_lease::publish_ready(&mut lease).await?;
+    let partner_tasks = scene::partners::start(&runtime, watch.clone()).await;
     let rounds_task=tokio::spawn(multiplayer::service()?.maintain(runtime.clone(),watch.clone()));
     let snapshot_task=tokio::spawn(runtime.clone().maintain(watch.clone()));
     println!("Rust game={} http={} connections={limit} postgres_pool={connections} workers={} worker_source={} logical_cpus={}", game_socket.local_addr()?, http_socket.local_addr()?,workers.worker_threads,workers.source,workers.logical_cpus);
@@ -192,6 +194,7 @@ async fn run(settings:settings::Settings,workers:settings::Workers,
     // Readers can still publish observations while the sockets drain.
     report_stop.send_replace(true);
     report_task.await?;
+    for task in partner_tasks { let _ = task.await; }
     for task in world_tasks {task.await??;}
     manager_stop.send_replace(true);
     manager.await?;

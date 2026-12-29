@@ -529,12 +529,18 @@ impl ChatStore {
             reject(3)?;
             return Ok(true);
         }
+        // Capture scope before storage. Only committed native public chat is eligible.
+        let share = scene.partners.capture(scene, peer, req.r#type, req.expression, &text);
         let (rx, ack) = self
             .enqueue(scene, peer, req.r#type, req.player_id, text, req.expression)
             .await?;
         let saved = rx.await??;
         if saved.status == 1 {
+            let stream = saved.stream;
             scene.publish_saved_chat(peer, packet.packet_id, req.player_id, saved)?;
+            if let Some(event) = share {
+                scene.partners.committed(event, stream);
+            }
         } else {
             reject(saved.status)?;
         }

@@ -1,0 +1,383 @@
+//! The only public scene in this first deployment is Rota Plaza.
+//! Selecting a world chat never implicitly publishes scene membership.
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::HashSet,
+    net::{Ipv4Addr, SocketAddrV4},
+};
+
+pub const PLAZA: u32 = 9999;
+pub const MAX_PARTNERS: usize = 8;
+pub const MAX_PAIRS: usize = 32;
+pub const MAX_VISITORS: usize = 256;
+pub const MAX_IDS: usize = 1024;
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Protocol {
+    PendingTcp,
+    LinkV2,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Address {
+    pub ip: Ipv4Addr,
+    pub port: u16,
+}
+
+impl Address {
+    pub fn socket(&self) -> SocketAddrV4 {
+        SocketAddrV4::new(self.ip, self.port)
+    }
+    fn valid(&self) -> bool {
+        let [a, b, _, _] = self.ip.octets();
+        self.port >= 1024
+            && a != 0
+            && a != 127
+            && a < 224
+            && !self.ip.is_link_local()
+            && !(a == 100 && (64..=127).contains(&b))
+    }
+}
+
+/// Loaded by the operator from a private file. A web request cannot create destinations.
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Endpoint {
+    pub id: String,
+    pub label: String,
+    pub prefix: String,
+    pub note: String,
+    pub protocol: Protocol,
+    pub addresses: Vec<Address>,
+}
+pub fn validate_registry(list: &[Endpoint]) -> bool {
+    let mut ids = HashSet::new();
+    let mut addresses = HashSet::new();
+    !list.is_empty()
+        && list.len() <= MAX_PARTNERS
+        && list.iter().all(|e| {
+            (1..=24).contains(&e.id.len())
+                && e.id
+                    .bytes()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
+                && ids.insert(&e.id)
+                && label(&e.label)
+                && e.prefix.len() <= 64
+                && e.prefix
+                    .chars()
+                    .all(|c| !c.is_control() && !"<>&".contains(c))
+                && e.note.chars().count() <= 128
+                && e.note.chars().all(|c| !c.is_control())
+                && (1..=8).contains(&e.addresses.len())
+                && e.addresses
+                    .iter()
+                    .all(|a| a.valid() && addresses.insert(a.socket()))
+        })
+}
+
+fn label(s: &str) -> bool {
+    (1..=12).contains(&s.chars().count())
+        && s.trim() == s
+        && s.chars()
+            .all(|c| c.is_alphanumeric() || " ._-·".contains(c))
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Flow {
+    Both,
+    Receive,
+    Send,
+    Visible,
+}
+impl Flow {
+    pub fn allows(self, outbound: bool) -> bool {
+        match self {
+            Self::Both => true,
+            Self::Receive => !outbound,
+            Self::Send => outbound,
+            Self::Visible => false,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pair {
+    pub local: u32,
+    pub peer: u32,
+    pub dir: Flow,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Limits {
+    pub interval_ms: u32,
+    pub burst: u32,
+    pub repeat: u32,
+    pub channel_rate: u32,
+    pub peer_rate: u32,
+    pub visitors: u32,
+    pub movement: u32,
+}
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            interval_ms: 500,
+            burst: 3,
+            repeat: 2,
+            channel_rate: 8,
+            peer_rate: 30,
+            visitors: 32,
+            movement: 5,
+        }
+    }
+}
+impl Limits {
+    fn valid(&self) -> bool {
+        (250..=10000).contains(&self.interval_ms)
+            && (1..=5).contains(&self.burst)
+            && (1..=3).contains(&self.repeat)
+            && (1..=15).contains(&self.channel_rate)
+            && (self.channel_rate..=50).contains(&self.peer_rate)
+            && (1..=32).contains(&self.visitors)
+            && (1..=5).contains(&self.movement)
+    }
+}
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Settings {
+    pub id: String,
+    pub label: String,
+    pub address: Address,
+    pub protocol: Protocol,
+    pub enabled: bool,
+    pub presence: bool,
+    pub nearby: bool,
+    pub world: bool,
+    pub rooms: Vec<Pair>,
+    pub channels: Vec<Pair>,
+    pub limits: Limits,
+}
+#[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Plan {
+    pub enabled: bool,
+    pub partners: Vec<Settings>,
+}
+
+impl Plan {
+    pub fn closed(registry: &[Endpoint]) -> Self {
+        let first = vec![Pair {
+            local: 1,
+            peer: 1,
+            dir: Flow::Both,
+        }];
+        Self {
+            enabled: false,
+            partners: registry
+                .iter()
+                .map(|e| Settings {
+                    id: e.id.clone(),
+                    label: e.label.clone(),
+                    address: e.addresses[0].clone(),
+                    protocol: e.protocol,
+                    enabled: false,
+                    presence: true,
+                    nearby: true,
+                    world: true,
+                    rooms: first.clone(),
+                    channels: first.clone(),
+                    limits: Limits::default(),
+                })
+                .collect(),
+        }
+    }
+    pub fn validate(
+        &self,
+        registry: &[Endpoint],
+        scene: (u32, u32),
+        world: (u32, u32),
+    ) -> Result<(), &'static str> {
+        if !validate_registry(registry) || self.partners.len() != registry.len() {
+            return Err("partner_registry");
+        }
+        if self.enabled && !self.partners.iter().any(|p| p.enabled) {
+            return Err("partner_none");
+        }
+        let mut names = HashSet::new();
+        for (e, p) in registry.iter().zip(&self.partners) {
+            if e.id != p.id || !e.addresses.contains(&p.address) {
+                return Err("partner_address");
+            }
+            if !label(&p.label) || !names.insert(p.label.to_lowercase()) {
+                return Err("partner_label");
+            }
+            if p.enabled && p.protocol != Protocol::LinkV2 {
+                return Err("partner_protocol");
+            }
+            if !p.limits.valid() {
+                return Err("partner_limits");
+            }
+            if p.nearby && !p.presence
+                || p.enabled && !p.presence && !p.world
+                || p.presence && p.rooms.is_empty()
+                || p.world && p.channels.is_empty()
+            {
+                return Err("partner_scope");
+            }
+            for (rows, range, is_world) in [(&p.rooms, scene, false), (&p.channels, world, true)] {
+                let mut locals = HashSet::new();
+                let mut peers = HashSet::new();
+                if rows.len() > MAX_PAIRS
+                    || rows.iter().any(|r| {
+                        !(range.0..=range.1).contains(&r.local)
+                            || r.local == 0
+                            || !(1..=if is_world { 9999 } else { 99999 }).contains(&r.peer)
+                            || (is_world && r.dir == Flow::Visible)
+                            || !locals.insert(r.local)
+                            || !peers.insert(r.peer)
+                    })
+                {
+                    return Err(if is_world {
+                        "partner_world"
+                    } else {
+                        "partner_room"
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Settings {
+    // The on-wire room always uses the partner's number, in both directions.
+    pub fn route(&self, world: bool, number: u32, outbound: bool) -> Option<u32> {
+        let rows = if world && self.world {
+            &self.channels
+        } else if !world && self.presence && self.nearby {
+            &self.rooms
+        } else {
+            return None;
+        };
+        let r = rows.iter().find(|r| {
+            if outbound {
+                r.local == number
+            } else {
+                r.peer == number
+            }
+        })?;
+        r.dir
+            .allows(outbound)
+            .then_some(if outbound { r.peer } else { r.local })
+    }
+    pub fn local_room(&self, channel: u32) -> Option<u32> {
+        self.presence
+            .then(|| {
+                self.rooms
+                    .iter()
+                    .find(|r| r.peer == channel)
+                    .map(|r| r.local)
+            })
+            .flatten()
+    }
+}
+
+/// Public chat only. Reject mixed rich/Mod/emote text as a unit, preserving the
+/// exact native message (and its meaning) on the originating server.
+pub fn plain_text(s: &str) -> bool {
+    let s = s.trim();
+    !s.is_empty()
+        && s.len() <= 512
+        && s.chars().count() <= 150
+        && !s.starts_with(['/', '!', '#', '！', '／', '\\'])
+        && !s.chars().any(|c| {
+            c.is_control()
+                || matches!(c,
+            '<' | '>' | '[' | ']' | '{' | '}' | '\u{00ad}' | '\u{061c}' | '\u{feff}'
+            | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}'
+            | '\u{e000}'..='\u{f8ff}' | '\u{fffc}')
+        })
+}
+
+pub fn nickname(raw: &str) -> String {
+    let text: String = raw
+        .chars()
+        .filter(|c| c.is_alphanumeric() || " ._·-".contains(*c))
+        .take(14)
+        .collect();
+    let s = text.trim();
+    if s.is_empty() {
+        "访客".to_owned()
+    } else {
+        s.to_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn list() -> Vec<Endpoint> {
+        vec![Endpoint {
+            id: "pair1".into(),
+            label: "访客服".into(),
+            prefix: "beef".into(),
+            note: String::new(),
+            protocol: Protocol::LinkV2,
+            addresses: vec![Address {
+                ip: Ipv4Addr::new(192, 0, 2, 1),
+                port: 11000,
+            }],
+        }]
+    }
+    #[test]
+    fn off_and_pinned() {
+        let a = list();
+        let mut v = Plan::closed(&a);
+        let ok = |v: &Plan| v.validate(&a, (1, 123), (1, 32)).is_ok();
+        assert!(ok(&v) && !v.enabled && !v.partners[0].enabled);
+        v.enabled = true;
+        assert!(!ok(&v));
+        v.partners[0].enabled = true;
+        assert!(ok(&v));
+        for op in 0..9 {
+            let mut tmp = v.clone();
+            let p = &mut tmp.partners[0];
+            match op {
+                0 => p.address.port += 1,
+                1 => p.presence = false,
+                2 => p.protocol = Protocol::PendingTcp,
+                3 => p.rooms.push(p.rooms[0]),
+                4 => p.channels[0].dir = Flow::Visible,
+                5 => p.channels[0].peer = 0,
+                6 => p.channels[0].local = 33,
+                7 => p.limits.visitors = 33,
+                _ => p.label = " <b>".into(),
+            }
+            assert!(!ok(&tmp))
+        }
+        let mut b = list();
+        b[0].addresses[0].ip = Ipv4Addr::LOCALHOST;
+        assert!(!validate_registry(&b));
+    }
+    #[test]
+    fn separate_scopes() {
+        let mut x = Plan::closed(&list()).partners.remove(0);
+        x.rooms[0].dir = Flow::Send;
+        x.channels[0] = Pair {
+            local: 5,
+            peer: 8,
+            dir: Flow::Receive,
+        };
+        assert_eq!(x.route(true, 8, false), Some(5));
+        assert_eq!(x.route(true, 5, true), None);
+        assert_eq!(x.route(false, 1, false), None);
+        assert_eq!(x.route(false, 1, true), Some(1));
+        assert_eq!(x.local_room(1), Some(1));
+        x.presence = false;
+        assert_eq!(x.route(false, 1, true), None);
+        assert_eq!(x.local_room(1), None);
+        assert_eq!(x.route(true, 8, false), Some(5));
+    }
+}

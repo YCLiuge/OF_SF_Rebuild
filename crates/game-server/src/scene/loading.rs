@@ -115,6 +115,15 @@ impl Loading {
 }
 
 impl Cursor {
+    // Remote visitors have no native scene snapshot. Hold them until the
+    // client has signalled readiness or the idle-roster retry has run.
+    pub(super) fn partner_phase(&self) -> u8 {
+        let Some(load) = self.loading.take() else { return 3 };
+        let phase = load.retries;
+        self.loading.set(Some(load));
+        phase
+    }
+
     fn reconcile(
         &self,
         load: Box<Loading>,

@@ -40,6 +40,19 @@ export function capacityEditorRange() {
 }
 
 const FRIENDLY_ERRORS = {
+  partners_view_required:'请同时勾选「查看跨服互通与连接状态」。',
+  partner_revision:'另一位管理员已更新配置。请重新读取后再编辑。',
+  partner_registry:'合作服清单已变动。请重新读取。',
+  partner_address:'地址不在这条线路的批准列表中。',
+  partner_unavailable:'跨服功能暂不可用，请核对服务器的地址清单。',
+  partner_label:'简称需要 1 至 12 个字符，各线路不能重名。可使用中英文、数字、空格、点、短横线和下划线。',
+  partner_protocol:'启用前请先确认对方支持 RemoteLink v2 和 UDP 转发。',
+  partner_none:'请先选择至少一个合作服，再开启跨服互通。',
+  partner_scope:'请为已启用的合作服选择互通范围并填写频道。',
+  partner_room:'广场线路编号超出范围或重复。请检查两侧的一对一映射。',
+  partner_world:'世界频道编号超出范围或重复。请检查两侧的一对一映射。',
+  partner_limits:'请核对限流范围。整服每秒消息数不能低于单频道。',
+  partner_confirm:'启用互通前请确认消息范围。',
   sakura_unavailable:'线路服务暂时无法同步，请稍后重新读取。',
   sakura_changed:'这条线路已变动。请重新读取并核对最新备注。',
   sakura_busy:'已有线路操作正在确认，请稍后重试。',

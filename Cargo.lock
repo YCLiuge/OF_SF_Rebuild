@@ -904,6 +904,7 @@ dependencies = [
  "of-delivery-control",
  "of-line-control",
  "of-mod-protocol",
+ "of-partner-link",
  "percent-encoding",
  "png",
  "prost",
@@ -964,6 +965,17 @@ dependencies = [
  "time",
  "tokio",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "of-partner-link"
+version = "0.1.0"
+dependencies = [
+ "prost",
+ "rand",
+ "serde",
+ "serde_json",
+ "snap",
 ]
 
 [[package]]
@@ -1455,6 +1467,12 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 dependencies = [
  "serde",
 ]
+
+[[package]]
+name = "snap"
+version = "1.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "199905e6153d6405f9728fe44daace35f8f837bbf830bb6e85fbd5828709a886"
 
 [[package]]
 name = "socket2"

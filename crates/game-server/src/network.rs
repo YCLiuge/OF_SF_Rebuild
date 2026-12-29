@@ -362,7 +362,24 @@ impl Peer {
         let body = crate::identities::packet(msg_id, body, crate::identities::Direction::Output)?;
         self.enqueue(msg_id, packet_id, body).map(|_| ())
     }
+    /// Foreign visitors never receive a control reserve and cannot close the
+    /// native socket. Skip congested viewers before doing any translation.
+    pub(crate) fn partner_frame(&self, msg_id: u32, body: Bytes) -> bool {
+        if !matches!(msg_id, 1206 | 1208 | 1936)
+            || body.len() > 64 * 1024
+            || self.queue.capacity() <= self.queue.max_capacity() / 2
+            || self.bytes.available_permits() < PEER_BYTES * 3 / 4
+            || self.total.available_permits() < OUTPUT_BYTES / 2
+        {
+            return false;
+        }
+        // The caller has already encoded temporary wire IDs.
+        matches!(self.enqueue_inner(msg_id, 0, body, true), Ok(true))
+    }
     fn enqueue(&self, msg_id: u32, packet_id: u32, body: Bytes) -> io::Result<bool> {
+        self.enqueue_inner(msg_id, packet_id, body, false)
+    }
+    fn enqueue_inner(&self, msg_id: u32, packet_id: u32, body: Bytes, optional: bool) -> io::Result<bool> {
         if msg_id == 0 || body.len() > wire::MAX_BODY {
             return Err(io::ErrorKind::InvalidInput.into());
         }
@@ -411,6 +428,7 @@ impl Peer {
                 .ok()
         })();
         if queued.is_none() {
+            if optional { return Ok(false); }
             if msg_id != 1010 && self.draining.load(Ordering::Acquire) {
                 return Ok(false);
             }

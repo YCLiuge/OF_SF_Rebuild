@@ -453,6 +453,28 @@
     "description": "Read native runtime, persistence, network and SQL metrics.",
     "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {}, "required": [], "type": "object"}
   },
+  "partners.view": {
+    "handler": {"read": "partners"},
+    "access": "operator",
+    "availability": "running",
+    "description": "查看跨服互通的批准地址、频道范围、限流与连接状态。仅限站长授权。",
+    "inputSchema": {"type":"object","additionalProperties":false,"properties":{},"required":[]}
+  },
+  "partners.manage": {
+    "handler": {"write": "partners"},
+    "access": "operator",
+    "availability": "running",
+    "description": "管理批准的跨服连接和消息范围，可立即断开全部线路。需要查看跨服互通权限，仅限站长授权。",
+    "inputSchema": {
+      "type":"object","additionalProperties":false,"required":["action"],
+      "properties":{
+        "action":{"type":"string","enum":["save","disconnect"]},
+        "revision":{"type":"integer","minimum":0},
+        "plan":{"type":"object"},
+        "confirm":{"type":"boolean"}
+      }
+    }
+  },
   "sakura.lines": {
     "handler": {"read": "sakura"},
     "access": "operator",

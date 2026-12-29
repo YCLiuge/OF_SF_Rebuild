@@ -54,6 +54,13 @@ const WORKBENCHES: &[Workbench] = &[
         Operations(&["sakura.lines"]),
     ),
     view(
+        "partners",
+        "跨服互通",
+        MONITOR,
+        "管理合作服、广场互见、附近与世界频道和跨服限流",
+        Operations(&["partners.view"]),
+    ),
+    view(
         "duty",
         "在线值班",
         MONITOR,

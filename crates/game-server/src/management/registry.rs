@@ -30,6 +30,7 @@ pub(super) enum Read {
     Photos,
     Rewards,
     Sakura,
+    Partners,
 }
 
 #[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
@@ -48,6 +49,7 @@ pub(super) enum Write {
     ModPublish,
     Delivery,
     Sakura,
+    Partners,
     Notice,
     ResolveReport,
     WithdrawPhoto,

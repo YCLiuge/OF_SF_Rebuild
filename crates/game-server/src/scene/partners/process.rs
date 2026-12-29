@@ -1,0 +1,246 @@
+//! One supervised process per explicitly enabled neighbour. Retry transport
+//! errors with backoff; a policy error requires an explicit operator action.
+use super::{projection::Projection, Control, Slot, Status};
+use crate::scene::{self, Scene};
+use of_partner_link::{
+    ipc::{self, Down, Fault, Start, Up, MAX_BATCH, MAX_IPC},
+    policy::Settings,
+};
+use std::{process::Stdio, sync::Arc, time::Duration};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    process::{ChildStdin, ChildStdout, Command},
+    sync::{broadcast::error::TryRecvError, mpsc, watch},
+    time::{self, Instant},
+};
+
+pub(super) async fn supervise(
+    scene: Arc<Scene>,
+    control: Arc<Control>,
+    slot: Arc<Slot>,
+    mut desired: watch::Receiver<Option<Settings>>,
+    mut stop: watch::Receiver<bool>,
+) {
+    let mut retry = 0u32;
+    let mut cooldown = Instant::now();
+    loop {
+        if *stop.borrow() {
+            break;
+        }
+        let next = desired.borrow_and_update().clone();
+        let Some(settings) = next else {
+            slot.set(Status::new("off"));
+            retry = 0;
+            tokio::select! {_=stop.changed()=>break,_=desired.changed()=>continue}
+        };
+        if cooldown > Instant::now() {
+            let mut st = Status::new("cooldown");
+            st.retry_at = st.since
+                + cooldown
+                    .saturating_duration_since(Instant::now())
+                    .as_millis() as i64;
+            slot.set(st);
+            tokio::select! {_=stop.changed()=>break,_=desired.changed()=>continue,_=time::sleep_until(cooldown)=>{}}
+        }
+        let mut state = Status::new("connecting");
+        let mut projection = Projection::new(settings.clone(), slot.index);
+        slot.set(state.clone());
+        let fault = tokio::select! {
+            biased;
+            _=stop.changed()=>None,
+            _=desired.changed()=>None,
+            e=connect(&scene,&control,&slot,&settings,&mut projection,&mut state)=>Some(e),
+        };
+        // The old worker has been dropped and killed. The counterpart expires
+        // its previous direct neighbour after nine seconds. Do not overlap.
+        cooldown = Instant::now() + Duration::from_secs(12);
+        slot.set(Status::new("closing"));
+        for _ in 0..12 {
+            if projection.clear(&scene) || *stop.borrow() {
+                break;
+            }
+            time::sleep(Duration::from_millis(100)).await;
+        }
+        let Some(reason) = fault else {
+            retry = 0;
+            continue;
+        };
+        let transient = matches!(reason, Fault::Timeout | Fault::Transport | Fault::Worker);
+        state.fault = Some(reason);
+        state.visitors = 0;
+        state.local = 0;
+        if state.state == "online" && scene::millis() - state.since > 60_000 {
+            retry = 0
+        }
+        state.since = scene::millis();
+        if transient {
+            let delay = 12u64 << retry.min(4);
+            retry = retry.saturating_add(1);
+            state.state = "retry";
+            state.retry_at = state.since + (delay * 1000) as i64;
+            slot.set(state);
+            tokio::select! {
+                _=stop.changed()=>break,
+                _=desired.changed()=>retry=0,
+                _=time::sleep(Duration::from_secs(delay))=>{}
+            }
+        } else {
+            state.state = "blocked";
+            slot.set(state);
+            tokio::select! {_=stop.changed()=>break,_=desired.changed()=>retry=0}
+        }
+    }
+    slot.set(Status::new("off"));
+}
+async fn send(w: &mut ChildStdin, msg: &Down) -> Result<(), Fault> {
+    let bytes = ipc::encode(msg).map_err(|_| Fault::Capacity)?;
+    time::timeout(Duration::from_millis(600), w.write_all(&bytes))
+        .await
+        .map_err(|_| Fault::Worker)?
+        .map_err(|_| Fault::Worker)
+}
+async fn listen(mut r: ChildStdout, tx: mpsc::Sender<Up>) {
+    // read_exact is not cancellation safe. This dedicated reader lives and
+    // dies with the child, and cannot build an unbounded host queue.
+    while let Ok(len) = r.read_u32().await {
+        if len == 0 || len as usize > MAX_IPC {
+            break;
+        }
+        let mut data = vec![0; len as usize];
+        if r.read_exact(&mut data).await.is_err() {
+            break;
+        }
+        let Ok(up) = serde_json::from_slice::<Up>(&data) else {
+            break;
+        };
+        if tx.send(up).await.is_err() {
+            break;
+        }
+    }
+}
+struct Reader(tokio::task::JoinHandle<()>);
+impl Drop for Reader {
+    fn drop(&mut self) {
+        self.0.abort()
+    }
+}
+async fn connect(
+    scene: &Scene,
+    c: &Control,
+    slot: &Slot,
+    settings: &Settings,
+    p: &mut Projection,
+    state: &mut Status,
+) -> Fault {
+    let Ok(exe) = std::env::current_exe() else {
+        return Fault::Worker;
+    };
+    let mut cmd = Command::new(exe);
+    cmd.arg("partner-worker")
+        .env_clear()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    {
+        if let Some(root) = std::env::var_os("SystemRoot") {
+            cmd.env("SystemRoot", root);
+        }
+        cmd.creation_flags(0x08000000);
+    }
+    let Ok(mut child) = cmd.spawn() else {
+        return Fault::Worker;
+    };
+    let Some(mut w) = child.stdin.take() else {
+        return Fault::Worker;
+    };
+    let Some(r) = child.stdout.take() else {
+        return Fault::Worker;
+    };
+    let (tx, mut rx) = mpsc::channel(16);
+    let _reader = Reader(tokio::spawn(listen(r, tx)));
+    let start = Start {
+        target: settings.address.clone(),
+        expected_prefix: c.registry[slot.index].prefix.clone(),
+        rooms: settings
+            .rooms
+            .iter()
+            .filter(|_| settings.presence)
+            .map(|a| a.peer)
+            .collect(),
+        channels: settings
+            .channels
+            .iter()
+            .filter(|_| settings.world)
+            .map(|a| a.peer)
+            .collect(),
+    };
+    if let Err(e) = send(&mut w, &Down::Start(start)).await {
+        return e;
+    }
+    let epoch = Instant::now();
+    let mut tick = time::interval(Duration::from_millis(
+        1000 / u64::from(settings.limits.movement),
+    ));
+    tick.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
+    let mut chat = None;
+    let result:Result<(),Fault>=async{
+        loop{
+            tokio::select!{
+                biased;
+                _=tick.tick()=>{
+                    let now=epoch.elapsed().as_millis() as u64;
+                    let (scene_limits,world_limits)=super::bounds();
+                    let revision={
+                        let current=c.current.read().unwrap_or_else(|e|e.into_inner());
+                        if !current.plan.enabled || current.plan.partners.get(slot.index)!=Some(settings)
+                            || current.plan.validate(&c.registry,scene_limits,world_limits).is_err(){
+                            return Err(Fault::Suppressed)
+                        }
+                        current.revision
+                    };
+                    let (occupied,mut items)=if let Some(ch)=chat.as_mut(){
+                        let (occupied,mut items)=p.tick(scene,state)?;
+                        let ch:&mut tokio::sync::broadcast::Receiver<super::Chat>=ch;
+                        for _ in 0..64{
+                            if items.len()>=MAX_BATCH{break}
+                            match ch.try_recv(){
+                                Ok(e) if e.revision==revision=>match p.forward(scene,e,now)?{
+                                    Some(text)=>items.push(text),None=>state.filtered+=1
+                                },
+                                Ok(_)=>state.filtered+=1,
+                                Err(TryRecvError::Lagged(n))=>state.pressure+=n,
+                                Err(_)=>break,
+                            }
+                        }
+                        (occupied,items)
+                    }else{(vec![],vec![])};
+                    state.sent+=items.len() as u64;
+                    send(&mut w,&Down::Frame{occupied,items:std::mem::take(&mut items)}).await?;
+                    slot.set(state.clone());
+                },
+                message=rx.recv()=>{
+                    match message.ok_or(Fault::Worker)?{
+                        Up::Ready(name) if chat.is_none() && name.chars().count()<=14=>{
+                            state.state="online";state.since=scene::millis();state.remote=name;
+                            chat=Some(c.chat.subscribe());
+                            slot.set(state.clone());
+                        }
+                        Up::Refresh if chat.is_some()=>p.refresh(),
+                        Up::Frame{items,filtered}=>{
+                            state.filtered+=u64::from(filtered);
+                            if !items.is_empty(){
+                                if chat.is_none(){return Err(Fault::Protocol)}
+                                p.ingest(scene,items,epoch.elapsed().as_millis() as u64,state)?
+                            }
+                        }
+                        Up::End(e)=>return Err(e),
+                        _=>return Err(Fault::Protocol)
+                    }
+                }
+            }
+        }
+    }.await;
+    result.err().unwrap_or(Fault::Worker)
+}

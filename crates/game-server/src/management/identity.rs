@@ -16,6 +16,7 @@ pub(super) mod delegation;
 
 // Only root may delegate external services, code updates or changes to global enforcement.
 const DIRECT_ONLY: &[&str] = &[super::mod_publish::OP, super::sakura::VIEW, super::sakura::MANAGE,
+    super::partners::VIEW, super::partners::MANAGE,
     "safety.set", "realm.standby", "realm.start", "realm.stop"];
 
 pub(super) struct Principal {
@@ -305,6 +306,7 @@ impl Authority {
         }
         let ops = permissions(&v["operations"])?;
         for (write, read, error) in [
+            (super::partners::MANAGE, super::partners::VIEW, "partners_view_required"),
             (super::sakura::MANAGE, super::sakura::VIEW, "sakura_view_required"),
             ("safety.set", "safety.get", "safety_view_required"),
             ("incidents.review", "incidents.list", "incident_view_required"),
