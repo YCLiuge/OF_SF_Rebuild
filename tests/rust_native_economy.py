@@ -119,6 +119,9 @@ def run(args):
                 assert same == uid
                 with closing(stream):
                     verify(pb, MsgId, stream, uid, call, query, amount)
+                from native_rod_break import verify_breaks
+                verify_breaks(pb, MsgId, uid, call, query, amount,
+                              lambda: entered(new_ticket("login")[1]["ticket"]))
                 from native_energy_rollover import verify_rollover
                 verify_rollover(pb, MsgId, uid, call, query,
                                 lambda: login(game, new_ticket("login")[1]["ticket"]))

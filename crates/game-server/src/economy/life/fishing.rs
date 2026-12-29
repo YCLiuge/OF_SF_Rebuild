@@ -133,6 +133,7 @@ fn daylight(cfg: &Resources, scene: &Scene, place: Place, p: &Peer) -> bool {
     );
     (21600..64800).contains(&(time % 86400))
 }
+mod replacement;
 mod rod;
 pub(in crate::economy) use rod::owned_instance;
 
@@ -340,7 +341,7 @@ pub(super) async fn request(
                 .and_then(|a| a.team)
                 .unwrap_or_default();
             let lead = team.char1.as_ref().map_or(0, |c| c.char_id);
-            let Some(rod::Rod { template: rod, instance, remaining }) =
+            let Some(selected) =
                 rod::equipped(&mut tx, uid, input.fishing_rod_id, &team, &cfg.angling).await?
             else {
                 break 'cast if cfg
@@ -355,6 +356,9 @@ pub(super) async fn request(
                     1443
                 };
             };
+            let rod::Rod { template: rod, instance, remaining } = replacement::follow(
+                &mut tx, uid, lead, input.fishing_rod_id, selected, &cfg.angling,
+            ).await?;
             if let Some(active) = old.filter(|v| v.place == loc) {
                 // Requests can switch between template and instance notation.
                 // Only the same physical cast may reuse an outstanding preview.
@@ -465,8 +469,10 @@ pub(crate) async fn tick(db: &PgPool, scene: &Scene, p: &Peer) -> Result<(), sql
     let mut save = tx.begin().await?;
     let mut frames = vec![];
     let mut result = pb::FishingResultNotice::default();
+    let mut replacement = None;
     result.status = catch::settle(&mut save, uid, &cast, &mut result, &mut frames).await?;
     if result.status == OK {
+        replacement = replacement::on_break(&mut save, uid, &cast, &result, &mut frames).await?;
         save.commit().await?;
     } else {
         save.rollback().await?;
@@ -491,6 +497,9 @@ pub(crate) async fn tick(db: &PgPool, scene: &Scene, p: &Peer) -> Result<(), sql
     tx.commit().await?;
     for (id, no, body) in frames {
         p.send(id, no, body.into())?;
+    }
+    if let Some(change) = replacement {
+        change.publish(scene, p)?;
     }
     Ok(())
 }

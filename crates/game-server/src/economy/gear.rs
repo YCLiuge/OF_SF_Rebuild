@@ -165,7 +165,7 @@ async fn save_item(
         .bind(uid).bind(i64::from(id)).bind(instance).bind(item.encode_to_vec()).execute(&mut **tx).await?;
     Ok(())
 }
-async fn save_actor(tx: &mut Tx<'_>, uid: i64, actor: &pb::Character) -> Result<(), sqlx::Error> {
+pub(super) async fn save_actor(tx: &mut Tx<'_>, uid: i64, actor: &pb::Character) -> Result<(), sqlx::Error> {
     sqlx::query("INSERT INTO of_native_econ_characters(uid,character_id,payload) VALUES($1,$2,$3) ON CONFLICT(uid,character_id) DO UPDATE SET payload=EXCLUDED.payload")
         .bind(uid).bind(i64::from(actor.character_id)).bind(actor.encode_to_vec()).execute(&mut **tx).await?;
     Ok(())

@@ -22,7 +22,7 @@ pub(super) async fn weapon(
     .await?;
     raw.as_deref().map(decode).transpose()
 }
-fn rod(item: &pb::ItemDetail, config: &Resources) -> Option<Rod> {
+pub(super) fn rod(item: &pb::ItemDetail, config: &Resources) -> Option<Rod> {
     let main = item.main_item.as_ref()?;
     let pb::item_info::Item::Weapon(w) = main.item.as_ref()? else {
         return None;
@@ -130,7 +130,8 @@ async fn owned(
     request: u32,
     cfg: &Resources,
 ) -> Result<Option<Rod>, sqlx::Error> {
-    // A selected empty rod stays selected, even if a spare has full durability.
+    // An explicitly selected empty rod stays selected. Automatic replacement
+    // happens only when a successful catch consumes the last durability.
     let selected = [
         actor.map_or(0, |c| c.gather_weapon),
         actor
@@ -188,7 +189,7 @@ async fn owned(
 }
 
 static RODS: OnceLock<Map<u32, Set<u32>>> = OnceLock::new();
-fn starter_rods() -> Result<&'static Map<u32, Set<u32>>, sqlx::Error> {
+pub(super) fn starter_rods() -> Result<&'static Map<u32, Set<u32>>, sqlx::Error> {
     if let Some(v) = RODS.get() {
         return Ok(v);
     }

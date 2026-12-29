@@ -44,7 +44,7 @@ impl Course {
         elapsed_ms: i64,
         limit_ms: i64,
         checkpoint: &mut Vec<u8>,
-    ) -> Result<(), i32> {
+    ) -> Result<bool, i32> {
         let Some(team) = stage.teams.last_mut() else {
             return Err(471);
         };
@@ -64,9 +64,14 @@ impl Course {
         } else {
             pb::BossRushStageBattleInfo::decode(checkpoint.as_slice()).map_err(|_| 3)?
         };
-        let damage = request
-            .total_damage_hp
-            .min(self.hp.saturating_sub(stage.total_damage_hp));
+        // A victorious 2709 may omit damage or round the final hit down.
+        // Only the last team's share is outstanding after earlier relays.
+        let remaining = self.hp.saturating_sub(stage.total_damage_hp);
+        let damage = if request.win {
+            remaining
+        } else {
+            request.total_damage_hp.min(remaining)
+        };
         // A zero-time, zero-damage team is the client's resume marker.
         let elapsed = elapsed_ms.clamp(1, limit_ms.max(1));
         team.total_consume_time = elapsed;
@@ -75,7 +80,10 @@ impl Course {
         stage.total_score += damage;
         stage.total_consume_time += elapsed;
         *checkpoint = self.checkpoint(stage, saved).encode_to_vec();
-        Ok(())
+        // A previous best may already have set is_passed on a replay.
+        let cleared = stage.total_damage_hp >= self.hp;
+        stage.is_passed |= cleared;
+        Ok(cleared)
     }
 }
 struct Season {
@@ -347,12 +355,13 @@ impl Run {
       .bind(uid).bind(i64::from(info.season_id)).bind(info.encode_to_vec()).bind(&self.phase).bind(self.battle).bind(&self.checkpoint).bind(&self.receipt).bind(i64::try_from(info.best_total_score)?).bind(i64::try_from(projection)?).bind(info.challenge_end_time).execute(&mut **tx).await?;
         Ok(())
     }
-    async fn finish(&mut self, tx: &mut Tx<'_>, uid: i64, cfg: &Season) -> Result<()> {
+    fn finish_scores(&mut self) -> Vec<pb::BossRushStageInfo> {
         let info = &mut self.info;
+        let mut records = Vec::new();
         for stage in &mut info.stage_infos {
             if stage.total_score > stage.best_score {
                 stage.best_score = stage.total_score;
-                sqlx::query("INSERT INTO of_native_boss_best VALUES($1,$2,$3,$4) ON CONFLICT(uid,season,stage) DO UPDATE SET data=excluded.data").bind(uid).bind(i64::from(info.season_id)).bind(stage.stage_index).bind(stage.encode_to_vec()).execute(&mut **tx).await?;
+                records.push(stage.clone());
             }
             stage.total_score = 0;
             stage.total_damage_hp = 0;
@@ -364,6 +373,19 @@ impl Run {
         info.challenge_end_time = 0;
         info.current_stage_index = -1;
         self.phase = "idle".into();
+        records
+    }
+    async fn finish(&mut self, tx: &mut Tx<'_>, uid: i64, cfg: &Season) -> Result<()> {
+        for stage in self.finish_scores() {
+            sqlx::query("INSERT INTO of_native_boss_best VALUES($1,$2,$3,$4) ON CONFLICT(uid,season,stage) DO UPDATE SET data=excluded.data")
+                .bind(uid)
+                .bind(i64::from(self.info.season_id))
+                .bind(stage.stage_index)
+                .bind(stage.encode_to_vec())
+                .execute(&mut **tx)
+                .await?;
+        }
+        let info = &self.info;
         let keys: Vec<_> = cfg.goals.keys().copied().map(i64::from).collect();
         if info.best_total_score > 0 {
             sqlx::query("INSERT INTO of_native_econ_achievements AS a(uid,achievement,count) SELECT $1,unnest($2::bigint[]),$3 ON CONFLICT(uid,achievement) DO UPDATE SET count=greatest(a.count,excluded.count)").bind(uid).bind(keys).bind(i64::try_from(info.best_total_score)?).execute(&mut **tx).await?;
@@ -657,19 +679,20 @@ impl Catalog {
                 }
                 let stage = &mut run.info.stage_infos[index];
                 let cfg = &c.courses[index];
-                if let Err(code) = cfg.settle_team(
+                let cleared = match cfg.settle_team(
                     stage,
                     r,
                     t.saturating_sub(run.battle),
                     self.stages[&cfg.did].fight_ms,
                     &mut run.checkpoint,
                 ) {
-                    return Ok(bad(code));
-                }
-                run.phase = "ready".into();
-                if stage.total_damage_hp >= cfg.hp {
-                    stage.is_passed = true;
+                    Ok(cleared) => cleared,
+                    Err(code) => return Ok(bad(code)),
+                };
+                if cleared {
                     run.finish(tx, uid, c).await?;
+                } else {
+                    run.phase = "ready".into();
                 }
                 run.save(tx, uid).await?;
                 let rsp = pb::BossRushLeaveStageRsp {

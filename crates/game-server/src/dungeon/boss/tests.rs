@@ -25,6 +25,104 @@ fn leave(damage: u64) -> pb::BossRushLeaveStageReq {
 }
 
 #[test]
+fn victory_credits_remaining_hp_and_closes_the_relay_before_returning_scores() {
+    let c = course();
+    for (prior, reported) in [(0, 0), (120_000, 2_479_999), (120_000, 0)] {
+        let mut stage = pb::BossRushStageInfo::default();
+        let mut checkpoint = vec![];
+        let mut roster = vec![];
+        if prior != 0 {
+            stage.teams.push(team(101001));
+            roster.push(101001);
+            assert!(!c
+                .settle_team(&mut stage, leave(prior), 9, 180_000, &mut checkpoint)
+                .unwrap());
+        }
+        stage.teams.push(team(101002));
+        roster.push(101002);
+        let mut victory = leave(reported);
+        victory.win = true;
+        if reported != 0 {
+            victory.battle_info = Some(pb::BossRushStageBattleInfo {
+                stage_index: 0,
+                trigger_id: 2001,
+                monsters: vec![pb::MonsterInfo {
+                    monster_id: 1306,
+                    remain_hp: 0,
+                }],
+            });
+        }
+        assert!(c
+            .settle_team(&mut stage, victory, 1234, 180_000, &mut checkpoint)
+            .unwrap());
+        assert_eq!(stage.teams.last().unwrap().total_damage_hp, c.hp - prior);
+        assert_eq!(stage.total_damage_hp, c.hp);
+        assert!(stage.is_passed);
+        let mut run = Run {
+            info: pb::BossRushInfo {
+                season_id: 1001,
+                best_total_score: 75,
+                current_stage_index: 0,
+                challenge_end_time: 3600,
+                stage_infos: vec![
+                    stage,
+                    pb::BossRushStageInfo {
+                        stage_index: 1,
+                        best_score: 75,
+                        ..Default::default()
+                    },
+                ],
+                used_characters: roster,
+                ..Default::default()
+            },
+            phase: "fighting".into(),
+            battle: 42,
+            checkpoint,
+            receipt: vec![],
+        };
+        let records = run.finish_scores();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].best_score, c.hp);
+        assert_eq!(
+            records[0]
+                .teams
+                .iter()
+                .map(|t| t.total_damage_hp)
+                .sum::<u64>(),
+            c.hp
+        );
+        assert_eq!(run.info.stage_infos[0].best_score, c.hp);
+        assert!(run.info.stage_infos[0].is_passed);
+        assert_eq!(run.info.best_total_score, c.hp + 75);
+        assert_eq!(run.info.current_stage_index, -1);
+        assert_eq!(run.info.challenge_end_time, 0);
+        assert!(run.info.used_characters.is_empty());
+        assert!(run.info.stage_infos[0].teams.is_empty());
+        assert_eq!(run.phase, "idle");
+        assert!(run.finish_scores().is_empty());
+        assert_eq!(run.info.best_total_score, c.hp + 75);
+    }
+}
+
+#[test]
+fn unfinished_replay_keeps_the_previous_clear_but_does_not_end_the_current_run() {
+    let c = course();
+    let mut stage = pb::BossRushStageInfo {
+        best_score: c.hp,
+        is_passed: true,
+        teams: vec![team(101001)],
+        ..Default::default()
+    };
+    let mut checkpoint = vec![];
+    assert!(!c
+        .settle_team(&mut stage, leave(70), 54, 180_000, &mut checkpoint)
+        .unwrap());
+    assert_eq!(stage.total_score, 70);
+    assert!(stage.is_passed);
+    assert_eq!(stage.best_score, c.hp);
+}
+
+#[test]
 fn relay_uses_cumulative_damage_when_the_checkpoint_is_missing_or_stale() {
     let c = course();
     let mut stage = pb::BossRushStageInfo {
@@ -112,6 +210,7 @@ fn relay_rejects_bad_checkpoints_before_changing_either_score_or_team() {
         ),
     ] {
         let mut req = leave(100);
+        req.win = true;
         req.battle_info = Some(pb::BossRushStageBattleInfo {
             stage_index,
             trigger_id: 2001,
