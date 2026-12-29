@@ -138,24 +138,54 @@ async fn slots(tx: &mut Tx<'_>, uid: i64, did: u32, mode: i32) -> Result<BTreeMa
 async fn clock(tx: &mut Tx<'_>, uid: i64, did: u32, visit: u32) -> Result<Option<Clock>> {
     Ok(sqlx::query_as("SELECT mode,started,half,elapsed FROM of_native_dungeon_clock WHERE uid=$1 AND did=$2 AND visit=$3").bind(uid).bind(i64::from(did)).bind(i64::from(visit)).fetch_optional(&mut **tx).await?)
 }
-pub(super) async fn used_team(tx: &mut Tx<'_>, uid: i64, d: &pb::DungeonData) -> Result<pb::Team> {
-    let selected = pb::Team {
+fn entry_team(d: &pb::DungeonData) -> pb::Team {
+    pb::Team {
         char1: d.char1,
         char2: d.char2,
         char3: d.char3,
-    };
+    }
+}
+pub(super) async fn used_team(tx: &mut Tx<'_>, uid: i64, d: &pb::DungeonData) -> Result<pb::Team> {
     let raw:Option<Vec<u8>>=sqlx::query_scalar("SELECT t.team FROM of_native_dungeon_clock c JOIN of_native_abyss_teams t ON (t.uid,t.did,t.mode)=(c.uid,c.did,c.mode) AND t.slot=1 WHERE c.uid=$1 AND c.did=$2 AND c.visit=$3 AND c.half<0").bind(uid).bind(i64::from(d.dungeon_id)).bind(i64::from(d.enter_times)).fetch_optional(&mut **tx).await?;
     Ok(raw
         .as_deref()
         .map(pb::Team::decode)
         .transpose()?
-        .unwrap_or(selected))
+        .unwrap_or_else(|| entry_team(d)))
 }
 fn team_ids(t: pb::Team) -> Vec<u32> {
     [t.char1, t.char2, t.char3]
         .into_iter()
         .filter(|id| *id != 0)
         .collect()
+}
+fn overlap(a: pb::Team, b: pb::Team) -> bool {
+    [a.char1, a.char2, a.char3]
+        .into_iter()
+        .any(|id| id != 0 && [b.char1, b.char2, b.char3].contains(&id))
+}
+fn valid_start(first: pb::Team, saved: &BTreeMap<i32, pb::Team>, double: bool, label: &str) -> bool {
+    // The first team can come directly from DungeonEnter even when only
+    // the lower half has been saved. Check the actual pair before timing.
+    valid_squad(first, label)
+        && saved.get(&0).is_none_or(|t| *t == first)
+        && saved.values().all(|&team| valid_squad(team, label))
+        && (!double || saved.get(&1).is_some_and(|&second| !overlap(first, second)))
+}
+
+#[test]
+fn upper_team_from_entry_must_fit_both_saved_slots() {
+    let first = pb::Team { char1: 101001, char2: 101002, char3: 0 };
+    let mut saved = BTreeMap::new();
+    assert!(valid_start(first, &saved, false, ""));
+    assert!(!valid_start(first, &saved, true, ""));
+    saved.insert(1, pb::Team { char1: 101003, char2: 0, char3: 101002 });
+    assert!(!valid_start(first, &saved, true, ""));
+    saved.get_mut(&1).unwrap().char3 = 0;
+    assert!(valid_start(first, &saved, true, ""));
+    saved.insert(0, first);
+    assert!(valid_start(first, &saved, true, ""));
+    assert!(!valid_start(pb::Team { char2: 0, ..first }, &saved, true, ""));
 }
 fn stars(timers: [u32; 3], elapsed: i64) -> u32 {
     timers
@@ -187,18 +217,14 @@ impl Catalog {
         };
         let sid = self.abyss.lookup[&did];
         let pairs = slots(tx, uid, did, mode).await?;
-        let first = pairs.get(&0).copied().unwrap_or(pb::Team {
-            char1: d.char1,
-            char2: d.char2,
-            char3: d.char3,
-        });
+        let first = entry_team(d);
         let second = pairs.get(&1).map(Message::encode_to_vec);
         let changed = sqlx::query("INSERT INTO of_native_abyss_scores AS s(uid,season,mode,did,elapsed,stars,first_team,second_team) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(uid,season,mode,did) DO UPDATE SET elapsed=excluded.elapsed,stars=excluded.stars,first_team=excluded.first_team,second_team=excluded.second_team WHERE s.elapsed NOT BETWEEN 1 AND 4294967295 OR excluded.elapsed<s.elapsed")
       .bind(uid).bind(i64::from(sid)).bind(mode).bind(i64::from(did)).bind(elapsed).bind(stars(self.stages[&did].timers,elapsed) as i32).bind(first.encode_to_vec()).bind(second).execute(&mut **tx).await?.rows_affected();
         sqlx::query("INSERT INTO of_native_dungeon_best AS s VALUES($1,$2,$3) ON CONFLICT(uid,did) DO UPDATE SET elapsed=least(s.elapsed,excluded.elapsed)").bind(uid).bind(i64::from(did)).bind(elapsed).execute(&mut **tx).await?;
-        if changed != 0 && season.start == 0 {
+        if changed != 0 && mode != pb::AbyssRankType::Challenge as i32 {
             let evaluation = progress::Evaluation::load(tx, uid, sid, season).await?;
-            progress::notice(frames, evaluation.stable_star_goals(season));
+            progress::notice(frames, evaluation.score_goals(season));
         }
         Ok(())
     }
@@ -211,7 +237,16 @@ impl Catalog {
     ) -> Result<bool> {
         let uid = i64::from(p.player.uid);
         let mut tx = db.begin().await?;
-        let(level,world,session):(i32,i32,i64)=sqlx::query_as("SELECT level,coalesce(world_selected,0),coalesce(economic_session,epoch) FROM of_native_players WHERE uid=$1 AND epoch=$2 FOR NO KEY UPDATE").bind(uid).bind(p.player.epoch).fetch_one(&mut *tx).await?;
+        // Imported accounts also have economy roots. Their original characters
+        // can live solely in main_snapshot, just as on normal dungeon entry.
+        let (level, world, session, fresh): (i32, i32, i64, bool) = sqlx::query_as(
+            "SELECT level,coalesce(world_selected,0),coalesce(economic_session,epoch),main_snapshot IS NULL
+             FROM of_native_players WHERE uid=$1 AND epoch=$2 FOR NO KEY UPDATE",
+        )
+        .bind(uid)
+        .bind(p.player.epoch)
+        .fetch_one(&mut *tx)
+        .await?;
         let active = s.dungeon(p);
         let mut frames = vec![];
         let mut switch = None;
@@ -237,19 +272,13 @@ impl Catalog {
                 let t = r.abyss_team.unwrap_or_default();
                 let ids = team_ids(t);
                 let other = slots(&mut tx, uid, r.dungeon_id, r.bonus_type).await?;
-                let fresh: bool = sqlx::query_scalar(
-                    "SELECT EXISTS(SELECT FROM of_native_econ_roots WHERE uid=$1)",
-                )
-                .bind(uid)
-                .fetch_one(&mut *tx)
-                .await?;
                 let roster = crate::economy::gear::roster(&mut tx, uid, fresh).await?;
                 if r.team_index > u32::from(m.double)
                     || !valid_squad(t, &p.resource_version)
                     || ids.iter().any(|id| !roster.contains_key(id))
                     || other
                         .get(&(1_i64 - i64::from(r.team_index)).try_into().unwrap_or(-1))
-                        .is_some_and(|v| team_ids(*v).iter().any(|id| ids.contains(id)))
+                        .is_some_and(|&v| overlap(v, t))
                 {
                     fail(p, q, 3)?;
                     return Ok(true);
@@ -302,12 +331,6 @@ impl Catalog {
                         team: Some(second),
                         ..Default::default()
                     };
-                    let fresh: bool = sqlx::query_scalar(
-                        "SELECT EXISTS(SELECT FROM of_native_econ_roots WHERE uid=$1)",
-                    )
-                    .bind(uid)
-                    .fetch_one(&mut *tx)
-                    .await?;
                     let roster = crate::economy::gear::roster(&mut tx, uid, fresh).await?;
                     if team_ids(second).iter().any(|id| !roster.contains_key(id)) {
                         fail(p, q, 3)?;
@@ -360,12 +383,7 @@ impl Catalog {
                             }
                         } else {
                             let pair = slots(&mut tx, uid, did, r.bonus_type).await?;
-                            if (double && !pair.contains_key(&1))
-                                || pair.values().any(|&team| !valid_squad(team, &p.resource_version))
-                                || pair.get(&0).is_some_and(|x| {
-                                    [x.char1, x.char2, x.char3] != [d.char1, d.char2, d.char3]
-                                })
-                            {
+                            if !valid_start(entry_team(&d), &pair, double, &p.resource_version) {
                                 fail(p, q, 3)?;
                                 return Ok(true);
                             }

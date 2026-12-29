@@ -61,8 +61,15 @@ def exercise(a,other,uid,call,sql,legacy,notices):
               json.loads((legacy/"resources/data/ScenesConfigAsset.json").read_bytes())["Dungeons"]
               if 99030009 <= row["ID"] <= 99030012}
     for double in range(99030009,99030013):
-        ask("AbyssTeamUpdate",dungeon_id=double,abyss_team={"char1":101001})
-        ask("AbyssTeamUpdate",3,dungeon_id=double,team_index=1,abyss_team={"char1":101001})
+        if double == 99030009:
+            # With only the lower team saved, the upper one comes from DungeonEnter.
+            ask("AbyssTeamUpdate", dungeon_id=double, team_index=1, abyss_team={"char1": 101001})
+            ask("DungeonEnter", dungeon_id=double, char1=101001)
+            ask("DungeonOperate", 3)
+            ask("DungeonExit")
+        else:
+            ask("AbyssTeamUpdate",dungeon_id=double,abyss_team={"char1":101001})
+            ask("AbyssTeamUpdate",3,dungeon_id=double,team_index=1,abyss_team={"char1":101001})
         ask("AbyssTeamUpdate",dungeon_id=double,team_index=1,abyss_team={"char1":101002,"char2":101003})
         opening=ask("DungeonEnter",dungeon_id=double,char1=101001)
         ask("AbyssTeamSwitch",3)
@@ -98,7 +105,9 @@ def exercise(a,other,uid,call,sql,legacy,notices):
             ask("AbyssTeamSwitch",3)
         ask("DungeonExit")
         score=ask("AbyssInfo").abyss_info.season_info[sid].dungeon_info[double]
-        assert len(score.abyss_teams)==2 and score.finish_time>=half.consume_time
+        assert [t.char1 for t in score.abyss_teams] == [101001, 101002], score
+        assert score.finish_time>=half.consume_time
+    imported_team(ask, sql, uid, pb)
     # A second difficulty's record for one floor must never add another three stars.
     ask("DungeonEnter",dungeon_id=did,char1=101001)
     ask("DungeonOperate",bonus_type=1)
@@ -124,11 +133,36 @@ def exercise(a,other,uid,call,sql,legacy,notices):
     assert not ask("DungeonEnter",dungeon_id=training,char1=101001).team.char1.is_dead
     ask("DungeonExit")
     print("PASS native Abyss timers, star notices and one-time claims, mode deduplication, authored lower-half poses on floors 9–12, private leaderboard and revival limits")
-    rotating(a, other, uid, call, sql, legacy)
+    rotating(a, other, uid, call, sql, legacy, notices, progress)
 
 
-def rotating(player, viewer, uid, call, sql, legacy):
+def imported_team(ask, sql, uid, pb):
+    # Imported roles can have a root row without a starter inventory version.
+    did = 99030009
+    snapshot = pb.PlayerMainDataRsp(characters=[
+        pb.Character(character_id=101001, level=1), pb.Character(character_id=101004, level=17)])
+    sql(f"CREATE TEMP TABLE abyss_original AS SELECT main_snapshot,version "
+        f"FROM of_native_players JOIN of_native_econ_roots USING(uid) WHERE uid={uid}")
+    try:
+        sql(f"UPDATE of_native_players SET main_snapshot=decode('{snapshot.SerializeToString().hex()}','hex') WHERE uid={uid}")
+        sql(f"UPDATE of_native_econ_roots SET version=NULL WHERE uid={uid}")
+        second = dict(dungeon_id=did, team_index=1, bonus_type=1)
+        ask("AbyssTeamUpdate", 3, **second, abyss_team={"char1": 102004})
+        ask("AbyssTeamUpdate", **second, abyss_team={"char1": 101004})
+        ask("DungeonEnter", dungeon_id=did, char1=101001)
+        ask("DungeonOperate", bonus_type=1)
+        ask("DungeonOperate", operate_type=1, bonus_type=1)
+        lead = ask("AbyssTeamSwitch", bonus_type=1).team.char1
+        assert (lead.char_id, lead.char_lv) == (101004, 17), lead
+        ask("DungeonExit")
+    finally:
+        sql(f"UPDATE of_native_players SET main_snapshot=(SELECT main_snapshot FROM abyss_original) WHERE uid={uid}")
+        sql(f"UPDATE of_native_econ_roots SET version=(SELECT version FROM abyss_original) WHERE uid={uid}")
+
+
+def rotating(player, viewer, uid, call, sql, legacy, notices, progress):
     """Check completion, current run time and best rank through the stock wire."""
+    opened = len(notices)
     info = call(player, "AbyssInfo")
     season_id = info.in_progress_season_id
     if not season_id:
@@ -141,6 +175,13 @@ def rotating(player, viewer, uid, call, sql, legacy):
     stages = group["abyss_stage_group_info"]
     normal = [stage for stage in stages if not stage.get("is_challenge_dungeon")]
     challenges = [stage for stage in stages if stage.get("is_challenge_dungeon")]
+    counts = (17100101, 17100102, 17100103)
+    timers = range(17100104, 17100109)
+
+    def check_goals(start, cleared):
+        updates = progress(start)
+        assert [updates.get(key) for key in counts] == [min(cleared, n) for n in (1, 2, 3)], updates
+        assert all(updates.get(key) == int(cleared == len(normal)) for key in timers), updates
 
     def clear(stage, mode, delay=0):
         did = stage["dungeon_i_d"]
@@ -173,10 +214,22 @@ def rotating(player, viewer, uid, call, sql, legacy):
 
     opening = normal[0]
     opening_id = opening["dungeon_i_d"]
+    check_goals(opened, 0)  # Reused seasonal achievement IDs must clear the old client's counts.
     assert uid not in rank(0)
+    start = len(notices)
     first = clear(opening, 0, delay=30_000)
+    check_goals(start, 1)
+    call(player, "AbyssQuestReward", 308, season_id=season_id, condition_id=counts[-1])
+    start = len(notices)
     remaining = sum(clear(stage, 0) for stage in normal[1:])
+    assert first + remaining < 500_000
+    check_goals(start, len(normal))
+    start = len(notices)
     assert score(opening_id).finish_time == first
+    check_goals(start, len(normal))
+    for key in (counts[-1], timers[-1]):
+        assert call(player, "AbyssQuestReward", season_id=season_id, condition_id=key).rewards
+        call(player, "AbyssQuestReward", 207, season_id=season_id, condition_id=key)
     assert rank(0)[uid] == first + remaining
 
     slower = clear(opening, 0, delay=50_000)
@@ -191,9 +244,14 @@ def rotating(player, viewer, uid, call, sql, legacy):
         challenge_total = 0
         for stage in challenges:
             elapsed = clear(stage, 3)
+            start = len(notices)
             challenge = score(stage["dungeon_i_d"])
             assert challenge.is_challenge and challenge.finish_time == elapsed
+            goals = next(row for row in catalog["season_achieve"]["datas"] if row["i_d"] == season["season_achieve"])
+            challenge_id, = (g["achieve_i_d"] for g in goals["season_achieve_group_info"]
+                             if g["achieve_i_d"] not in counts and g["achieve_i_d"] not in timers)
+            assert progress(start).get(challenge_id) == 1, progress(start)
             challenge_total += elapsed
         assert rank(3)[uid] == challenge_total
         assert rank(0)[uid] == faster + remaining
-    print("PASS rotating Abyss current-run time, faster-only personal and global records, and separate challenge ranking")
+    print("PASS rotating Abyss live and reopened goals, one-time claims, best times and separate challenge ranking")

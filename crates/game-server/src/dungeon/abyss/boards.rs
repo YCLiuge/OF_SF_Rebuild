@@ -15,6 +15,38 @@ fn slot(s: &mut pb::AbyssSeasonInfo, mode: i32, did: u32) -> &mut pb::AbyssDunge
         ..Default::default()
     })
 }
+fn apply_pick(row: &mut pb::AbyssDungeonInfo, slot: i32, team: pb::Team) {
+    // Picks arrive in slot order. Without an explicit upper selection the
+    // scored entry team is still usable, provided the new lower team fits.
+    match slot {
+        0 => row.abyss_teams = vec![team],
+        1 => {
+            let upper = row.abyss_teams.first().copied()
+                .filter(|&first| !overlap(first, team))
+                .unwrap_or_default();
+            row.abyss_teams = vec![upper, team];
+        }
+        _ => {}
+    }
+}
+#[test]
+fn lower_pick_preserves_disjoint_entry_team_and_score() {
+    let first = pb::Team { char1: 101001, ..Default::default() };
+    let second = pb::Team { char1: 101002, ..Default::default() };
+    let mut row = pb::AbyssDungeonInfo {
+        finish_time: 1234,
+        abyss_teams: vec![first, second],
+        ..Default::default()
+    };
+    apply_pick(&mut row, 1, second);
+    assert_eq!(row.abyss_teams, [first, second]);
+    apply_pick(&mut row, 1, first);
+    assert_eq!(row.abyss_teams, [pb::Team::default(), first]);
+    apply_pick(&mut row, 0, second);
+    apply_pick(&mut row, 1, first);
+    assert_eq!(row.abyss_teams, [second, first]);
+    assert_eq!(row.finish_time, 1234);
+}
 async fn views(
     tx: &mut Tx<'_>,
     s: &Season,
@@ -48,13 +80,16 @@ async fn views(
     }
     Ok(views)
 }
-async fn stable(tx: &mut Tx<'_>, uid: i64, s: &Season, sid: u32) -> Result<Vec<pb::Achieve>> {
+async fn clear_goals(tx: &mut Tx<'_>, uid: i64, s: &Season, sid: u32) -> Result<Vec<pb::Achieve>> {
     let pairs: BTreeMap<_, _> = s
         .goals
         .iter()
         .filter(|(_, r)| r.kind == 6 && r.params.len() == 1)
         .map(|(&id, r)| (r.params[0], (id, r.target)))
         .collect();
+    if pairs.is_empty() {
+        return Ok(vec![]);
+    }
     let ids: Vec<_> = pairs.keys().copied().map(i64::from).collect();
     let goals: Vec<_> = pairs.values().map(|(id, _)| i64::from(*id)).collect();
     let docs: Vec<(i64, Vec<u8>)> =
@@ -70,8 +105,13 @@ async fn stable(tx: &mut Tx<'_>, uid: i64, s: &Season, sid: u32) -> Result<Vec<p
             pb::DungeonData::decode(raw.as_slice())?.finish_times,
         );
     }
-    for d in sqlx::query_scalar::<_,i64>("SELECT DISTINCT did FROM of_native_abyss_scores WHERE uid=$1 AND season=$2 AND mode BETWEEN 0 AND 2 AND elapsed BETWEEN 1 AND 4294967295").bind(uid).bind(i64::from(sid)).fetch_all(&mut **tx).await?{let n=counts.entry(d as u32).or_default();*n=(*n).max(1);}
-    let prior:HashMap<i64,i64>=sqlx::query_as("SELECT achievement,count FROM of_native_econ_achievements WHERE uid=$1 AND achievement=ANY($2)").bind(uid).bind(goals).fetch_all(&mut **tx).await?.into_iter().collect();
+    // Only the permanent floors allow legacy scores and achievement totals
+    // as evidence. A rotating challenge uses its own dungeon's finish count.
+    let mut prior = HashMap::new();
+    if s.start == 0 {
+        for d in sqlx::query_scalar::<_,i64>("SELECT DISTINCT did FROM of_native_abyss_scores WHERE uid=$1 AND season=$2 AND mode BETWEEN 0 AND 2 AND elapsed BETWEEN 1 AND 4294967295").bind(uid).bind(i64::from(sid)).fetch_all(&mut **tx).await?{let n=counts.entry(d as u32).or_default();*n=(*n).max(1);}
+        prior = sqlx::query_as::<_, (i64, i64)>("SELECT achievement,count FROM of_native_econ_achievements WHERE uid=$1 AND achievement=ANY($2)").bind(uid).bind(goals).fetch_all(&mut **tx).await?.into_iter().collect();
+    }
     Ok(pairs
         .into_iter()
         .map(|(d, (id, target))| pb::Achieve {
@@ -112,33 +152,24 @@ impl Catalog {
             };
             for (&sid, season) in self.abyss.seasons.iter().filter(|(_, v)| v.active()) {
                 let mut record = views(tx, season, sid, &[uid]).await?.remove(&uid).unwrap();
-                let mut seen = HashSet::new();
                 for (d, m, i, raw) in &picks {
                     let did = *d as u32;
-                    if !season.stages.get(&did).is_some_and(|v| v.permits(*m)) {
+                    if !season.stages.get(&did).is_some_and(|v| {
+                        v.permits(*m) && (*i == 0 || (*i == 1 && v.double))
+                    }) {
                         continue;
                     }
                     let r = slot(&mut record, *m, did);
-                    if seen.insert((did, *m)) {
-                        r.abyss_teams.clear();
-                    }
-                    while r.abyss_teams.len() < *i as usize {
-                        r.abyss_teams.push(Default::default())
-                    }
-                    r.abyss_teams.push(pb::Team::decode(raw.as_slice())?);
+                    apply_pick(r, *i, pb::Team::decode(raw.as_slice())?);
                 }
                 if season.start != 0 {
-                    rsp.in_progress_season_id = sid
-                } else {
-                    let mut achieves: Vec<_> = stable(tx, uid, season, sid)
-                        .await?
-                        .into_iter()
-                        .filter(|r| r.count > 0)
-                        .collect();
-                    let evaluation = Evaluation::load(tx, uid, sid, season).await?;
-                    achieves.extend(evaluation.stable_star_goals(season));
-                    notice(frames, achieves);
+                    rsp.in_progress_season_id = sid;
                 }
+                let mut achieves = clear_goals(tx, uid, season, sid).await?;
+                achieves.retain(|r| r.count > 0);
+                let evaluation = Evaluation::load(tx, uid, sid, season).await?;
+                achieves.extend(evaluation.score_goals(season));
+                notice(frames, achieves);
                 info.season_info.insert(sid, record);
             }
             rsp.abyss_info = Some(info);
@@ -154,8 +185,7 @@ impl Catalog {
                 return Ok(status(12));
             };
             let count = match (g.kind, g.params.as_slice()) {
-                (6, [did]) if season.start != 0 => data(tx, uid, *did).await?.finish_times,
-                (6, [_]) => stable(tx, uid, season, sid)
+                (6, [_]) => clear_goals(tx, uid, season, sid)
                     .await?
                     .iter()
                     .find(|x| x.achieve_id == r.condition_id)

@@ -4,10 +4,79 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 mod board;
+#[cfg(test)]
+mod tests;
+
 struct Course {
     did: u32,
     day: u32,
     hp: u64,
+    monster: Option<u32>,
+}
+impl Course {
+    // The relay has one boss per stage. An omitted or stale checkpoint must
+    // not respawn it at full health after the previous team's damage counted.
+    fn checkpoint(
+        &self,
+        stage: &pb::BossRushStageInfo,
+        mut saved: pb::BossRushStageBattleInfo,
+    ) -> pb::BossRushStageBattleInfo {
+        saved.stage_index = stage.stage_index;
+        if let (Some(monster_id), Ok(remain_hp)) = (
+            self.monster,
+            u32::try_from(self.hp.saturating_sub(stage.total_damage_hp)),
+        ) {
+            if stage.total_damage_hp > 0 || !saved.monsters.is_empty() {
+                saved.trigger_id = 2001;
+                saved.monsters = vec![pb::MonsterInfo {
+                    monster_id,
+                    remain_hp,
+                }];
+            }
+        }
+        saved
+    }
+
+    fn settle_team(
+        &self,
+        stage: &mut pb::BossRushStageInfo,
+        request: pb::BossRushLeaveStageReq,
+        elapsed_ms: i64,
+        limit_ms: i64,
+        checkpoint: &mut Vec<u8>,
+    ) -> Result<(), i32> {
+        let Some(team) = stage.teams.last_mut() else {
+            return Err(471);
+        };
+        let saved = if let Some(v) = request.battle_info {
+            let mut seen = HashSet::new();
+            if v.stage_index != stage.stage_index
+                || v.monsters.len() > 64
+                || v.monsters.iter().any(|m| {
+                    m.monster_id == 0
+                        || u64::from(m.remain_hp) > self.hp
+                        || !seen.insert(m.monster_id)
+                })
+            {
+                return Err(3);
+            }
+            v
+        } else {
+            pb::BossRushStageBattleInfo::decode(checkpoint.as_slice()).map_err(|_| 3)?
+        };
+        let damage = request
+            .total_damage_hp
+            .min(self.hp.saturating_sub(stage.total_damage_hp));
+        // A zero-time, zero-damage team is the client's resume marker.
+        let elapsed = elapsed_ms.clamp(1, limit_ms.max(1));
+        team.total_consume_time = elapsed;
+        team.total_damage_hp = damage;
+        stage.total_damage_hp += damage;
+        stage.total_score += damage;
+        stage.total_consume_time += elapsed;
+        *checkpoint = self.checkpoint(stage, saved).encode_to_vec();
+        Ok(())
+    }
 }
 struct Season {
     start: i64,
@@ -20,6 +89,49 @@ struct Season {
     goals: BTreeMap<u32, (u64, u32)>,
     baseline: Vec<(u64, u64, i64)>,
     prizes: Vec<(i64, i64, u32)>,
+}
+impl Season {
+    // Legacy saves can contain just the stages the player visited, in visit
+    // order. The client and the battle handlers both index a full stage list.
+    fn align(&self, info: &mut pb::BossRushInfo) -> bool {
+        let len = self.courses.len();
+        if info.stage_infos.len() != len
+            || info
+                .stage_infos
+                .iter()
+                .enumerate()
+                .any(|(i, s)| s.stage_index != i as i32)
+        {
+            let mut slots = vec![None; len];
+            for stage in &info.stage_infos {
+                let Some(slot) = slots.get_mut(stage.stage_index as usize) else {
+                    return false;
+                };
+                if slot.replace(stage.clone()).is_some() {
+                    return false;
+                }
+            }
+            info.stage_infos = slots
+                .into_iter()
+                .enumerate()
+                .map(|(i, slot)| {
+                    slot.unwrap_or_else(|| pb::BossRushStageInfo {
+                        stage_index: i as i32,
+                        ..Default::default()
+                    })
+                })
+                .collect();
+        }
+        info.start_time = self.start;
+        info.end_time = self.end;
+        info.show_rank_time = self.show;
+        if info.challenge_end_time > 0 {
+            info.challenge_end_time = info.challenge_end_time.min(self.end / 1000);
+        } else {
+            info.current_stage_index = -1;
+        }
+        true
+    }
 }
 pub(super) struct Boss(BTreeMap<u32, Season>);
 fn n(v: &Value, k: &str) -> u32 {
@@ -37,6 +149,17 @@ impl Boss {
         let ach = group("boss_rush_achieve")?;
         let stuff = group("boss_rush_rank_stuff")?;
         let ranks = group("boss_rush_rank")?;
+        let monsters: HashMap<u32, u32> = catalog::rows(root, "Dungeon", "dungeon")?
+            .into_iter()
+            .filter(|row| n(row, "new_mission_type") == 13)
+            .filter_map(|row| {
+                let [id] = row["monster_i_ds"].as_array()?.as_slice() else {
+                    return None;
+                };
+                let id = u32::try_from(id.as_u64()?).ok()?;
+                (id != 0).then(|| (n(&row, "i_d"), id))
+            })
+            .collect();
         let list = |v: Value| v.as_array().cloned().unwrap_or_default();
         let mut seasons = BTreeMap::new();
         for v in catalog::rows(root, "BossRush", "boss_rush_season")? {
@@ -54,6 +177,7 @@ impl Boss {
                     did: n(&r, "dungeon_i_d"),
                     day: n(&r, "begin_day").max(1),
                     hp: r["max_h_p"].as_u64().unwrap_or_default(),
+                    monster: monsters.get(&n(&r, "dungeon_i_d")).copied(),
                 })
                 .collect();
             let cond = list(ach[&n(&v, "season_achieve")]["boss_rush_achieve_group_info"].clone())
@@ -167,7 +291,7 @@ fn bad(code: i32) -> Vec<u8> {
     pb::CharacterDeadRsp { status: code }.encode_to_vec()
 }
 impl Run {
-    async fn load(tx: &mut Tx<'_>, uid: i64, sid: u32, c: &Season, t: i64) -> Result<Self> {
+    async fn load(tx: &mut Tx<'_>, uid: i64, sid: u32, c: &Season, t: i64) -> Result<Option<Self>> {
         let raw:Option<(Vec<u8>,String,i64,Vec<u8>,Vec<u8>)>=sqlx::query_as("SELECT info,phase,battle,checkpoint,receipt FROM of_native_boss_runs WHERE uid=$1 AND season=$2").bind(uid).bind(i64::from(sid)).fetch_optional(&mut **tx).await?;
         if let Some((b, phase, battle, checkpoint, receipt)) = raw {
             let mut r = Self {
@@ -177,11 +301,16 @@ impl Run {
                 checkpoint,
                 receipt,
             };
-            if r.info.challenge_end_time != 0 && t / 1000 >= r.info.challenge_end_time {
+            if r.info.season_id != sid || !c.align(&mut r.info) {
+                return Ok(None);
+            }
+            if r.info.challenge_end_time != 0
+                && (t / 1000 >= r.info.challenge_end_time || t < c.start)
+            {
                 r.finish(tx, uid, c).await?;
                 r.save(tx, uid).await?;
             }
-            return Ok(r);
+            return Ok(Some(r));
         }
         let info = pb::BossRushInfo {
             season_id: sid,
@@ -205,7 +334,7 @@ impl Run {
             receipt: vec![],
         };
         r.save(tx, uid).await?;
-        Ok(r)
+        Ok(Some(r))
     }
     async fn save(&self, tx: &mut Tx<'_>, uid: i64) -> Result<()> {
         let info = &self.info;
@@ -274,7 +403,14 @@ impl Catalog {
     pub(super) async fn boss(&self, db: &PgPool, s: &Scene, p: &Peer, q: &Packet) -> Result<bool> {
         let uid = i64::from(p.player.uid);
         let mut tx = db.begin().await?;
-        let(level,world,session):(i32,i32,i64)=sqlx::query_as("SELECT level,coalesce(world_selected,0),coalesce(economic_session,epoch) FROM of_native_players WHERE uid=$1 AND epoch=$2 FOR NO KEY UPDATE").bind(uid).bind(p.player.epoch).fetch_one(&mut *tx).await?;
+        let (level, world, session, fresh): (i32, i32, i64, bool) = sqlx::query_as(
+            "SELECT level,coalesce(world_selected,0),coalesce(economic_session,epoch),main_snapshot IS NULL
+             FROM of_native_players WHERE uid=$1 AND epoch=$2 FOR NO KEY UPDATE",
+        )
+        .bind(uid)
+        .bind(p.player.epoch)
+        .fetch_one(&mut *tx)
+        .await?;
         let mut frames = Vec::new();
         let receipt =
             (q.msg_id == 2717).then(|| crate::economy::payments::Receipt::new(uid, session, q));
@@ -308,7 +444,10 @@ impl Catalog {
                 self.boss_config.0.get(&wanted).map(|s| (wanted, s))
             };
             let reply = if let Some((sid, c)) = current {
-                let mut run = Run::load(&mut tx, uid, sid, c, t).await?;
+                let Some(mut run) = Run::load(&mut tx, uid, sid, c, t).await? else {
+                    p.send(q.msg_id + 1, q.packet_id, bad(12).into())?;
+                    return Ok(true);
+                };
                 self.boss_move(
                     &mut tx,
                     p,
@@ -318,6 +457,7 @@ impl Catalog {
                     t,
                     level as u32,
                     world as u32,
+                    fresh,
                     &mut frames,
                 )
                 .await?
@@ -359,6 +499,7 @@ impl Catalog {
         t: i64,
         level: u32,
         world: u32,
+        fresh: bool,
         frames: &mut Frames,
     ) -> Result<Vec<u8>> {
         let uid = i64::from(p.player.uid);
@@ -457,12 +598,6 @@ impl Catalog {
                     }
                 } else {
                     let cap = self.stages[&c.courses[index].did].max_members;
-                    let fresh: bool = sqlx::query_scalar(
-                        "SELECT EXISTS(SELECT FROM of_native_econ_roots WHERE uid=$1)",
-                    )
-                    .bind(uid)
-                    .fetch_one(&mut **tx)
-                    .await?;
                     let roster = crate::economy::gear::roster(tx, uid, fresh).await?;
                     if r.characters.is_empty()
                         || r.characters.len() > cap as usize
@@ -485,8 +620,9 @@ impl Catalog {
                     run.phase = "entered".into();
                     run.receipt.clear();
                 }
-                let mut snap = pb::BossRushStageBattleInfo::decode(run.checkpoint.as_slice())?;
-                snap.stage_index = stage.stage_index;
+                let saved = pb::BossRushStageBattleInfo::decode(run.checkpoint.as_slice())?;
+                let snap = c.courses[index].checkpoint(stage, saved);
+                run.checkpoint = snap.encode_to_vec();
                 pb::BossRushEnterStageRsp {
                     status: 1,
                     season_id: sid,
@@ -521,35 +657,15 @@ impl Catalog {
                 }
                 let stage = &mut run.info.stage_infos[index];
                 let cfg = &c.courses[index];
-                let Some(team) = stage.teams.last_mut() else {
-                    return Ok(bad(471));
-                };
-                if let Some(v) = r.battle_info {
-                    if v.stage_index != index as i32
-                        || v.monsters.len() > 64
-                        || v.monsters
-                            .iter()
-                            .any(|m| m.monster_id == 0 || u64::from(m.remain_hp) > cfg.hp)
-                        || v.monsters
-                            .iter()
-                            .map(|m| m.monster_id)
-                            .collect::<HashSet<_>>()
-                            .len()
-                            != v.monsters.len()
-                    {
-                        return Ok(bad(3));
-                    }
-                    run.checkpoint = v.encode_to_vec();
+                if let Err(code) = cfg.settle_team(
+                    stage,
+                    r,
+                    t.saturating_sub(run.battle),
+                    self.stages[&cfg.did].fight_ms,
+                    &mut run.checkpoint,
+                ) {
+                    return Ok(bad(code));
                 }
-                let damage = r
-                    .total_damage_hp
-                    .min(cfg.hp.saturating_sub(stage.total_damage_hp));
-                let elapsed = (t - run.battle).clamp(0, self.stages[&cfg.did].fight_ms.max(0));
-                team.total_consume_time = elapsed;
-                team.total_damage_hp = damage;
-                stage.total_damage_hp += damage;
-                stage.total_score += damage;
-                stage.total_consume_time += elapsed;
                 run.phase = "ready".into();
                 if stage.total_damage_hp >= cfg.hp {
                     stage.is_passed = true;

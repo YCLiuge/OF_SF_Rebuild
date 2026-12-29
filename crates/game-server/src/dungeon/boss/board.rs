@@ -120,7 +120,10 @@ impl Catalog {
             let Some(c) = self.boss_config.0.get(&(sid as u32)) else {
                 continue;
             };
-            let info = pb::BossRushInfo::decode(raw.as_slice())?;
+            let mut info = pb::BossRushInfo::decode(raw.as_slice())?;
+            if info.season_id != sid as u32 || !c.align(&mut info) {
+                continue;
+            }
             let elapsed = info.challenge_end_time > 0 && info.challenge_end_time <= t / 1000;
             let mut stages = Vec::new();
             for st in info.stage_infos {
