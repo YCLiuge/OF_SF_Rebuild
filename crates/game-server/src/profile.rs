@@ -181,7 +181,7 @@ impl Profiles{
             let role=pb::Character::decode(data.as_slice()).map_err(io::Error::other)?;
             if let Some(current)=main.characters.iter_mut().find(|c|i64::from(c.character_id)==id){*current=role}else{main.characters.push(role)}
         }
-        crate::story::profile(pool,peer,&mut main).await.map_err(io::Error::other)?;
+        crate::story::profile(pool,peer,&mut main,row.get("permanent_functions")).await.map_err(io::Error::other)?;
         let repaired=row.get::<bool,_>("story_repair_due") && crate::story::directory::repair_legacy(pool,peer,main.quest_detail.as_ref()).await.map_err(io::Error::other)?;
         if let Some((expires,days))=economy::month_snapshot(pool,uid).await.map_err(io::Error::other)? {
             main.month_card_over_due_time=expires;main.month_card_reward_days=days;

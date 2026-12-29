@@ -107,6 +107,7 @@ pub(super) struct Config {
     pub groups: Map<u32, Vec<u32>>,
     pub objectives: Map<u32, Objective>,
     pub scene_points: Map<u32, u64>,
+    pub scene_gates: BTreeSet<u32>,
     pub scene_goals: Map<u32, Vec<u32>>,
     pub extra: Map<u32, Extra>,
     pub extra_ends: BTreeSet<u32>,
@@ -145,6 +146,12 @@ fn table<'a>(data: &'a Value, name: &str) -> anyhow::Result<&'a Vec<Value>> {
 }
 fn id(row: &Value) -> anyhow::Result<u32> {
     Ok(row["i_d"].as_u64().context("missing resource ID")? as u32)
+}
+fn scene_quest(row: &Value, condition: &str, parameter: &str) -> Option<u32> {
+    match row[condition].as_u64()? {
+        4 | 5 => u32::try_from(row[parameter].as_u64()?).ok(),
+        _ => None,
+    }
 }
 fn indexed<T: serde::de::DeserializeOwned>(data: &Value, key: &str) -> anyhow::Result<Map<u32, T>> {
     table(data, key)?
@@ -389,12 +396,20 @@ pub(crate) fn load(root: &Path) -> anyhow::Result<()> {
         .and_then(|r| r["values"][0].as_str()?.parse::<usize>().ok())
         .unwrap_or(0);
     let mut event_maps = Map::new();
+    let mut scene_gates = BTreeSet::new();
     for row in table(&scenes, "scene")? {
-        if matches!(row["new_scene_unlock_type"].as_u64(), Some(4 | 5)) {
-            if let Some(gate) = row["para1"].as_u64() {
-                event_maps.insert(id(row)?, EventMap { gate: gate as u32, quests: vec![] });
-            }
+        let unlock = scene_quest(row, "new_scene_unlock_type", "para1");
+        if let Some(gate) = unlock {
+            event_maps.insert(id(row)?, EventMap { gate, quests: vec![] });
         }
+        // World selection checks the journal for visibility and entry, even
+        // on maps without random events. Only permanent story steps qualify.
+        let show = scene_quest(row, "new_scene_show_type", "show_para1");
+        scene_gates.extend([show, unlock].into_iter().flatten().filter(|id| {
+            steps.get(id).is_some_and(|s| {
+                matches!(s.new_type, 1 | 9) && s.limit_num == 1 && s.has_conditions_table
+            }) && !event_quests.contains(id)
+        }));
     }
     let mut map_events = Map::new();
     for row in table(&quest, "quest_resource")? {
@@ -472,6 +487,7 @@ pub(crate) fn load(root: &Path) -> anyhow::Result<()> {
             steps,
             objectives,
             scene_points,
+            scene_gates,
             scene_goals,
             extra,
             extra_ends,

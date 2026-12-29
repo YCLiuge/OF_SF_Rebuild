@@ -1,10 +1,29 @@
 """Compare a full national inventory redemption with the original server under the same fixtures."""
 from collections import Counter
 from contextlib import closing
+import json
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
 from rust_native_tls import connection
+
+
+CONTENT = Path(__file__).resolve().parents[1] / "crates/game-server/content"
+
+
+def quarantined_posters(legacy):
+    # A repaired or visible poster must again match the original grant.
+    audit = json.loads((CONTENT / "poster-client-v1.json").read_bytes())
+    assert audit["version"] == 1
+    audited = set(audit["no_star1"]) | set(audit["no_passive"])
+    table = json.loads((legacy / "resources/data/Poster.json").read_bytes())
+    hidden = {r["i_d"] for r in table["poster_illustration"]["datas"] if r.get("is_show") is not True}
+    unusable = {r["i_d"] for r in table["poster_property"]["datas"]
+                if not any(t.get("star") == 1 and t.get("spell_passive", 0) > 0
+                           for t in r.get("poster_property_group_info", []))}
+    return {r["i_d"] for r in table["poster"]["datas"]
+            if r["i_d"] in audited and r.get("item_i_d") == r["i_d"]
+            and r.get("illustration_i_d") in hidden and r.get("property_i_d") in unusable}
 
 
 def exercise(legacy,player,dsn,pb):
@@ -47,19 +66,23 @@ def exercise(legacy,player,dsn,pb):
         finally:
             game.stop()
     before=live_items();actual_mail=trigger(player.stream);actual=live_items()-before
+    blocked = quarantined_posters(legacy)
+    for poster in sorted(blocked):
+        key = ("poster", poster)
+        assert expected[key] == 1 and actual[key] == 0, ("quarantined poster", key, expected[key], actual[key])
+        del expected[key]
     assert actual==expected,("old/new inventory delta",len(expected),len(actual),dict((expected-actual).most_common(8)),dict((actual-expected).most_common(8)))
     def bound(letters):
         return {m.title:tuple((a.item_id,a.num) for a in m.items) for m in letters if m.title.startswith("全物品兑换")}
     assert bound(actual_mail)==bound(mail)
-    print("PASS OFALLITEMS: original and Rust durable stack balances and per-template typed instance deltas match across",len(expected),"changed type/template pairs, replay/mails and pet overflow match")
+    print(f"PASS OFALLITEMS {len(expected)} matching inventory deltas, {len(blocked)} quarantined posters, replay, mail and pet overflow")
 
 
 def check_roster_rewards(legacy, fresh, dsn, pb, connect):
-    import json
     from test_native_permanent_codes import redeem
 
     catalog = json.loads((legacy / "resources/data/Character.json").read_text(encoding="utf-8"))
-    supported = json.loads((Path(__file__).resolve().parents[1] / "crates/game-server/content/all-items.json").read_text())["characters"]
+    supported = json.loads((CONTENT / "all-items.json").read_bytes())["characters"]
     levels = {row["i_d"]: max(step["top_max_level"] for step in row["level_rule_info"])
               for row in catalog["level_rule"]["datas"]}
     caps = {row["i_d"]: levels[row["rule_i_d"]] for row in catalog["character"]["datas"]}

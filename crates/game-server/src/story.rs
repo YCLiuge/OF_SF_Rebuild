@@ -353,24 +353,32 @@ pub async fn profile(
     db: &PgPool,
     p: &Peer,
     main: &mut pb::PlayerMainDataRsp,
+    full_save: bool,
 ) -> anyhow::Result<()> {
     let uid=i64::from(p.player.uid);
+    // The normal tutorial synthesizes 100011 from its cursor. On a full save
+    // keep the authoritative completed plaza gate, including complete_count.
     let row =
         sqlx::query_as::<_, (Option<i32>, Option<bool>,bool,Vec<Vec<u8>>,Vec<Vec<u8>>)>("SELECT t.step,t.claimed,coalesce(t.saved_steps,false),
-          ARRAY(SELECT payload FROM of_native_journal_quests WHERE uid=$1 AND (t.saved_steps IS DISTINCT FROM false OR quest NOT BETWEEN 100011 AND 100013) ORDER BY quest),
+          ARRAY(SELECT payload FROM of_native_journal_quests WHERE uid=$1 AND (t.saved_steps IS DISTINCT FROM false OR quest NOT BETWEEN 100011 AND 100013 OR ($2 AND quest=100011)) ORDER BY quest),
           ARRAY(SELECT payload FROM of_native_journal_chapters WHERE uid=$1 ORDER BY chapter)
           FROM (VALUES(1)) single(dummy) LEFT JOIN of_native_intro t ON t.uid=$1")
             .bind(uid)
+            .bind(full_save)
             .fetch_optional(db)
             .await?;
     if let Some((step, claimed,saved_steps,qs,cs)) = row {
         let detail = main.quest_detail.get_or_insert_with(Default::default);
-        let Some(step)=step else{directory::overlay(detail,qs,cs)?;return directory::restore(db,p,detail).await};
-        detail.quests.retain(|q| !STEPS.contains(&q.quest_id));
-        for i in 0..if saved_steps{0}else{step.min(3) as usize} {
-            detail.quests.push(quest(i, step));
+        if let Some(step) = step {
+            detail.quests.retain(|q| !STEPS.contains(&q.quest_id));
+            for i in 0..if saved_steps{0}else{step.min(3) as usize} {
+                detail.quests.push(quest(i, step));
+            }
         }
         directory::overlay(detail,qs,cs)?;
+        if full_save {
+            directory::repair_scene_gates(db, p, detail).await?;
+        }
         directory::restore(db,p,detail).await?;
         if claimed==Some(true) {
             let ch = if let Some(index) = detail.chapters.iter().position(|c| c.chapter_id == 10000)

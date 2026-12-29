@@ -8,6 +8,19 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 from rust_native_tls import connection
 
 
+# Scene.json, in order for maps 1–5, plaza 9999 and homes 1000–1003.
+SCENE_QUESTS = {100021, 102021, 103012, 200141, 200121, 100011, 100094, 200011, 200001, 200133}
+
+
+def check_scene_quests(quests, pb):
+    gates = {q.quest_id: q for q in quests if q.quest_id in SCENE_QUESTS}
+    assert gates.keys() == SCENE_QUESTS, SCENE_QUESTS - gates.keys()
+    for q in gates.values():
+        assert q.status == pb.QuestStatus_Finish and q.complete_count >= 1, q
+        assert q.conditions and all(c.status == pb.QuestStatus_Finish and c.progress >= 1
+                                    for c in q.conditions), q
+
+
 def exercise(legacy,player,dsn,pb):
     from local_identity import LocalIdentity
     from local_game_service import LocalGameService
@@ -26,6 +39,7 @@ def exercise(legacy,player,dsn,pb):
         assert any(isinstance(v,pb.ReceiveMailNotice) and "卡顿" in v.mail.content for v in notices)
         assert redeem(sock,"OFFULLSAVE",4661)==(ok,[])
         assert redeem(sock,"OFFULLSAVE",4662)[0].status==891
+        return notices
     with TemporaryDirectory(prefix="original-full-save-") as path:
         state=Path(path);identity=LocalIdentity(state/"identity.sqlite3")
         source=LocalGameService(identity,state,legacy/"resources",port=0);source.start()
@@ -66,7 +80,9 @@ def exercise(legacy,player,dsn,pb):
         assert fail.status==pb.StatusCode_Item_Get_Fail and not notices,(fail,len(notices))
         assert totals()==before,"last-write fault leaked progress or consumed a receipt"
         query("DROP TRIGGER fullsave_fault ON of_native_econ_mail")
-        trigger(player.stream)
+        notices = trigger(player.stream)
+        check_scene_quests((q for n in notices if isinstance(n, pb.QuestNotice) for q in n.quests), pb)
+        assert list(call(player.stream, "WorldLevelAchieveList", 4663).unlock_world_levels) == list(range(6))
         import json
         def projected(table,*columns):
             return {tuple(json.loads(v)) for v in query("SELECT json_build_array("+",".join(columns)+")::text FROM of_native_"+table+f" WHERE uid={uid}")}
@@ -88,11 +104,30 @@ def exercise(legacy,player,dsn,pb):
     print("PASS OFFULLSAVE original/PG exact row sets, durable packet replay, late transaction rollback and stale guide queue:",{k:len(v) for k,v in old.items()})
 
 
-def check_live_marker(sock, pb):
+def check_old_save(connect, dsn, uid, pb):
+    # Simulate an old redeemed journal with one missing and one unfinished SELECTWORLD gate.
+    pending = pb.Quest(quest_id=102021, status=pb.QuestStatus_InProgress).SerializeToString().hex()
+    with connection(dsn) as sql:
+        rows = f"FROM of_native_journal_quests WHERE uid={uid} AND quest IN (100021,102021)"
+        sql(f"DELETE FROM of_native_journal_quests WHERE uid={uid} AND quest=100021")
+        sql(f"UPDATE of_native_journal_quests SET payload=decode('{pending}','hex') WHERE uid={uid} AND quest=102021")
+        assert sql("SELECT quest " + rows) == ["102021"]
+        restored, main = connect(False)
+        assert restored.player_id == uid
+        check_scene_quests(main.quest_detail.quests, pb)
+        saved = [pb.Quest.FromString(bytes.fromhex(v)) for v in sql("SELECT encode(payload,'hex') " + rows)]
+        assert {q.quest_id for q in saved if q.status == pb.QuestStatus_Finish} == {100021, 102021}
+        restored.stream.close()
+    print("PASS old OFFULLSAVE repairs both SELECTWORLD gates in login data and storage")
+
+
+def check_live_marker(sock, main, pb):
     from private_story_catalog import catalog
     from test_native_gacha import call
     from test_native_permanent_codes import redeem
 
+    assert main.world_level == 0 and list(call(sock, "WorldLevelAchieveList", 4669).unlock_world_levels) == [0]
+    assert not any(q.quest_id in SCENE_QUESTS and q.status == pb.QuestStatus_Finish for q in main.quest_detail.quests)
     assert call(sock, "ChangeSceneChannel", 4670, scene_id=9999).status == pb.StatusCode_OK
     active = call(sock, "AcceptQuest", 4671, quest_type=pb.EQuestType_MainQuest, quest_id=1000001)
     assert active.status == pb.StatusCode_OK and active.quest.quest_id == 100011
@@ -103,8 +138,9 @@ def check_live_marker(sock, pb):
     main_steps = {step for _, _, steps in catalog().values() for step in steps}
     changed = {q.quest_id: q.status for frame in notices if isinstance(frame, pb.QuestNotice)
                for q in frame.quests if q.quest_id in main_steps}
-    assert changed == {active.quest.quest_id: pb.QuestStatus_Finish}, changed
-    print("PASS OFFULLSAVE closes the active main-story marker on the same TLS session")
+    expected = (SCENE_QUESTS & main_steps) | {active.quest.quest_id}
+    assert changed == dict.fromkeys(expected, pb.QuestStatus_Finish), changed
+    print("PASS ordinary role stays locked until OFFULLSAVE closes the active marker and opens maps live")
 
 
 if __name__=="__main__":
@@ -178,12 +214,16 @@ if __name__=="__main__":
             from test_native_permanent_codes import check_story_snapshot
             from test_native_gacha import call
             check_story_snapshot(main)
+            check_scene_quests(main.quest_detail.quests, pb)
+            assert main.world_level == 0 and list(call(again.stream, "WorldLevelAchieveList", 94).unlock_world_levels) == list(range(6))
             assert 11001001 in call(again.stream,"GetCollectMoonInfo",92,scene_id=1).collected_moon_ids
             medals=call(again.stream,"GetCharacterAchievementList",93,character_id=101001)
             assert medals.rewarded_id_lst and set(medals.rewarded_id_lst)=={m.achieve_id for m in medals.character_achievement_lst}
             print("PASS restored main journal, original moon info and character medal list over TLS")
-            marker,_=connect(True,"marker-probe")
-            check_live_marker(marker.stream,pb)
+            again.stream.close()
+            check_old_save(connect, dsn, peer.player_id, pb)
+            marker,ordinary=connect(True,"marker-probe")
+            check_live_marker(marker.stream,ordinary,pb)
             from native_prayer_progress import exercise as prayer_progress
             prayer_progress(connect, dsn, pb)
             from native_life_tasks import exercise as life_tasks

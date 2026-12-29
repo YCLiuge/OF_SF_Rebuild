@@ -11,6 +11,7 @@ use super::{native, notice, send, Frames, Tx, STEPS, STORY};
 use crate::{economy, network::Peer, proto as pb, scene::Scene, wire::Packet};
 use anyhow::{Context, Result};
 pub(crate) use completion::complete;
+pub(super) use completion::repair_scene_gates;
 pub(crate) use config::load;
 use config::{cfg, Gate, Map};
 pub(crate) use events::entered;
