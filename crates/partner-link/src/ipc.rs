@@ -10,6 +10,7 @@ pub const MAX_BATCH: usize = 256;
 pub struct Start {
     pub target: Address,
     pub expected_prefix: String,
+    /// Partner room keys. World channels are always raw numbers.
     pub rooms: Vec<u32>,
     pub channels: Vec<u32>,
     #[serde(default)]
@@ -57,7 +58,7 @@ impl Pose {
 pub struct Avatar {
     pub id: u32,
     pub name: String,
-    pub channel: u32,
+    pub channel: u32, // room key
     pub hero: u32,
     pub pose: Pose,
     pub issued: [u32; 3],
@@ -67,7 +68,7 @@ pub struct Text {
     pub id: u32,
     pub name: String,
     pub world: bool,
-    pub channel: u32,
+    pub channel: u32, // raw world channel or nearby room key
     pub body: String,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -94,6 +95,8 @@ pub enum Down {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Fault {
+    NegotiationTimeout,
+    HeartbeatTimeout,
     Timeout,
     Transport,
     Protocol,

@@ -101,11 +101,47 @@ fn native_notices(feed:Value,origin:&str)->Vec<Value>{
     }
     entries.into_iter().map(|e|{
         let mut blocks=vec![];let block=|n,text:&str,url:String,height|json!({"orderId":n,"title":"","subtitle":"","text":text,"imageUrl":url,"imageHeight":height,"jumpType":0,"jumpValue":"","inGameJumpType":0,"inGameJumpValue":0});
-        blocks.push(block(1,e["content"].as_str().unwrap_or(""),String::new(),0));
-        for(i,img) in e["images"].as_array().into_iter().flatten().enumerate(){let h=img["height"].as_i64().unwrap_or(0);blocks.push(block(i+2,"",format!("{origin}/private-game{}",img["url"].as_str().unwrap_or("")),[232_i64,432,732].into_iter().min_by_key(|n|n.abs_diff(h)).unwrap()));}
+        let image = |order, img: &Value| {
+            let height = img["height"].as_i64().unwrap_or(0);
+            let size = [232_i64,432,732].into_iter().min_by_key(|n| n.abs_diff(height)).unwrap();
+            block(order, "", format!("{origin}/private-game{}",img["url"].as_str().unwrap_or("")), size)
+        };
+        // The feed validates each layout against the stored text and attachment positions.
+        if let Some(layout) = e["blocks"].as_array() {
+            for (i, part) in layout.iter().enumerate() {
+                if let Some(index) = part["image"].as_u64() {
+                    blocks.push(image(i+1, &e["images"][index as usize]));
+                } else {
+                    blocks.push(block(i+1, part["text"].as_str().unwrap_or(""), String::new(), 0));
+                }
+            }
+        } else {
+            blocks.push(block(1,e["content"].as_str().unwrap_or(""),String::new(),0));
+            for (i, img) in e["images"].as_array().into_iter().flatten().enumerate() {
+                blocks.push(image(i+2, img));
+            }
+        }
         let id=&e["id"];let t=e["published"].as_i64().unwrap_or(0);
         json!({"oriNoticeId":id,"noticeId":id,"type":0,"isMaintenance":false,"title":e["title"],"content":blocks,"startTime":t-1,"endTime":4102444799000_i64,"imageUrl":"","isPopup":false,"lastUpdTime":t,"orderId":id,"priority":false,"beforeLoginPopup":true,"afterLoginPopup":true,"jumpType":0,"jumpValue":"","imageHeight":0,"condition":[],"refreshRedPoint":true,"todayOnceNotice":false,"inGameJumpType":0,"inGameJumpValue":0})
     }).collect()
+}
+#[test]
+fn native_notice_content_respects_interleaving_and_plain_legacy_entries() {
+    let picture = json!({"url":"/private/notice-images/test","height":401});
+    let feed = json!({"notices":[
+        {"id":2,"title":"Mixed","content":"A\n\nB","published":42,"images":[picture],
+            "blocks":[{"text":"A"},{"image":0},{"text":"B"}]},
+        {"id":1,"title":"Legacy","content":"Full text","published":41,"images":[picture]}
+    ]});
+    let notices = native_notices(feed, "https://local");
+    let content = &notices[0]["content"];
+    assert_eq!(content[0]["text"], "A");
+    assert_eq!(content[1]["orderId"], 2);
+    assert_eq!(content[1]["imageUrl"], "https://local/private-game/private/notice-images/test");
+    assert_eq!(content[1]["imageHeight"], 432);
+    assert_eq!(content[2]["text"], "B");
+    assert_eq!(notices[1]["content"][0]["text"], "Full text");
+    assert_eq!(notices[1]["content"][1]["imageHeight"], 432);
 }
 fn range(ranges:&[&str],n:u64)->Option<(u64,u64)>{
     if ranges.is_empty(){return Some((0,n))}

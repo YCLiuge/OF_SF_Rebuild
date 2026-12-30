@@ -198,6 +198,8 @@ def exercise(args,dsn,operators,restore_dsn,temp):
         assert op("maintenance.list",token=owner)[1]["result"]["notices"][0]["title"]=="Updated"
         assert op("notice.withdraw",dict(id=nid),token=owner)[0]==200
         assert not public_get("/private/maintenance")[1]["notices"]
+        from rust_notice_images import exercise as verify_notice_images
+        verify_notice_images(api,op,manager,http,owner,worker,public_get,png,jpeg)
         if args.rules:
             base_rules=op("rules.get",token=owner)[1]["result"]
             assert base_rules["public_max"]==99999 and base_rules["game_connections"]==16384

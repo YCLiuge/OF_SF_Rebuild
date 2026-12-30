@@ -8,7 +8,7 @@
 
 | 要做什么 | 先读 | 实现与验收 |
 | --- | --- | --- |
-| 配置跨服互见和文字聊天 | [跨服互通](PARTNER_LINKS.md) | 默认关闭。按合作服设置广场互见、附近和世界频道，支持紧急断开 |
+| 配置跨服互见和文字聊天 | [跨服互通](PARTNER_LINKS.md) | 默认关闭。按合作服批量配置地图线路、附近文字和世界频道，支持紧急断开 |
 | 停服维护、重新开服 | [管理台操作](crates/game-server/MANAGER-LIFECYCLE.md) · [验收步骤](tests/manager-lifecycle-checks.md) | 用「安全停服」保留管理页，再点「开服」。宿主完整退出后需在主机启动 |
 | 注册突增、未填资料新号反复启动 | [注册限额](REGISTRATION_LIMITS.md) · [新号启动限额](FRESH_LAUNCH_LIMIT.md) | 分开查看每分钟与每小时计数、拒绝数及重启时间 |
 | 回收已删除账号的展示 UID | [人工复核与投放](tests/recovered-labels.md) · [分配代码](crates/game-server/src/accounts/recovered.rs) | 只给新号分配经审核的空号。旧号不变，存档和联机编号继续递增 |
@@ -18,6 +18,7 @@
 | 樱庭探索已达标、聊天插字报错 | [游戏回归](crates/game-server/GAME_RUNTIME_REVIEW.md#樱庭世界完成度) | [主线重启用例](tests/rust_story_exploration.py) · [光标用例](tests/rust_chat_expressions.py) |
 | 已有原生发行包，准备开服 | [原生主服运行](RUST_SERVER.md) | [启动参数](crates/game-server/src/settings.rs) · [停服与恢复](OPERATIONS.md) |
 | 排查掉线、进场看不见人、换频 | [故障分流](OPERATIONS.md) | [加载补发](crates/game-server/src/scene/loading.rs) · [可见性测试](tests/rust_scene_visibility.py) |
+| 联合演算结算没分、接力后血量异常 | [计分和挑战记录](crates/game-server/GAME_RUNTIME_REVIEW.md#联合演算计分) | [隔离回归](tests/rust_native_arena.py) |
 | 改玩法、经济或存档 | [架构和状态](ARCHITECTURE.md) · [经济](crates/game-server/ECONOMY.md) | [原生请求](crates/game-server/src/routes.rs) · [实际分派](crates/game-server/src/runtime/dispatch.rs) |
 | 切换日常或万圣节布景 | [广场布景](crates/game-server/MANAGEMENT.md#广场布景) | [客户端对照](crates/game-server/GAME_RUNTIME_REVIEW.md#客户端协议) · [排期隔离测试](tests/rust_native_calendar.py) |
 | 队员到达组队信标后一直未就位 | [信标与就位](crates/game-server/GAME_RUNTIME_REVIEW.md#信标与就位) | [处理入口](crates/game-server/src/multiplayer/readiness.rs) · [双人回归](tests/rust_native_courses.py) |

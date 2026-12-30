@@ -62,9 +62,9 @@ impl ChatStore {
         let Some(expected) = req.expected_stream else {
             return Err(invalid());
         };
-        let kind = match PublicChatKind::try_from(expected.kind) {
-            Ok(PublicChatKind::Nearby) => 0,
-            Ok(PublicChatKind::World) => 1,
+        let (kind, requested) = match PublicChatKind::try_from(expected.kind) {
+            Ok(PublicChatKind::Nearby) => (0, PublicChatKind::Nearby),
+            Ok(PublicChatKind::World) => (1, PublicChatKind::World),
             _ => return Err(invalid()),
         };
         let Some((command, issued_ms)) = command(&req.command_id) else {
@@ -77,11 +77,6 @@ impl ChatStore {
         if !peer.moderation.sdk_admitted(peer) {
             return Err(crate::mod_extension::failure(ErrorCode::Overloaded));
         }
-        let stream = Stream {
-            kind,
-            room: i64::from(expected.channel_id),
-            sub: 0,
-        };
         let clean = clean(&req.text.replacen("\r\n", "", 1))
             .filter(|s| !s.is_empty() && !s.starts_with('/') && peer.permits_profile_text(s));
         let (result, pending) = oneshot::channel();
@@ -91,9 +86,25 @@ impl ChatStore {
             consent,
             of_mod_protocol::extension::Capability::ChatPublicSend,
             |role| {
-                let scope_current = role.scopes().iter().any(|scope| {
-                    scope.access_generation == req.expected_access_generation
-                        && scope.stream.as_ref() == Some(&expected)
+                // The SDK carries a channel and access generation. Bind both to
+                // the actual scene while the cursor is locked.
+                let current = role
+                    .scope(
+                        of_mod_protocol::extension::Capability::ChatPublicSend,
+                        requested,
+                    )
+                    .filter(|s| {
+                        s.access == req.expected_access_generation
+                            && s.key.public_chat().as_ref() == Some(&expected)
+                    })
+                    .and_then(|s| s.key.chat_stream());
+                let scope_current = current.is_some();
+                // A retried command may still retrieve a prior receipt after a
+                // transfer. transact rejects all new writes for a stale scope.
+                let stream = current.unwrap_or(Stream {
+                    kind,
+                    room: i64::from(expected.channel_id),
+                    sub: 0,
                 });
                 self.lane(stream)
                     .try_send(Command::Extension(Append {

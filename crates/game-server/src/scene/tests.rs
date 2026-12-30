@@ -1,3 +1,4 @@
+mod chat_maps;
 mod hot_paths;
 mod explorer;
 mod idle;
@@ -156,9 +157,10 @@ async fn postgres_extension_receipts_survive_reply_loss_and_scope_changes() -> a
     assert_eq!(notice.msg_id, 1936);
     assert_eq!(pb::ChatMsgNotice::decode(notice.body)?.msg.unwrap().text, "公开聊天");
     assert!(observer.try_recv().is_err() && sender.try_recv().is_err() && outside.try_recv().is_err());
-    let (stored, origin): (i64, String) = sqlx::query_as("SELECT seq,origin_module FROM of_native_messages")
+    let (stored, origin, room, map): (i64, String, i64, i64) = sqlx::query_as("SELECT seq,origin_module,room,subroom FROM of_native_messages")
         .fetch_one(&pool).await?;
     assert_eq!((stored as u64, origin.as_str()), (receipt.message_id, "mod"));
+    assert_eq!((room, map), (1, 9999));
     scene.transfer_selected(&a, 10, (9999, 2), 1, 0)?;
     assert_eq!(submit(req.clone()).unwrap().await?.unwrap(), receipt);
     let altered = SendPublicChat { text: "different".into(), ..req.clone() };
@@ -174,6 +176,7 @@ async fn postgres_extension_receipts_survive_reply_loss_and_scope_changes() -> a
     assert_eq!(submit(req).err().unwrap().code, ErrorCode::BindRequired as i32);
     assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM of_native_messages").fetch_one(&pool).await?, 1);
     assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM of_mod_chat_receipts").fetch_one(&pool).await?, 1);
+    chat_maps::check_restored_chat(&chat, &pool).await?;
     pool.close().await;
     sqlx::query(&format!("DROP SCHEMA {schema} CASCADE")).execute(&admin).await?;
     Ok(())
@@ -662,9 +665,15 @@ fn authored_scenery_and_owned_appearance_match_pristine_native_role() {
         .collections
         .iter()
         .all(|row| row.exp == 0 && row.item_map.is_empty()));
-    let (b, mut other) = peer(1000002, 2, 4);
+    // The sender moved to scene 1. Only listeners in that scene and
+    // channel receive the nearby notice; plaza 4 is a different room.
+    let (mut b, mut other) = peer(1000002, 2, 4);
+    std::sync::Arc::get_mut(&mut b.player).unwrap().scene = 1;
     scene.join(&b).unwrap();
+    let (c, mut plaza) = peer(1000003, 3, 4);
+    scene.join(&c).unwrap();
     drain(&mut other);
+    drain(&mut plaza);
     scene
         .publish_chat(
             &a,
@@ -678,10 +687,13 @@ fn authored_scenery_and_owned_appearance_match_pristine_native_role() {
         )
         .unwrap();
     assert_eq!(other.try_recv().unwrap().msg_id, 1936);
+    assert!(drain(&mut plaza).is_empty());
     scene
         .handle(&a, &request(1203, messages::RecordReq::default()))
         .unwrap();
-    assert!(drain(&mut other).is_empty());
+    let motion = drain(&mut other);
+    assert_eq!(motion.iter().map(|p| p.msg_id).collect::<Vec<_>>(), [1206]);
+    assert!(drain(&mut plaza).is_empty());
 }
 
 #[tokio::test]

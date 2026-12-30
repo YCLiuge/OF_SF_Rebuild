@@ -1,7 +1,11 @@
 //! Split horizon between disjoint RemoteLink networks. Only validated public
 //! snapshots and rate-limited text cross this switch. No raw packets, endpoints,
 //! game connections or credentials. All work here is bounded, outside game ticks.
-use super::{projection::Aliases, throttle::Throttle, Status};
+use super::{
+    projection::{room_pairs, Aliases},
+    throttle::Throttle,
+    Status,
+};
 use of_partner_link::{
     ipc::{Avatar, Item, Node, Text, MAX_BATCH, TRANSIT_BASE},
     policy::{self, Settings},
@@ -181,11 +185,12 @@ impl Relay {
                     if next.len() >= RELAY_CAP {
                         break;
                     }
-                    let Some(pair) = settings.rooms.iter().find(|pair| pair.local == a.channel)
+                    let Some((_, peer)) =
+                        room_pairs(settings).find(|&(local, _)| local == a.channel)
                     else {
                         continue;
                     };
-                    let count = per_room.entry(pair.peer).or_insert(0u32);
+                    let count = per_room.entry(peer).or_insert(0u32);
                     if *count >= settings.limits.visitors {
                         continue;
                     }
@@ -197,7 +202,7 @@ impl Relay {
                     };
                     let mut routed = a.clone();
                     routed.id = alias;
-                    routed.channel = pair.peer;
+                    routed.channel = peer;
                     next.insert(a.id, routed);
                     *count += 1;
                 }
@@ -243,4 +248,73 @@ impl Relay {
             }
         }
     }
+}
+
+#[test]
+fn relay_selects_map_specific_subscriptions_quotas_and_chat_authors() {
+    use super::projection::{same_numbered_rooms, Projection};
+    use crate::scene::Scene;
+    use of_partner_link::{
+        ipc::Pose,
+        policy::{room_key, Flow},
+    };
+    let mut settings = same_numbered_rooms();
+    settings.rooms[0].dir = Flow::Visible;
+    settings.rooms[1].dir = Flow::Send;
+    let local = room_key(1000, 1).unwrap();
+    let remote = room_key(1000, 8).unwrap();
+    let other = room_key(1001, 1).unwrap();
+    let scene = Scene::new();
+    let mut projection = Projection::new(settings, 1);
+    projection.enable_transit();
+    let mut status = Status::default();
+    let visitor = |id, channel| Avatar {
+        id,
+        channel,
+        hero: 101001,
+        name: "小林".into(),
+        pose: Pose::default(),
+        issued: [0; 3],
+    };
+    let speech = |id, channel| Text {
+        id,
+        channel,
+        name: "小林".into(),
+        world: false,
+        body: "附近".into(),
+    };
+    let mut batch = Batch {
+        visitors: vec![Arc::new(vec![
+            visitor(1, 1),
+            visitor(2, local),
+            visitor(3, local),
+            visitor(4, other),
+        ])],
+        ..Default::default()
+    };
+    let (subs, mut items) = projection.routed_tick(&scene, &mut status, &batch).unwrap();
+    assert_eq!(subs, [8, remote]);
+    let [Item::Enter(plaza), Item::Enter(stage)] = items.as_slice() else {
+        panic!("expected one visitor per mapped room")
+    };
+    assert_eq!((plaza.channel, stage.channel), (8, remote));
+    let stage_id = stage.id;
+    projection.transit_chat(
+        vec![
+            speech(1, 1),
+            speech(1, local),
+            speech(3, local),
+            speech(4, other),
+            speech(2, local),
+        ],
+        &mut items,
+        1,
+        &mut status,
+    );
+    assert!(matches!(&items[2..], [Item::Say(t)] if t.channel == remote && t.id == stage_id));
+    batch.visitors = vec![Arc::new(vec![visitor(1, 1)])];
+    let (subs, mut items) = projection.routed_tick(&scene, &mut status, &batch).unwrap();
+    assert_eq!(subs, [8]);
+    projection.transit_chat(vec![speech(2, local)], &mut items, 2000, &mut status);
+    assert_eq!(items, [Item::Leave(stage_id)]);
 }

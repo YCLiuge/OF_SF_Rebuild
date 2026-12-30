@@ -17,6 +17,17 @@ from rust_manager_mod_browser import ROOT, isolated_postgres, edge_page, wait
 
 VIEW, MANAGE = 'partners.view', 'partners.manage'
 READ, EDIT = 'operations/' + VIEW, 'operations/' + MANAGE
+PLAZA=9999
+
+
+def room_rows(rows):
+    return [(r.get('scene',PLAZA),r['local'],r['peer'],r['dir']) for r in rows]
+
+
+def stage_map(report):
+    maps={m['id']:m['label'] for m in report['maps']}
+    assert len(maps)==len(report['maps']) and '广场' in maps[PLAZA]
+    return next(key for key,name in maps.items() if '舞台' in name)
 
 
 def fixtures():
@@ -42,16 +53,21 @@ def permissions(a):
     data=a.call(reader, READ)
     assert data['available'], data
     assert data['registry']==fixtures()
+    stage=stage_map(data)
+    assert data['max_pairs']>=8
     assert all(st['state']=='off' and st['nodes']==[] and not st['standby']
                and st['relayed']==st['relay_chat']==0 for st in data['status'])
     assert not data['plan']['enabled'] and not data['plan']['mesh'] and data['plan']['ignored']==[]
     for p in data['plan']['partners']:
         assert not p['enabled'] and p['nearby'] and p['presence'] and p['world']
-        assert p['rooms']==p['channels']==[dict(local=1,peer=1,dir='both')]
+        assert room_rows(p['rooms'])==[(PLAZA,1,1,'both')]
+        assert p['channels']==[dict(local=1,peer=1,dir='both')]
     body=dict(action='save',revision=data['revision'],plan=data['plan'],confirm=False)
     for case,err in [('unapproved','partner_address'),('collision','partner_world'),
                      ('protocol','partner_protocol'),('over','partner_limits'),
-                     ('confirm','partner_confirm'),('owner','partner_room')]:
+                     ('confirm','partner_confirm'),('owner','partner_room'),
+                     ('private','partner_room'),('same-map','partner_room'),
+                     ('overflow','partner_room'),('world-visible','partner_world')]:
         bad=deepcopy(body)
         first=bad['plan']['partners'][0]
         if case=='unapproved':
@@ -66,6 +82,15 @@ def permissions(a):
             bad['plan']['enabled']=True
         elif case=='owner':
             first['rooms'][0]['local']=1000001
+        elif case=='private':
+            first['rooms'][0]['scene']=4294967295
+        elif case=='same-map':
+            first['rooms'].append(dict(scene=PLAZA,local=2,peer=1,dir='both'))
+        elif case=='overflow':
+            first['rooms']=[dict(scene=stage,local=n,peer=n,dir='receive')
+                            for n in range(1,data['max_pairs']+2)]
+        elif case=='world-visible':
+            first['channels'][0]['dir']='visible'
         a.call(editor,EDIT,bad,400,err)
     for names in (['East','east'], ['East&session'], [' east'], ['<x>'], ['East\u202e'],
                   ['服'*33], [str(n) for n in range(129)]):
@@ -75,14 +100,20 @@ def permissions(a):
     assert a.call(editor,READ)['revision']==data['revision']
     # Never enable the master switch in this test.
     body['plan'].update(mesh=True,ignored=['临时服'])
+    # The old plaza row and a stage row can reuse both numbers.
+    first=body['plan']['partners'][0]
+    first['rooms'].append(dict(scene=stage,local=1,peer=1,dir='visible'))
     second=body['plan']['partners'][1]
     second.update(enabled=True,address=fixtures()[1]['addresses'][1])
     second['channels'][0].update(peer=4,dir='receive')
+    legacy=deepcopy(body)
+    legacy['plan']['partners'][0]['rooms'][0].pop('scene',None)
     with ThreadPoolExecutor(2) as pool:
-        results=list(pool.map(lambda _:a.call(editor,EDIT,body,(200,409)),range(2)))
+        results=list(pool.map(lambda _:a.call(editor,EDIT,legacy,(200,409)),range(2)))
     assert results.count('partner_revision')==1,results
     updated=a.call(reader,READ)
     assert updated['plan']==body['plan'] and updated['revision']==data['revision']+1
+    assert room_rows(updated['plan']['partners'][0]['rooms'])==[(PLAZA,1,1,'both'),(stage,1,1,'visible')]
     assert all(s['state']=='off' for s in updated['status'])
     stopped=a.call(editor,EDIT,dict(action='disconnect'))
     assert not any(p['enabled'] for p in stopped['plan']['partners'])
@@ -91,7 +122,7 @@ def permissions(a):
     logs=a.query("SELECT detail FROM of_native_management_audit WHERE operation='partners.manage' ORDER BY seq")
     assert [json.loads(item)['action'] for item in logs]==['save','disconnect']
     assert '192.0.2.' not in str(logs)
-    print('PASS scopes, owner delegation, foreign targets, mesh settings, ignore rules, concurrent edits, cutoff and audit',flush=True)
+    print('PASS scopes, owner delegation, foreign targets, mesh, ignore rules, legacy plaza, stage, mapping limits, concurrent edits, cutoff and audit',flush=True)
 
 
 def offline_nodes(page):
@@ -187,6 +218,93 @@ def node_controls(page):
     assert names()==['South','North']
 
 
+def batch_controls(page,stage,limit):
+    js=page.js
+    def select_map(scene):
+        js("""(id=>{
+            const el=document.querySelector('.pair-scene');
+            el.value=id;el.dispatchEvent(new Event('change',{bubbles:true}));
+        })("""+str(scene)+")")
+        assert js("Number(document.querySelector('.pair-scene').value)")==scene
+
+    def rows(scope):
+        return js("""Array.from(document.querySelectorAll('.pair-scope[data-scope="""+scope+"""] .pair-map:not(.pair-note)'),
+            row=>[...Array.from(row.querySelectorAll('input'),el=>el.valueAsNumber),row.querySelector('select').value])""")
+
+    def open_batch(scope,remove=False):
+        page.click('.pair-scope[data-scope='+scope+'] .pair-batch-'+('remove' if remove else 'add'))
+        wait(lambda:js("!!document.querySelector('.pair-batch[open]')"))
+
+    def fill(local,peer='',direction='both'):
+        return js("""(([local,peer,dir])=>{
+            const box=document.querySelector('.pair-batch');
+            const set=(selector,value,event)=>{
+                const field=box.querySelector(selector);
+                if(field){field.value=value;field.dispatchEvent(new Event(event,{bubbles:true}));}
+            };
+            set('.pair-batch-local',local,'input');set('.pair-batch-peer',peer,'input');
+            set('.pair-batch-dir',dir,'change');
+            return [box.querySelector('.panel-foot button:last-child').disabled,
+              Array.from(box.querySelectorAll('.pair-batch-preview>div'),row=>row.textContent)];
+        })("""+json.dumps([local,peer,direction])+")")
+
+    def finish(action):
+        page.click('.pair-batch .panel-foot button',action)
+        wait(lambda:js("!document.querySelector('.pair-batch')"))
+
+    plaza=[[1,1,'both'],[2,2,'both']]
+    assert rows('rooms')==plaza and rows('channels')==[[1,4,'receive']]
+    open_batch('rooms')
+    for local,peer in [('1','9'),('3','2'),('3-5,5',''),('3-4','9,9'),('3-5','7-8'),
+                       ('8-3',''),('0',''),('3.5',''),('3','100000'),('1-4294967295',''),
+                       ('3-'+str(limit+1),''),('8'*4096,'')]:
+        assert fill(local,peer)==[True,[]],(local[:20],peer)
+    assert fill('3-4,7')==[False,['3 → 3双向','4 → 4双向','7 → 7双向']]
+    finish('取消')
+    assert rows('rooms')==plaza
+    select_map(stage)
+    assert rows('rooms')==[]
+    open_batch('rooms')
+    assert fill('1-3，5、8','1-3,15,18','send')==[False,[
+        '1 → 1只发送','2 → 2只发送','3 → 3只发送','5 → 15只发送','8 → 18只发送']]
+    for width in (1366,320):
+        page.viewport(width,844)
+        page.fits('mapping preview '+str(width))
+        assert js("""Array.from(document.querySelectorAll('.pair-batch,.pair-batch .panel-body,.pair-batch-preview'))
+            .every(el=>el.scrollWidth<=el.clientWidth+1)""")
+        page.screenshot('partners-batch-'+str(width))
+    finish('加入草稿')
+    assert len(rows('rooms'))==5
+    page.fits('stage mappings 320')
+    page.viewport(1366,960)
+    open_batch('rooms',True)
+    assert js("document.querySelector('.pair-batch-local').value")== '1,2,3,5,8'
+    assert fill('1,7')==[True,[]]
+    assert fill('5,8')==[False,['5 → 15只发送','8 → 18只发送']]
+    finish('从草稿移除')
+    assert rows('rooms')==[[n,n,'send'] for n in range(1,4)]
+    open_batch('rooms',True)
+    finish('从草稿移除')
+    assert rows('rooms')==[]
+    select_map(PLAZA)
+    assert rows('rooms')==plaza
+    select_map(stage)
+    open_batch('rooms')
+    assert not fill('1-3,8','1-3,18','send')[0]
+    finish('加入草稿')
+    open_batch('channels')
+    assert js("!document.querySelector('.pair-batch-dir option[value=visible]')")
+    for local,peer in [('2','4'),('10000',''),('2','10000')]:
+        assert fill(local,peer)==[True,[]]
+    assert not fill('2-3,5','6-7,9','receive')[0]
+    finish('加入草稿')
+    open_batch('channels',True)
+    assert fill('5')==[False,['5 → 9只接收']]
+    finish('从草稿移除')
+    assert rows('channels')==[[1,4,'receive'],[2,6,'receive'],[3,7,'receive']]
+    assert rows('rooms')==[[n,n,'send'] for n in range(1,4)]+[[8,18,'send']]
+
+
 def browser(a,page):
     js=page.js
     def login(name):
@@ -205,6 +323,8 @@ def browser(a,page):
     assert js("""document.querySelector('.pair-network .pair-toggle input').disabled &&
         !document.querySelector('.pair-network button,.pair-ignore-entry,.pair-node button') &&
         document.querySelector('.pair-nodes').textContent.includes('去重待命')""")
+    assert js("""!document.querySelector('.pair-scope button,.pair-scene') &&
+        ['广场','舞台'].every(label=>document.querySelector('[data-scope=rooms]').textContent.includes(label))""")
     page.click('#logout')
     wait(lambda:js("document.getElementById('workspace').hidden"))
     login('editor')
@@ -222,11 +342,15 @@ def browser(a,page):
     js("document.querySelector('.pair-nodes').scrollIntoView({block:'center'})")
     page.screenshot('partners-dark')
     node_controls(page)
+    report=a.call(a.root,READ)
+    stage=stage_map(report)
+    batch_controls(page,stage,report['max_pairs'])
     page.click('.pair-editor .panel-head input')
     page.click('.pair-summary input')
     js("window.confirm=(s)=>{window.confirmation=s;return false}")
     page.click('.pair-actions .solid-btn')
-    assert js("""['192.0.2.3','文字','多服互通','不会自动连接','对端网络','忽略 2 个来源']
+    assert js("""['192.0.2.3','文字','多服互通','不会自动连接','对端网络','忽略 2 个来源',
+        '广场','舞台','1-3 ↔ 1-3（只发送）','世界频道','2-3 ↔ 6-7（只接收）']
         .every(s=>window.confirmation.includes(s)) && pairProbe.activations===0""")
     assert not a.call(a.root,READ)['plan']['enabled']
     page.click('.pair-summary input')
@@ -236,7 +360,11 @@ def browser(a,page):
     assert not conf['plan']['enabled'] and conf['plan']['partners'][1]['enabled']
     assert conf['plan']['mesh'] and conf['plan']['ignored']==['South','North']
     assert all(st['state']=='off' and not st['nodes'] for st in conf['status'])
-    assert len(conf['plan']['partners'][1]['rooms'])==2
+    assert conf['plan']['partners'][0]==report['plan']['partners'][0]
+    saved=conf['plan']['partners'][1]
+    assert room_rows(saved['rooms'])==[(PLAZA,1,1,'both'),(PLAZA,2,2,'both'),
+        (stage,1,1,'send'),(stage,2,2,'send'),(stage,3,3,'send'),(stage,8,18,'send')]
+    assert saved['channels']==[dict(local=n,peer=peer,dir='receive') for n,peer in [(1,4),(2,6),(3,7)]]
     page.click('.pair-limits summary')
     js("""const el=document.querySelector('.pair-limits input');el.value='650';
            el.dispatchEvent(new Event('input',{bubbles:true}))""")
@@ -244,7 +372,7 @@ def browser(a,page):
     page.click('.wb-header button','刷新')
     wait(lambda:js("document.querySelector('.pair-actions .solid-btn').disabled && document.querySelector('.pair-message').textContent.includes('草稿')"))
     assert js("document.querySelector('.pair-limits input').value==='650' && pairProbe.activations===0")
-    print('PASS Manager roles, mobile layout, offline nodes, ignore edits, cancel activation, draft conflict',flush=True)
+    print('PASS Manager roles, mobile layout, offline nodes, ignore edits, stage, map and world batches, previews, cancel activation, draft conflict',flush=True)
 
 
 def open_manager(stack,port,screenshots):

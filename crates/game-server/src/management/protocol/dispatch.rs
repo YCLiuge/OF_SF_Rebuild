@@ -74,7 +74,7 @@ async fn write(
         Write::Delivery => admin::delivery::execute(db, &s.identity, user, v).await,
         Write::Partners => admin::partners::edit(db, &s.identity, user, live.reader.partners(), v).await,
         Write::Sakura => admin::sakura::edit(db, &s.identity, user, v).await,
-        Write::Notice => admin::notices::write(db, actor, name, v).await,
+        Write::Notice => admin::notices::write(db, user, name, v).await,
         Write::ResolveReport => admin::reports::resolve(db, actor, v).await,
         Write::WithdrawPhoto => admin::photos::withdraw(db, actor, v).await,
         Write::Resize => live.reader.resize(db, actor, v).await,

@@ -31,7 +31,7 @@ pub(super) struct Consent {
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub(crate) enum ModKey {
     Room(u32, u32),
-    Nearby(u32),
+    Nearby(u32, u32),
     World(u32),
 }
 
@@ -42,10 +42,17 @@ pub(crate) struct ModScope {
 }
 
 impl ModKey {
+    pub(super) fn chat_stream(self) -> Option<store::Stream> {
+        match self {
+            Self::Nearby(scene, channel) => Some(store::Stream::nearby((scene, channel))),
+            Self::World(channel) => Some(store::Stream::world(channel)),
+            Self::Room(..) => None,
+        }
+    }
     pub(crate) fn public_chat(self) -> Option<PublicChatStream> {
         let (kind, channel_id) = match self {
             Self::Room(..) => return None,
-            Self::Nearby(id) => (PublicChatKind::Nearby, id),
+            Self::Nearby(_, id) => (PublicChatKind::Nearby, id),
             Self::World(id) => (PublicChatKind::World, id),
         };
         Some(PublicChatStream {
@@ -95,7 +102,7 @@ impl ModRole<'_> {
             (Capability::ChatPublicWatch | Capability::ChatPublicSend, PublicChatKind::Nearby)
                 if regular && public_channel(key.1) =>
             {
-                (ModKey::Nearby(key.1), self.cursor.room_access)
+                (ModKey::Nearby(key.0, key.1), self.cursor.room_access)
             }
             (Capability::ChatPublicWatch | Capability::ChatPublicSend, PublicChatKind::World)
                 if world_channel(self.cursor.world) =>
@@ -360,8 +367,11 @@ impl Scene {
             if role.scope(cap, PublicChatKind::try_from(kind.kind).unwrap()) != Some(scope) {
                 return Err(failure(ErrorCode::ScopeChanged));
             }
-            let group =
-                self.chat_channel(kind.channel_id, kind.kind == PublicChatKind::World as i32);
+            let stream = scope
+                .key
+                .chat_stream()
+                .ok_or_else(|| failure(ErrorCode::InvalidArgument))?;
+            let group = self.chat_group(stream);
             let mut group = group.lock().unwrap();
             let journal = group
                 .mod_journal
@@ -379,7 +389,7 @@ pub(super) fn committed(
 ) -> PublicChatCommitted {
     PublicChatCommitted {
         stream: if stream.kind == 0 {
-            ModKey::Nearby(stream.room as u32)
+            ModKey::Nearby(stream.sub as u32, stream.room as u32)
         } else {
             ModKey::World(stream.room as u32)
         }

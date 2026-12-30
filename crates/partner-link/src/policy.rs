@@ -1,4 +1,4 @@
-//! The only public scene in this first deployment is Rota Plaza.
+//! Public rooms have a scene and a channel. Older plans omit the plaza scene.
 //! Selecting a world chat never implicitly publishes scene membership.
 use serde::{Deserialize, Serialize};
 use std::{
@@ -7,12 +7,37 @@ use std::{
 };
 
 pub const PLAZA: u32 = 9999;
+pub const MAX_ROOM_CHANNEL: u32 = 99_999;
+pub(crate) const MAX_WORLD_CHANNEL: u32 = 9_999;
+const ROOM_SHIFT: u32 = 20;
 pub const MAX_PARTNERS: usize = 8;
 pub const MAX_PAIRS: usize = 32;
 pub const MAX_VISITORS: usize = 256;
 pub const MAX_IDS: usize = 1024;
 pub const MAX_NODES: usize = 128;
 pub const MAX_IGNORED: usize = 128;
+
+/// Internal room keys keep the original plaza channel numbers. Only explicitly
+/// supported public scenes can occupy the high bits. Never send a key over v2.
+pub fn room_key(scene: u32, channel: u32) -> Option<u32> {
+    if !(1..=MAX_ROOM_CHANNEL).contains(&channel) {
+        return None;
+    }
+    match scene {
+        PLAZA => Some(channel),
+        1000..=1003 => Some((scene << ROOM_SHIFT) | channel),
+        _ => None,
+    }
+}
+
+pub fn split_room(key: u32) -> Option<(u32, u32)> {
+    let scene = match key >> ROOM_SHIFT {
+        0 => PLAZA,
+        scene => scene,
+    };
+    let channel = key & ((1 << ROOM_SHIFT) - 1);
+    (room_key(scene, channel)? == key).then_some((scene, channel))
+}
 
 /// The part before '&' survives a RemoteLink restart. Match whole names,
 /// never a prefix ("East" must not match "East2").
@@ -128,6 +153,27 @@ pub struct Pair {
     pub local: u32,
     pub peer: u32,
     pub dir: Flow,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scene: Option<u32>,
+}
+impl Pair {
+    pub fn local_key(&self) -> u32 {
+        room_key(self.scene.unwrap_or(PLAZA), self.local).unwrap_or(0)
+    }
+    pub fn peer_key(&self) -> u32 {
+        room_key(self.scene.unwrap_or(PLAZA), self.peer).unwrap_or(0)
+    }
+    fn keys(&self, world: bool) -> Option<(u32, u32)> {
+        if world {
+            return (self.scene.is_none()
+                && self.local != 0
+                && (1..=MAX_WORLD_CHANNEL).contains(&self.peer)
+                && self.dir != Flow::Visible)
+                .then_some((self.local, self.peer));
+        }
+        let (local, peer) = (self.local_key(), self.peer_key());
+        (local != 0 && peer != 0).then_some((local, peer))
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -197,6 +243,7 @@ impl Plan {
             local: 1,
             peer: 1,
             dir: Flow::Both,
+            scene: None,
         }];
         Self {
             enabled: false,
@@ -261,12 +308,12 @@ impl Plan {
                 let mut peers = HashSet::new();
                 if rows.len() > MAX_PAIRS
                     || rows.iter().any(|r| {
+                        let Some((local, peer)) = r.keys(is_world) else {
+                            return true;
+                        };
                         !(range.0..=range.1).contains(&r.local)
-                            || r.local == 0
-                            || !(1..=if is_world { 9999 } else { 99999 }).contains(&r.peer)
-                            || (is_world && r.dir == Flow::Visible)
-                            || !locals.insert(r.local)
-                            || !peers.insert(r.peer)
+                            || !locals.insert(local)
+                            || !peers.insert(peer)
                     })
                 {
                     return Err(if is_world {
@@ -282,7 +329,7 @@ impl Plan {
 }
 
 impl Settings {
-    // The on-wire room always uses the partner's number, in both directions.
+    /// Nearby traffic uses room keys on both sides. World channels stay raw.
     pub fn route(&self, world: bool, number: u32, outbound: bool) -> Option<u32> {
         let rows = if world && self.world {
             &self.channels
@@ -291,26 +338,24 @@ impl Settings {
         } else {
             return None;
         };
-        let r = rows.iter().find(|r| {
-            if outbound {
-                r.local == number
+        rows.iter().find_map(|r| {
+            let (local, peer) = r.keys(world)?;
+            let (from, to) = if outbound {
+                (local, peer)
             } else {
-                r.peer == number
-            }
-        })?;
-        r.dir
-            .allows(outbound)
-            .then_some(if outbound { r.peer } else { r.local })
+                (peer, local)
+            };
+            (from == number && r.dir.allows(outbound)).then_some(to)
+        })
     }
     pub fn local_room(&self, channel: u32) -> Option<u32> {
-        self.presence
-            .then(|| {
-                self.rooms
-                    .iter()
-                    .find(|r| r.peer == channel)
-                    .map(|r| r.local)
-            })
-            .flatten()
+        if !self.presence {
+            return None;
+        }
+        self.rooms.iter().find_map(|r| {
+            let (local, peer) = r.keys(false)?;
+            (peer == channel).then_some(local)
+        })
     }
 }
 
@@ -415,6 +460,7 @@ mod tests {
             local: 5,
             peer: 8,
             dir: Flow::Receive,
+            scene: None,
         };
         assert_eq!(x.route(true, 8, false), Some(5));
         assert_eq!(x.route(true, 5, true), None);
@@ -425,5 +471,135 @@ mod tests {
         assert_eq!(x.route(false, 1, true), None);
         assert_eq!(x.local_room(1), None);
         assert_eq!(x.route(true, 8, false), Some(5));
+    }
+
+    #[test]
+    fn every_public_room_round_trips_and_rejects_noncanonical_numbers() {
+        for scene in [PLAZA, 1000, 1001, 1002, 1003] {
+            for channel in 1..=99_999 {
+                let key = room_key(scene, channel).unwrap();
+                assert_eq!(split_room(key), Some((scene, channel)));
+                if scene == PLAZA {
+                    assert_eq!(key, channel);
+                } else {
+                    assert_eq!(key, (scene << 20) | channel);
+                }
+            }
+            for channel in [0, 100_000, 1 << 20, (1000 << 20) | 1, u32::MAX] {
+                assert_eq!(room_key(scene, channel), None);
+            }
+        }
+        for scene in [0, 1, 999, 1004, 1000 + 4096, u32::MAX] {
+            assert_eq!(room_key(scene, 1), None);
+        }
+        for key in [
+            0,
+            100_000,
+            1000 << 20,
+            (1000 << 20) | 100_000,
+            (1004 << 20) | 1,
+            u32::MAX,
+        ] {
+            assert_eq!(split_room(key), None);
+        }
+    }
+
+    #[test]
+    fn old_plaza_rows_and_new_scene_rows_share_only_the_requested_scope() {
+        let legacy = r#"{"local":1,"peer":8,"dir":"both"}"#;
+        let plaza: Pair = serde_json::from_str(legacy).unwrap();
+        assert_eq!(plaza.scene, None);
+        assert_eq!(serde_json::to_string(&plaza).unwrap(), legacy);
+        let stage = Pair {
+            scene: Some(1000),
+            dir: Flow::Receive,
+            ..plaza
+        };
+        let visible = Pair {
+            scene: Some(1001),
+            dir: Flow::Visible,
+            ..plaza
+        };
+        assert_eq!(serde_json::to_value(stage).unwrap()["scene"], 1000);
+        let registry = list();
+        let mut plan = Plan::closed(&registry);
+        let validate = |v: &Plan| v.validate(&registry, (1, 20), (1, 10));
+        plan.partners[0].rooms = vec![plaza, stage, visible];
+        plan.partners[0].channels = vec![plaza];
+        assert_eq!(validate(&plan), Ok(()));
+        let p = &plan.partners[0];
+        for world in [false, true] {
+            assert_eq!(p.route(world, 1, true), Some(8));
+            assert_eq!(p.route(world, 8, false), Some(1));
+        }
+        assert_eq!(
+            p.route(false, stage.peer_key(), false),
+            Some(stage.local_key())
+        );
+        assert_eq!(p.route(false, stage.local_key(), true), None);
+        assert_eq!(p.route(true, stage.peer_key(), false), None);
+        assert_eq!(p.route(false, visible.peer_key(), false), None);
+        assert_eq!(p.local_room(visible.peer_key()), Some(visible.local_key()));
+        assert_eq!(p.local_room(room_key(1003, 8).unwrap()), None);
+
+        for invalid in [
+            Pair {
+                scene: Some(PLAZA),
+                ..plaza
+            },
+            Pair { local: 2, ..stage },
+            Pair { peer: 9, ..stage },
+            Pair {
+                scene: Some(1004),
+                ..plaza
+            },
+            Pair {
+                scene: Some(0),
+                ..plaza
+            },
+            Pair {
+                local: 21,
+                peer: 9,
+                ..stage
+            },
+            Pair {
+                local: 2,
+                peer: 100_000,
+                ..stage
+            },
+        ] {
+            plan.partners[0].rooms.push(invalid);
+            assert_eq!(validate(&plan), Err("partner_room"));
+            plan.partners[0].rooms.pop();
+        }
+        for scene in [Some(PLAZA), Some(1000), Some(0)] {
+            plan.partners[0].channels[0].scene = scene;
+            assert_eq!(validate(&plan), Err("partner_world"));
+            assert_eq!(plan.partners[0].route(true, 8, false), None);
+        }
+        let invalid = Pair {
+            scene: Some(8888),
+            ..plaza
+        };
+        assert_eq!((invalid.local_key(), invalid.peer_key()), (0, 0));
+    }
+
+    #[test]
+    fn room_limit_is_shared_across_maps() {
+        let registry = list();
+        let mut plan = Plan::closed(&registry);
+        let rows = (0..=MAX_PAIRS).map(|n| Pair {
+            scene: Some(1000 + (n % 4) as u32),
+            local: 1 + (n / 4) as u32,
+            peer: 1 + (n / 4) as u32,
+            dir: Flow::Both,
+        });
+        plan.partners[0].rooms = rows.collect();
+        assert_eq!(
+            plan.validate(&registry, (1, 20), (1, 10)),
+            Err("partner_room")
+        );
+        plan.partners[0].rooms.pop();
+        assert_eq!(plan.validate(&registry, (1, 20), (1, 10)), Ok(()));
     }
 }

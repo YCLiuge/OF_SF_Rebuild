@@ -1,4 +1,6 @@
 use super::*;
+use std::hash::Hash;
+use store::Stream;
 
 // The in-memory live transcript is bounded per room/channel.
 const HISTORY: usize = 100;
@@ -42,46 +44,73 @@ impl ChatChannel {
         Ok(())
     }
 }
-impl Scene {
-    pub(super) fn chat_channel(&self, channel: u32, world: bool) -> Arc<Mutex<ChatChannel>> {
-        (if world { &self.world } else { &self.nearby })[channel as usize % 64]
-            .lock()
-            .unwrap()
-            .entry(channel)
-            .or_default()
-            .clone()
+type ChatIndex<K> = Mutex<HashMap<K, Arc<Mutex<ChatChannel>>>>;
+
+fn unsubscribe<K: Eq + Hash>(index: &ChatIndex<K>, key: K, peer: &Peer) {
+    let Some(wc) = index.lock().unwrap().get(&key).cloned() else {
+        return;
+    };
+    let mut members = wc.lock().unwrap();
+    if members
+        .members
+        .get(&peer.player.uid)
+        .is_some_and(|m| m.generation == peer.generation)
+    {
+        members.members.remove(&peer.player.uid);
     }
-    pub(super) fn unsubscribe(&self, peer: &Peer, channel: u32, world: bool) {
-        let index = &(if world { &self.world } else { &self.nearby })[channel as usize % 64];
-        let Some(wc) = index.lock().unwrap().get(&channel).cloned() else {
-            return;
-        };
-        let mut members = wc.lock().unwrap();
-        if members
-            .members
-            .get(&peer.player.uid)
-            .is_some_and(|m| m.generation == peer.generation)
+    let empty = members.members.is_empty();
+    drop(members);
+    if empty {
+        let mut index = index.lock().unwrap();
+        // A subscriber may have joined and dropped its temporary handle
+        // since we observed the empty channel. With only our handle and
+        // the index left, no other lookup can race the final check.
+        if Arc::strong_count(&wc) == 2
+            && index.get(&key).is_some_and(|c| Arc::ptr_eq(c, &wc))
+            && wc.lock().unwrap().members.is_empty()
         {
-            members.members.remove(&peer.player.uid);
+            index.remove(&key);
         }
-        let empty = members.members.is_empty();
-        drop(members);
-        if empty {
-            let mut index = index.lock().unwrap();
-            // A subscriber may have joined and dropped its temporary handle
-            // since we observed the empty channel. With only our handle and
-            // the index left, no other lookup can race the final check.
-            if Arc::strong_count(&wc) == 2
-                && index.get(&channel).is_some_and(|c| Arc::ptr_eq(c, &wc))
-                && wc.lock().unwrap().members.is_empty()
-            {
-                index.remove(&channel);
-            }
+    }
+}
+impl Scene {
+    pub(super) fn chat_group(&self, stream: Stream) -> Arc<Mutex<ChatChannel>> {
+        let channel = stream.room as u32;
+        if stream.kind == 0 {
+            let key = (stream.sub as u32, channel);
+            self.nearby[shard(key)]
+                .lock()
+                .unwrap()
+                .entry(key)
+                .or_default()
+                .clone()
+        } else {
+            debug_assert_eq!(stream.kind, 1);
+            self.world[channel as usize % 64]
+                .lock()
+                .unwrap()
+                .entry(channel)
+                .or_default()
+                .clone()
         }
+    }
+    #[cfg(test)]
+    pub(super) fn chat_channel(&self, channel: u32, world: bool) -> Arc<Mutex<ChatChannel>> {
+        self.chat_group(if world {
+            Stream::world(channel)
+        } else {
+            Stream::nearby((9999, channel))
+        })
+    }
+    pub(super) fn unsubscribe_nearby(&self, peer: &Peer, key: Key) {
+        unsubscribe(&self.nearby[shard(key)], key, peer)
+    }
+    pub(super) fn unsubscribe_world(&self, peer: &Peer, channel: u32) {
+        unsubscribe(&self.world[channel as usize % 64], channel, peer)
     }
     pub(super) fn near_history(&self, peer: &Peer, cursor: &Cursor) -> io::Result<()> {
         let (key, _) = cursor.location.as_ref().ok_or_else(gone)?;
-        let nearby = self.chat_channel(key.1, false);
+        let nearby = self.chat_group(Stream::nearby(*key));
         let mut nearby = nearby.lock().unwrap();
         nearby.members.insert(peer.player.uid, peer.clone());
         emit_history(peer, 0, &nearby.history)
@@ -96,7 +125,7 @@ impl Scene {
             }),
         )?;
         self.near_history(peer, cursor)?;
-        let wc = self.chat_channel(cursor.world, true);
+        let wc = self.chat_group(Stream::world(cursor.world));
         let mut world = wc.lock().unwrap();
         world.members.insert(peer.player.uid, peer.clone());
         emit_history(peer, 1, &world.history)
@@ -115,14 +144,14 @@ impl Scene {
             );
         }
         if cursor.world != channel {
-            self.unsubscribe(peer, cursor.world, true);
+            self.unsubscribe_world(peer, cursor.world);
             cursor.world_access = self.mod_revision();
             if cursor.mod_consent.is_some() {
                 self.mod_access_changed();
             }
         }
         cursor.world = channel;
-        let world = self.chat_channel(channel, true);
+        let world = self.chat_group(Stream::world(channel));
         let mut world = world.lock().unwrap();
         world.members.insert(peer.player.uid, peer.clone());
         peer.send(
@@ -164,7 +193,7 @@ impl Scene {
             r#type: stream.kind,
             msg: Some(msg.clone()),
         }))?;
-        let group = self.chat_channel(stream.room as u32, stream.kind == 1);
+        let group = self.chat_group(stream);
         let mut group = group.lock().unwrap();
         if let (Some(journal), Some(seq)) = (&mut group.mod_journal, seq) {
             journal.push(mod_view::committed(stream, seq, &msg, origin));

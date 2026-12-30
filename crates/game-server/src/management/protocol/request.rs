@@ -42,6 +42,7 @@ pub(super) fn parse(raw: &str) -> Result<Request<'_>, Fault> {
         .transpose()?
         .unwrap_or(0);
     let limit = match (method, target) {
+        ("POST", super::NOTICE_UPLOAD) => super::notices::MAX_IMAGE,
         ("POST", "/admin/v1/operations/mail.send" | "/admin/v1/operations/codes.issue") => {
             super::REWARD_BODY
         }
@@ -69,6 +70,27 @@ pub(super) fn parse(raw: &str) -> Result<Request<'_>, Fault> {
 }
 
 impl Request<'_> {
+    pub(super) fn same_origin(&self, origin: &str) -> Result<(), Fault> {
+        if self.headers.get("origin").is_some_and(|v| !v.eq_ignore_ascii_case(origin))
+            || self.headers.get("sec-fetch-site").is_some_and(|v| !matches!(*v, "same-origin" | "none"))
+        {
+            return Err(Fault(403, "invalid_origin"));
+        }
+        Ok(())
+    }
+
+    pub(super) fn image_type(&self, origin: &str) -> Result<&'static str, Fault> {
+        self.same_origin(origin)?;
+        let mime = self.headers.get("content-type").copied().unwrap_or_default();
+        if mime.eq_ignore_ascii_case("image/png") {
+            Ok("image/png")
+        } else if mime.eq_ignore_ascii_case("image/jpeg") {
+            Ok("image/jpeg")
+        } else {
+            Err(Fault(415, "unsupported_media_type"))
+        }
+    }
+
     pub(super) fn body(&self, origin: &str, data: &[u8]) -> Result<Value, Fault> {
         Ok(if self.method == "POST" {
             if self
@@ -95,6 +117,21 @@ impl Request<'_> {
         } else {
             json!({})
         })
+    }
+}
+#[test]
+fn only_raw_notice_upload_accepts_a_large_image() {
+    let max = super::notices::MAX_IMAGE;
+    for (target, len, ok) in [
+        (super::NOTICE_UPLOAD, max, true),
+        (super::NOTICE_UPLOAD, max + 1, false),
+        ("/admin/v1/notice-images/", max, false),
+        ("/admin/v1/notice-images?x", max, false),
+        ("/admin/v1/operations/notice.publish", MAX_BODY + 1, false),
+        ("/admin/v1/operations/notice.edit", MAX_BODY + 1, false),
+    ] {
+        let head = format!("POST {target} HTTP/1.1\r\nContent-Length: {len}\r\n\r\n");
+        assert_eq!(parse(&head).is_ok(), ok);
     }
 }
 #[test]

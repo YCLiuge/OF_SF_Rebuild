@@ -581,8 +581,9 @@ impl<W: AsyncWrite + Unpin> State<'_, W> {
                 signer.update(&scene.to_be_bytes());
                 signer.update(&channel.to_be_bytes());
             }
-            ModKey::Nearby(id) => {
+            ModKey::Nearby(scene, id) => {
                 signer.update(&[2]);
+                signer.update(&scene.to_be_bytes());
                 signer.update(&id.to_be_bytes());
             }
             ModKey::World(id) => {
@@ -796,7 +797,7 @@ impl<W: AsyncWrite + Unpin> State<'_, W> {
                 }
                 Reply::RoomWatchStarted(started)
             }
-            ModKey::Nearby(_) | ModKey::World(_) => Reply::ChatWatchStarted(p::ChatWatchStarted {
+            ModKey::Nearby(..) | ModKey::World(_) => Reply::ChatWatchStarted(p::ChatWatchStarted {
                 watch_id,
                 stream: scope.key.public_chat(),
                 access_generation: scope.access,

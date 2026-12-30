@@ -1,22 +1,24 @@
 //! Bounded loopback HTTP transport. The parsed head is borrowed from one buffer for the whole request.
 use super::{
     request::{self, Request},
-    route, Fault, Service, VERSION,
+    route, Fault, Reply, Service, NOTICE_UPLOAD, VERSION,
 };
-use crate::management::{endpoint::Endpoint, panel};
+use crate::management::{endpoint::Endpoint, lifecycle::Phase, notices, panel};
 use serde_json::json;
 use std::{io, time::Duration};
 use tokio::{
     io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader},
-    time::timeout,
+    sync::Semaphore,
+    time::{timeout, timeout_at, Instant},
 };
 
 const LOGIN_COVER: &str = "/admin/morning_e86a1c543e13.webp";
 const MAX_REQUESTS: usize = 32;
+static UPLOADS: Semaphore = Semaphore::const_new(2);
 async fn receive<'a>(
     reader: &mut BufReader<impl AsyncRead + Unpin>,
     head: &'a mut Vec<u8>,
-) -> Result<(Request<'a>, Vec<u8>), Fault> {
+) -> Result<Request<'a>, Fault> {
     let mut bounded = (&mut *reader).take(8192);
     while !head.ends_with(b"\r\n\r\n") {
         if bounded
@@ -28,13 +30,31 @@ async fn receive<'a>(
             break;
         }
     }
-    let r = request::parse(std::str::from_utf8(head).map_err(|_| Fault::bad())?)?;
+    request::parse(std::str::from_utf8(head).map_err(|_| Fault::bad())?)
+}
+
+async fn upload(
+    reader: &mut BufReader<impl AsyncRead + Unpin>,
+    r: &Request<'_>,
+    service: &Service,
+    endpoint: &Endpoint,
+    origin: &str,
+) -> Result<Reply, Fault> {
+    // Validate the listener, identity and privilege before allocating the larger body.
+    let mime = r.image_type(origin)?;
+    let cookie = service.identity.cookie(r.headers.get("cookie").copied(), &endpoint.cookie_name);
+    let user = service.identity.user(r.headers.get("authorization").copied(), cookie).await?;
+    if !user.root {
+        return Err(Fault(403, "forbidden"));
+    }
+    if service.live.is_none() || service.control.phase() != Phase::Running {
+        return Err(Fault(409, "realm_not_running"));
+    }
+    let _slot = UPLOADS.try_acquire().map_err(|_| Fault(429, "rate_limited"))?;
     let mut data = vec![0; r.len];
-    reader
-        .read_exact(&mut data)
-        .await
-        .map_err(|_| Fault::bad())?;
-    Ok((r, data))
+    timeout(Duration::from_secs(20), reader.read_exact(&mut data))
+        .await.map_err(|_| Fault::bad())?.map_err(|_| Fault::bad())?;
+    Ok(Reply::new(notices::stage(&user, data, mime).await?))
 }
 async fn asset(
     sock: &mut (impl AsyncWrite + Unpin),
@@ -85,7 +105,8 @@ pub(in crate::management) async fn client(
         }
         remaining -= 1;
         head.clear();
-        let (r, data) = match timeout(Duration::from_secs(4), receive(&mut sock, &mut head))
+        let deadline = Instant::now() + Duration::from_secs(4);
+        let r = match timeout_at(deadline, receive(&mut sock, &mut head))
             .await
             .map_err(io::Error::other)?
         {
@@ -101,6 +122,13 @@ pub(in crate::management) async fn client(
             Ok(origin) => origin,
             Err(fault) => break Err(fault),
         };
+        if r.method == "POST" && r.target == NOTICE_UPLOAD {
+            break upload(&mut sock, &r, service, endpoint, &origin).await;
+        }
+        let mut data = vec![0; r.len];
+        if timeout_at(deadline, sock.read_exact(&mut data)).await?.is_err() {
+            break Err(Fault::bad());
+        }
         if r.method == "GET" {
             if let Some((mime, bytes, tag)) = panel::get(r.target) {
                 let reuse = r.persistent && remaining > 0;
@@ -118,6 +146,15 @@ pub(in crate::management) async fn client(
     let mut transition_after_response = false;
     let (code, body, cookie) = match output {
         Ok(r) => {
+            if let Some(image) = r.preview {
+                let bytes = image.bytes();
+                let head = format!("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: private, no-store\r\nX-Content-Type-Options: nosniff\r\nCross-Origin-Resource-Policy: same-origin\r\nReferrer-Policy: no-referrer\r\n\r\n", bytes.len());
+                return timeout(Duration::from_secs(10), async {
+                    sock.write_all(head.as_bytes()).await?;
+                    sock.write_all(bytes).await?;
+                    sock.shutdown().await
+                }).await?;
+            }
             transition_after_response = r.transition_after_response;
             if let Some(tag) = r.etag {
                 etag = format!("ETag: {tag}\r\n");

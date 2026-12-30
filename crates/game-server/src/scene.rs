@@ -100,6 +100,7 @@ struct Cursor {
     deposit_after_transfer: bool,
     hud: Hud,
     instance: Option<instance::Visit>,
+    boss_return: Option<Box<instance::BossReturn>>,
     dungeons: BTreeMap<u32, pb::DungeonData>,
     location: Option<(Key, RoomRef)>,
     world: u32,
@@ -159,7 +160,7 @@ pub struct Scene {
     players: Shards<u32, Arc<Connection>>,
     rooms: rooms::Index,
     world: Shards<u32, Arc<Mutex<ChatChannel>>>,
-    nearby: Shards<u32, Arc<Mutex<ChatChannel>>>,
+    nearby: Shards<Key, Arc<Mutex<ChatChannel>>>,
     mod_state: std::sync::OnceLock<Arc<ModAuthority>>,
 }
 
@@ -525,6 +526,7 @@ impl Scene {
         } else if cursor.location.as_ref().is_none_or(|(old, _)| *old != key) {
             cursor.like_budget = 0;
         }
+        cursor.boss_return = None;
         cursor.room_access = self.mod_revision();
         cursor.location = Some((key, room.clone()));
         let mut members = room.lock().unwrap();
@@ -599,6 +601,7 @@ impl Scene {
                         like_budget: 0,
                         hud: Hud::default(),
                         instance: None,
+                        boss_return: None,
                         dungeons,
                         deposit_after_transfer: false,
                         location: None,
@@ -720,6 +723,7 @@ impl Scene {
                     let member = room.members.get_mut(&uid).unwrap();
                     let previous_generation = member.mod_generation;
                     let new_generation = self.mod_revision();
+                    cursor.boss_return = None;
                     cursor.room_access = new_generation;
                     member.mod_generation = new_generation;
                     member.last_record = None;
@@ -1047,9 +1051,9 @@ impl Scene {
         if let Some((key, room)) = cursor.location.take() {
             self.detach(&room, peer, false);
             self.rooms.release(key, peer);
-            self.unsubscribe(peer, key.1, false);
+            self.unsubscribe_nearby(peer, key);
         }
-        self.unsubscribe(peer, cursor.world, true);
+        self.unsubscribe_world(peer, cursor.world);
     }
     fn transfer(&self, peer: &Peer, packet: &Packet) -> io::Result<()> {
         let req = pb::ChangeSceneChannelReq::decode(packet.body.clone()).map_err(bad)?;
@@ -1152,9 +1156,7 @@ impl Scene {
             .ok_or_else(gone)?;
         self.rooms.release(oldkey, peer);
         *peer.active_flag.lock().unwrap() = None;
-        if oldkey.1 != key.1 {
-            self.unsubscribe(peer, oldkey.1, false);
-        }
+        self.unsubscribe_nearby(peer, oldkey);
         let view = place(peer, view, key.0, None)?;
         self.attach(peer, &mut cursor, key, view, Some((packet_id, reply)))?;
         self.near_history(peer, &cursor)

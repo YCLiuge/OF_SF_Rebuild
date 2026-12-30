@@ -127,7 +127,9 @@ impl Catalog {
             let elapsed = info.challenge_end_time > 0 && info.challenge_end_time <= t / 1000;
             let mut stages = Vec::new();
             for st in info.stage_infos {
-                let fresh = elapsed && st.total_score > st.best_score;
+                let fresh = elapsed && st.total_score > st.best_score
+                    && st.total_score <= c.courses[st.stage_index as usize].hp
+                    && super::scoring::supported_score(&st);
                 let best_score = if fresh { st.total_score } else { st.best_score };
                 let teams = if fresh {
                     st.teams

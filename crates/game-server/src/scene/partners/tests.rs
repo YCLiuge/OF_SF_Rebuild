@@ -245,23 +245,22 @@ fn committed_only_no_dm_or_cross_instance_leaks() {
     let mut p = Projection::new(cfg, 1);
     p.tick(&s, &mut Status::default()).unwrap();
     let chat = s.partners.capture(&s, &a, 0, 0, "测试").unwrap();
-    s.partners.committed(
-        chat.clone(),
-        Stream {
-            kind: 0,
-            room: 2,
-            sub: 0,
-        },
-    );
-    assert!(sub.try_recv().is_err());
-    s.partners.committed(
-        chat.clone(),
+    assert_eq!(chat.scene, PLAZA);
+    for stream in [
+        Stream::nearby((PLAZA, 2)),
+        Stream::nearby((1000, 1)),
+        Stream::world(1),
         Stream {
             kind: 0,
             room: 1,
             sub: 0,
         },
-    );
+    ] {
+        s.partners.committed(chat.clone(), stream);
+        assert!(sub.try_recv().is_err());
+    }
+    s.partners
+        .committed(chat.clone(), Stream::nearby((PLAZA, 1)));
     let mut msg = sub.try_recv().unwrap();
     let Item::Say(t) = p.forward(&s, msg.clone(), 0).unwrap().unwrap() else {
         panic!()
@@ -271,6 +270,14 @@ fn committed_only_no_dm_or_cross_instance_leaks() {
     assert_eq!(t.body, "测试");
     msg.visit = msg.visit.wrapping_add(1);
     assert!(p.forward(&s, msg, 1).unwrap().is_none());
+    let world = s.partners.capture(&s, &a, 1, 0, "世界").unwrap();
+    assert_eq!(world.scene, 0);
+    s.partners
+        .committed(world.clone(), Stream::nearby((PLAZA, world.channel)));
+    assert!(sub.try_recv().is_err());
+    s.partners
+        .committed(world.clone(), Stream::world(world.channel));
+    assert!(sub.try_recv().unwrap().world);
     s.start_instance(&a, 22, pb::SceneTeam::default()).unwrap();
     assert!(s.partners.capture(&s, &a, 0, 0, "副本").is_none());
     assert!(p.forward(&s, chat, 2).unwrap().is_none());

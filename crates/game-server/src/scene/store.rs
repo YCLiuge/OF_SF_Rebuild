@@ -14,6 +14,24 @@ pub(super) struct Stream {
     pub(super) room: i64,
     pub(super) sub: i64,
 }
+impl Stream {
+    /// Keep the native channel in room. Legacy nearby rows with subroom 0
+    /// mixed multiple maps and cannot safely be replayed into any one scene.
+    pub(super) fn nearby((scene, channel): Key) -> Self {
+        Self {
+            kind: 0,
+            room: i64::from(channel),
+            sub: i64::from(scene),
+        }
+    }
+    pub(super) fn world(channel: u32) -> Self {
+        Self {
+            kind: 1,
+            room: i64::from(channel),
+            sub: 0,
+        }
+    }
+}
 pub(super) struct Saved {
     pub(super) stream: Stream,
     pub(super) status: i32,
@@ -289,15 +307,15 @@ impl ChatStore {
         let cursor = entry.cursor.lock().unwrap();
         let uid = i64::from(peer.player.uid);
         let target = i64::from(target);
-        let (room, sub) = match kind {
-            0 => {
-                let ((_, channel), _) = cursor.location.as_ref().ok_or_else(gone)?;
-                (i64::from(*channel), 0)
-            }
-            1 => (i64::from(cursor.world), 0),
-            _ => (uid.min(target), uid.max(target)),
-        };
-        Ok(Stream { kind, room, sub })
+        Ok(match kind {
+            0 => Stream::nearby(cursor.location.as_ref().ok_or_else(gone)?.0),
+            1 => Stream::world(cursor.world),
+            _ => Stream {
+                kind,
+                room: uid.min(target),
+                sub: uid.max(target),
+            },
+        })
     }
     async fn history(&self, st: Stream) -> anyhow::Result<Vec<(i64, pb::ChatMsgData)>> {
         let rows:Vec<(i64,Vec<u8>)>=sqlx::query_as("SELECT seq,body FROM of_native_messages WHERE kind=$1 AND room=$2 AND subroom=$3 ORDER BY seq DESC LIMIT 100")
@@ -350,7 +368,7 @@ impl ChatStore {
     }
     pub async fn sync_public(&self, scene: &Scene, peer: &Peer, kind: i32) -> anyhow::Result<()> {
         let st = Self::stream(scene, peer, kind, 0)?;
-        let group = scene.chat_channel(st.room as u32, kind == 1);
+        let group = scene.chat_group(st);
         if group.lock().unwrap().restored {
             return Ok(());
         }
@@ -384,12 +402,10 @@ impl ChatStore {
     ) -> Result<(ModFeed, Vec<of_mod_protocol::extension::PublicChatCommitted>), of_mod_protocol::extension::Failure> {
         use crate::mod_extension::failure;
         use of_mod_protocol::extension::ErrorCode;
-        let (kind, channel) = match scope.key {
-            ModKey::Nearby(id) => (0, id),
-            ModKey::World(id) => (1, id),
-            _ => return Err(failure(ErrorCode::InvalidArgument)),
-        };
-        let stream = Stream { kind, room: i64::from(channel), sub: 0 };
+        let stream = scope
+            .key
+            .chat_stream()
+            .ok_or_else(|| failure(ErrorCode::InvalidArgument))?;
         let (ready, turn) = oneshot::channel();
         let (_permit, finished) = oneshot::channel();
         self.lane(stream).try_send(Command::Reserve(ready, finished))
@@ -398,8 +414,8 @@ impl ChatStore {
         scene.mod_chat_feed(peer, consent, scope, None)?;
         let rows: Vec<(i64, Vec<u8>, String)> = sqlx::query_as(
             "SELECT seq,body,origin_module FROM of_native_messages
-            WHERE kind=$1 AND room=$2 AND subroom=0 ORDER BY seq DESC LIMIT 100",
-        ).bind(kind).bind(stream.room).fetch_all(&self.db).await
+            WHERE kind=$1 AND room=$2 AND subroom=$3 ORDER BY seq DESC LIMIT 100",
+        ).bind(stream.kind).bind(stream.room).bind(stream.sub).fetch_all(&self.db).await
             .map_err(|_| failure(ErrorCode::Unavailable))?;
         let feed = scene.mod_chat_feed(peer, consent, scope, None)?;
         let rows = rows.into_iter().rev().map(|(seq, bytes, origin)| {

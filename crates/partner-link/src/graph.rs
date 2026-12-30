@@ -3,7 +3,7 @@
 //! proof of life. Only a recent reciprocal path admits a third party.
 use crate::{
     ipc::Node,
-    policy::{server_name, valid_origin, MAX_NODES, PLAZA},
+    policy::{room_key, server_name, valid_origin, MAX_NODES},
     wire::Link,
 };
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
@@ -84,8 +84,7 @@ impl Graph {
         let rooms = msg
             .subs
             .iter()
-            .filter(|n| **n >> 32 == u64::from(PLAZA))
-            .map(|n| *n as u32)
+            .filter_map(|&n| room_key((n >> 32) as u32, n as u32))
             .take(512)
             .collect();
         let old = self.states.get(&msg.origin);

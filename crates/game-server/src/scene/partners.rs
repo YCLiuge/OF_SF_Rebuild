@@ -36,6 +36,7 @@ pub(super) struct Chat {
     uid: u32,
     generation: u64,
     visit: u64,
+    scene: u32,
     channel: u32,
     world: bool,
     name: String,
@@ -134,14 +135,18 @@ impl Hub {
         let entry = scene.entry(peer).ok()?;
         let cursor = entry.cursor.try_lock().ok()?;
         let world = kind == 1;
-        let (channel, visit) = if world {
-            (cursor.world, cursor.world_access)
+        let (scene, channel, visit) = if world {
+            (0, cursor.world, cursor.world_access)
         } else {
             let &((scene_id, ch), _) = cursor.location.as_ref()?;
-            if scene_id != PLAZA || cursor.instance.is_some() || peer.room_team() != 0 {
+            if policy::room_key(scene_id, ch).is_none()
+                || !super::public_channel(ch)
+                || cursor.instance.is_some()
+                || peer.room_team() != 0
+            {
                 return None;
             }
-            (ch, cursor.room_access)
+            (scene_id, ch, cursor.room_access)
         };
         let current = c.current.try_read().ok()?;
         if !current.plan.enabled {
@@ -151,6 +156,7 @@ impl Hub {
             uid: peer.player.uid,
             generation: peer.generation,
             visit,
+            scene,
             channel,
             world,
             name: policy::nickname(&peer.player.name),
@@ -162,7 +168,7 @@ impl Hub {
     pub(super) fn committed(&self, event: Chat, stream: Stream) {
         if stream.kind == i32::from(event.world)
             && stream.room == i64::from(event.channel)
-            && stream.sub == 0
+            && stream.sub == i64::from(event.scene)
         {
             if let Some(c) = self.live.get() {
                 let _ = c.chat.send(event);
@@ -214,8 +220,15 @@ impl Control {
             })
             .collect();
         json!({"available":true,"registry":self.registry,"revision":s.revision,"plan":s.plan,
-            "changed_by":s.changed_by,"changed_at":s.changed_at,"review":s.review,
-            "scene":scene,"world":world,"status":statuses})
+        "changed_by":s.changed_by,"changed_at":s.changed_at,"review":s.review,
+        "scene":[scene.0,scene.1.min(policy::MAX_ROOM_CHANNEL)],"world":world,"status":statuses,
+        "max_pairs":policy::MAX_PAIRS,"maps":[
+            {"id":PLAZA,"label":"罗塔花园广场"},
+            {"id":1000,"label":"海上舞台"},
+            {"id":1001,"label":"水晶球"},
+            {"id":1002,"label":"鸳鸯锅"},
+            {"id":1003,"label":"星愿学园"}
+        ]})
     }
 }
 

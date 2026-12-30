@@ -85,6 +85,8 @@ CREATE TABLE IF NOT EXISTS of_native_notices(
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     title text NOT NULL, content text NOT NULL, published bigint NOT NULL, active boolean NOT NULL DEFAULT true
 );
+-- Preserve the original plain content and attachment positions for older readers.
+ALTER TABLE of_native_notices ADD COLUMN IF NOT EXISTS blocks jsonb;
 CREATE INDEX IF NOT EXISTS of_native_notices_active ON of_native_notices(id DESC) WHERE active;
 CREATE TABLE IF NOT EXISTS of_native_notice_images(
     notice_id bigint NOT NULL REFERENCES of_native_notices ON DELETE CASCADE, position smallint NOT NULL,

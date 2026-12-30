@@ -4,6 +4,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 mod board;
+mod scoring;
 #[cfg(test)]
 mod tests;
 
@@ -27,9 +28,12 @@ impl Course {
             u32::try_from(self.hp.saturating_sub(stage.total_damage_hp)),
         ) {
             if stage.total_damage_hp > 0 || !saved.monsters.is_empty() {
-                saved.trigger_id = 2001;
+                // Preserve the retail encounter slot when restoring a relay.
+                // The editor client instead addresses the boss by its template.
+                let retail = self.retail_slot(&saved);
+                saved.trigger_id = if retail { 1 } else { 2001 };
                 saved.monsters = vec![pb::MonsterInfo {
-                    monster_id,
+                    monster_id: if retail { 0 } else { monster_id },
                     remain_hp,
                 }];
             }
@@ -45,22 +49,43 @@ impl Course {
         limit_ms: i64,
         checkpoint: &mut Vec<u8>,
     ) -> Result<bool, i32> {
-        let Some(team) = stage.teams.last_mut() else {
+        if stage.teams.is_empty() {
             return Err(471);
-        };
+        }
+        let fresh_report = request
+            .battle_info
+            .as_ref()
+            .is_some_and(|v| !v.monsters.is_empty());
         let saved = if let Some(v) = request.battle_info {
+            let retail = self.retail_slot(&v);
             let mut seen = HashSet::new();
             if v.stage_index != stage.stage_index
                 || v.monsters.len() > 64
                 || v.monsters.iter().any(|m| {
-                    m.monster_id == 0
+                    (m.monster_id == 0 && !retail)
                         || u64::from(m.remain_hp) > self.hp
                         || !seen.insert(m.monster_id)
                 })
             {
                 return Err(3);
             }
-            v
+            // A delayed retail report after the next team entered must
+            // not consume its turn or apply the previous hit a second time.
+            if retail
+                && fresh_report
+                && !request.win
+                && request.total_damage_hp > 0
+                && stage.teams.len() >= 2
+                && stage.teams[stage.teams.len() - 2].total_damage_hp == request.total_damage_hp
+                && v.encode_to_vec() == *checkpoint
+            {
+                return Err(471);
+            }
+            if v.trigger_id == 0 && v.monsters.is_empty() && !checkpoint.is_empty() {
+                pb::BossRushStageBattleInfo::decode(checkpoint.as_slice()).map_err(|_| 3)?
+            } else {
+                v
+            }
         } else {
             pb::BossRushStageBattleInfo::decode(checkpoint.as_slice()).map_err(|_| 3)?
         };
@@ -69,11 +94,16 @@ impl Course {
         let remaining = self.hp.saturating_sub(stage.total_damage_hp);
         let damage = if request.win {
             remaining
-        } else {
+        } else if request.total_damage_hp > 0 {
             request.total_damage_hp.min(remaining)
+        } else if fresh_report {
+            self.first_team_delta(stage, &saved, checkpoint)
+        } else {
+            0
         };
         // A zero-time, zero-damage team is the client's resume marker.
         let elapsed = elapsed_ms.clamp(1, limit_ms.max(1));
+        let team = stage.teams.last_mut().ok_or(471)?;
         team.total_consume_time = elapsed;
         team.total_damage_hp = damage;
         stage.total_damage_hp += damage;
@@ -99,6 +129,11 @@ struct Season {
     prizes: Vec<(i64, i64, u32)>,
 }
 impl Season {
+    fn open(&self, course: &Course, t: i64) -> bool {
+        let day = |ms: i64| (ms + 28_800_000) / 86_400_000;
+        (self.start..self.end).contains(&t) && day(t) - day(self.start) + 1 >= i64::from(course.day)
+    }
+
     // Legacy saves can contain just the stages the player visited, in visit
     // order. The client and the battle handlers both index a full stage list.
     fn align(&self, info: &mut pb::BossRushInfo) -> bool {
@@ -146,6 +181,76 @@ fn n(v: &Value, k: &str) -> u32 {
     catalog::num(v, k)
 }
 impl Boss {
+    // 2703 applies the calendar and charges the ticket. 2705 commits the
+    // squad. The subsequent 1335 must refer to that exact live challenge.
+    // Retail ends these fights with 2709, never the ordinary dungeon's 1339.
+    pub(super) async fn permits_entry(
+        &self,
+        tx: &mut Tx<'_>,
+        uid: i64,
+        did: u32,
+        team: pb::Team,
+    ) -> Result<bool> {
+        let t = now();
+        let candidates: Vec<i64> = self
+            .0
+            .iter()
+            .filter(|(_, season)| {
+                season
+                    .courses
+                    .iter()
+                    .any(|course| course.did == did && season.open(course, t))
+            })
+            .map(|(&sid, _)| i64::from(sid))
+            .collect();
+        if candidates.is_empty() {
+            return Ok(false);
+        }
+        let rows: Vec<(i64, Vec<u8>)> = sqlx::query_as(
+            "SELECT season,info FROM of_native_boss_runs
+             WHERE uid=$1 AND season=ANY($2) AND phase IN ('entered','fighting') AND ends>$3",
+        )
+        .bind(uid)
+        .bind(&candidates)
+        .bind(t / 1000)
+        .fetch_all(&mut **tx)
+        .await?;
+        let roster: Vec<_> = [team.char1, team.char2, team.char3]
+            .into_iter()
+            .filter(|&id| id != 0)
+            .collect();
+        for (sid, raw) in rows {
+            let info = pb::BossRushInfo::decode(raw.as_slice())?;
+            let index = info.current_stage_index;
+            let season = &self.0[&(sid as u32)];
+            let Some(course) = season.courses.get(index as usize) else {
+                continue;
+            };
+            if info.season_id as i64 != sid
+                || info.challenge_end_time <= t / 1000
+                || course.did != did
+                || !season.open(course, t)
+            {
+                continue;
+            }
+            let selected = info
+                .stage_infos
+                .iter()
+                .find(|stage| stage.stage_index == index)
+                .and_then(|stage| stage.teams.last());
+            if selected.is_some_and(|s| {
+                !roster.is_empty()
+                    && s.total_damage_hp == 0
+                    && s.total_consume_time == 0
+                    && s.characters.len() == roster.len()
+                    && s.characters.iter().all(|id| roster.contains(id))
+            }) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     pub(super) fn load(root: &Path, goals: &HashMap<u32, Value>) -> Result<Self> {
         let group = |name: &str| -> Result<HashMap<u32, Value>> {
             Ok(catalog::rows(root, "BossRush", name)?
@@ -299,7 +404,14 @@ fn bad(code: i32) -> Vec<u8> {
     pb::CharacterDeadRsp { status: code }.encode_to_vec()
 }
 impl Run {
-    async fn load(tx: &mut Tx<'_>, uid: i64, sid: u32, c: &Season, t: i64) -> Result<Option<Self>> {
+    async fn load(
+        tx: &mut Tx<'_>,
+        uid: i64,
+        sid: u32,
+        c: &Season,
+        t: i64,
+        frames: &mut Frames,
+    ) -> Result<Option<Self>> {
         let raw:Option<(Vec<u8>,String,i64,Vec<u8>,Vec<u8>)>=sqlx::query_as("SELECT info,phase,battle,checkpoint,receipt FROM of_native_boss_runs WHERE uid=$1 AND season=$2").bind(uid).bind(i64::from(sid)).fetch_optional(&mut **tx).await?;
         if let Some((b, phase, battle, checkpoint, receipt)) = raw {
             let mut r = Self {
@@ -312,11 +424,19 @@ impl Run {
             if r.info.season_id != sid || !c.align(&mut r.info) {
                 return Ok(None);
             }
-            if r.info.challenge_end_time != 0
-                && (t / 1000 >= r.info.challenge_end_time || t < c.start)
-            {
-                r.finish(tx, uid, c).await?;
+            // Upgrade pre-maintenance team results before expiry clears the
+            // relay. A late packet cannot create a new battle or extend it.
+            let index = r.info.current_stage_index;
+            let improved = r.publish_scores(tx, uid, c, frames).await?;
+            let expired = r.expired(c, t);
+            if expired {
+                r.close_round();
+            }
+            if improved || expired {
                 r.save(tx, uid).await?;
+                if improved {
+                    r.refresh_receipt(tx, uid, c, t, Some(index)).await?;
+                }
             }
             return Ok(Some(r));
         }
@@ -349,48 +469,31 @@ impl Run {
         let projection: u64 = info
             .stage_infos
             .iter()
-            .map(|v| v.best_score.max(v.total_score))
-            .sum();
+            .map(|v| {
+                if scoring::supported_score(v) {
+                    v.best_score.max(v.total_score)
+                } else {
+                    v.best_score
+                }
+            })
+            .try_fold(0u64, u64::checked_add)
+            .context("Boss Rush projected score overflow")?;
         sqlx::query("INSERT INTO of_native_boss_runs VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(uid,season) DO UPDATE SET info=excluded.info,phase=excluded.phase,battle=excluded.battle,checkpoint=excluded.checkpoint,receipt=excluded.receipt,best=excluded.best,potential=excluded.potential,ends=excluded.ends")
       .bind(uid).bind(i64::from(info.season_id)).bind(info.encode_to_vec()).bind(&self.phase).bind(self.battle).bind(&self.checkpoint).bind(&self.receipt).bind(i64::try_from(info.best_total_score)?).bind(i64::try_from(projection)?).bind(info.challenge_end_time).execute(&mut **tx).await?;
         Ok(())
     }
-    fn finish_scores(&mut self) -> Vec<pb::BossRushStageInfo> {
+    fn close_round(&mut self) {
         let info = &mut self.info;
-        let mut records = Vec::new();
         for stage in &mut info.stage_infos {
-            if stage.total_score > stage.best_score {
-                stage.best_score = stage.total_score;
-                records.push(stage.clone());
-            }
             stage.total_score = 0;
             stage.total_damage_hp = 0;
             stage.total_consume_time = 0;
             stage.teams.clear();
         }
-        info.best_total_score = info.stage_infos.iter().map(|v| v.best_score).sum();
         info.used_characters.clear();
         info.challenge_end_time = 0;
         info.current_stage_index = -1;
         self.phase = "idle".into();
-        records
-    }
-    async fn finish(&mut self, tx: &mut Tx<'_>, uid: i64, cfg: &Season) -> Result<()> {
-        for stage in self.finish_scores() {
-            sqlx::query("INSERT INTO of_native_boss_best VALUES($1,$2,$3,$4) ON CONFLICT(uid,season,stage) DO UPDATE SET data=excluded.data")
-                .bind(uid)
-                .bind(i64::from(self.info.season_id))
-                .bind(stage.stage_index)
-                .bind(stage.encode_to_vec())
-                .execute(&mut **tx)
-                .await?;
-        }
-        let info = &self.info;
-        let keys: Vec<_> = cfg.goals.keys().copied().map(i64::from).collect();
-        if info.best_total_score > 0 {
-            sqlx::query("INSERT INTO of_native_econ_achievements AS a(uid,achievement,count) SELECT $1,unnest($2::bigint[]),$3 ON CONFLICT(uid,achievement) DO UPDATE SET count=greatest(a.count,excluded.count)").bind(uid).bind(keys).bind(i64::try_from(info.best_total_score)?).execute(&mut **tx).await?;
-        }
-        Ok(())
     }
 }
 async fn recover(tx: &mut Tx<'_>, uid: i64, c: &Season, t: i64, frames: &mut Frames) -> Result<()> {
@@ -443,7 +546,10 @@ impl Catalog {
             }
         }
         let t = now();
+        let mut settled_exit = None;
         let reply = if matches!(q.msg_id, 2711 | 2713) {
+            // A returning player can open rankings before the season page.
+            self.repair_own_scores(&mut tx, uid, t, &mut frames).await?;
             self.boss_board(&mut tx, s, p, q, t).await?
         } else {
             let wanted = match q.msg_id {
@@ -466,7 +572,7 @@ impl Catalog {
                 self.boss_config.0.get(&wanted).map(|s| (wanted, s))
             };
             let reply = if let Some((sid, c)) = current {
-                let Some(mut run) = Run::load(&mut tx, uid, sid, c, t).await? else {
+                let Some(mut run) = Run::load(&mut tx, uid, sid, c, t, &mut frames).await? else {
                     p.send(q.msg_id + 1, q.packet_id, bad(12).into())?;
                     return Ok(true);
                 };
@@ -480,6 +586,7 @@ impl Catalog {
                     level as u32,
                     world as u32,
                     fresh,
+                    &mut settled_exit,
                     &mut frames,
                 )
                 .await?
@@ -504,6 +611,9 @@ impl Catalog {
             r.save(&mut tx, &reply).await?;
         }
         tx.commit().await?;
+        if let Some((did, actors)) = settled_exit {
+            s.confirm_boss_settlement(p, did, actors)?;
+        }
         for (id, pid, raw) in frames {
             p.send(id, pid, raw.into())?;
         }
@@ -522,6 +632,7 @@ impl Catalog {
         level: u32,
         world: u32,
         fresh: bool,
+        settled_exit: &mut Option<(u32, Vec<u32>)>,
         frames: &mut Frames,
     ) -> Result<Vec<u8>> {
         let uid = i64::from(p.player.uid);
@@ -531,11 +642,19 @@ impl Catalog {
         let index = run.info.current_stage_index as usize;
         // A reconnect can resume a saved checkpoint without sending a new
         // 2705. Keep the run intact until a compatible session resumes it.
-        if active && matches!(q.msg_id, 2707 | 2709)
+        if active
+            && matches!(q.msg_id, 2707 | 2709)
             && matches!(run.phase.as_str(), "entered" | "fighting")
-            && run.info.stage_infos.get(index).and_then(|s| s.teams.last())
-                .is_some_and(|team| team.characters.iter()
-                    .any(|&id| !crate::profile::roster::available(id, &p.resource_version)))
+            && run
+                .info
+                .stage_infos
+                .get(index)
+                .and_then(|s| s.teams.last())
+                .is_some_and(|team| {
+                    team.characters
+                        .iter()
+                        .any(|&id| !crate::profile::roster::available(id, &p.resource_version))
+                })
         {
             return Ok(bad(470));
         }
@@ -545,7 +664,7 @@ impl Catalog {
                 if (run.info.start_time..run.info.end_time).contains(&t) {
                     recover(tx, uid, c, t, frames).await?;
                 }
-                let mut info = run.info.clone();
+                let mut info = run.info_with_record(tx, uid, c).await?;
                 info.total_rank_ratio = if info.best_total_score > 0 {
                     board::ratio(tx, uid, sid, c, t).await?
                 } else {
@@ -563,10 +682,7 @@ impl Catalog {
                 let Some(st) = c.courses.get(r.stage_index as usize) else {
                     return Ok(bad(12));
                 };
-                if !(run.info.start_time..run.info.end_time).contains(&t)
-                    || (t + 28800000) / 86400000 - (run.info.start_time + 28800000) / 86400000 + 1
-                        < i64::from(st.day)
-                {
+                if !c.open(st, t) {
                     return Ok(bad(310));
                 }
                 let Some(d) = self.stages.get(&st.did) else {
@@ -580,6 +696,19 @@ impl Catalog {
                         return Ok(bad(470));
                     }
                 } else {
+                    // The stock UI requires the previous difficulty to be
+                    // cleared in this season. Check before charging the ticket.
+                    // A previously paid challenge retains its original entry.
+                    if d.prior != 0
+                        && !c
+                            .courses
+                            .iter()
+                            .position(|v| v.did == d.prior)
+                            .and_then(|idx| run.info.stage_infos.get(idx))
+                            .is_some_and(|prior| prior.is_passed)
+                    {
+                        return Ok(bad(302));
+                    }
                     recover(tx, uid, c, t, frames).await?;
                     if c.cost != 0 {
                         match crate::economy::payments::pay(tx, uid, &[(c.cost, 1)].into()).await? {
@@ -588,7 +717,8 @@ impl Catalog {
                         }
                     }
                     run.info.current_stage_index = r.stage_index;
-                    run.info.challenge_end_time = (t / 1000 + c.duration).min(run.info.end_time / 1000);
+                    run.info.challenge_end_time =
+                        (t / 1000 + c.duration).min(run.info.end_time / 1000);
                     run.info.used_characters.clear();
                     run.phase = "ready".into();
                     run.checkpoint.clear();
@@ -603,7 +733,10 @@ impl Catalog {
             }
             2705 => {
                 let r = pb::BossRushEnterStageReq::decode(q.body.clone())?;
-                if r.characters.iter().any(|&id| !crate::profile::roster::available(id, &p.resource_version)) {
+                if r.characters
+                    .iter()
+                    .any(|&id| !crate::profile::roster::available(id, &p.resource_version))
+                {
                     return Ok(bad(3));
                 }
                 if !active {
@@ -672,6 +805,8 @@ impl Catalog {
                 let r = pb::BossRushLeaveStageReq::decode(q.body.clone())?;
                 let signature = Sha256::digest(r.encode_to_vec());
                 if run.receipt.starts_with(&signature) {
+                    run.refresh_receipt(tx, uid, c, t, r.battle_info.map(|v| v.stage_index))
+                        .await?;
                     return Ok(run.receipt[32..].to_vec());
                 }
                 if !active || run.phase != "fighting" {
@@ -689,8 +824,17 @@ impl Catalog {
                     Ok(cleared) => cleared,
                     Err(code) => return Ok(bad(code)),
                 };
+                // Only a newly accepted 2709 can arm this dungeon visit.
+                // A cleared round discards its team, so copy it before close_round.
+                if self.stages[&cfg.did].mission == 13 {
+                    *settled_exit = stage
+                        .teams
+                        .last()
+                        .map(|team| (cfg.did, team.characters.clone()));
+                }
+                run.publish_scores(tx, uid, c, frames).await?;
                 if cleared {
-                    run.finish(tx, uid, c).await?;
+                    run.close_round();
                 } else {
                     run.phase = "ready".into();
                 }
@@ -708,7 +852,7 @@ impl Catalog {
             }
             2715 => {
                 if active {
-                    run.finish(tx, uid, c).await?;
+                    run.close_round();
                 } else if run.phase != "idle" {
                     return Ok(bad(471));
                 }

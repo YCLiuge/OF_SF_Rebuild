@@ -53,6 +53,16 @@ impl Catalog {
             p.send(q.msg_id + 1, q.packet_id, body.into())?;
             return Ok(true);
         }
+        // The stock client sends 2213 after the dungeon has already been
+        // detached. This is a return acknowledgement, never a world revive.
+        if s.boss_return_ack(p, actor, q.packet_id, dead)? {
+            p.send(
+                2214,
+                q.packet_id,
+                pb::CharacterReviveRsp { status: 1 }.encode_to_vec().into(),
+            )?;
+            return Ok(true);
+        }
         let Some(team) = s.actor_snapshot(p).and_then(|view| view.team) else {
             fail(p, q, 3)?;
             return Ok(true);

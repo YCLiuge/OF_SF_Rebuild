@@ -49,7 +49,7 @@ const FRIENDLY_ERRORS = {
   partner_protocol:'启用前请先确认对方支持 RemoteLink v2 和 UDP 转发。',
   partner_none:'请先选择至少一个合作服，再开启跨服互通。',
   partner_scope:'请为已启用的合作服选择互通范围并填写频道。',
-  partner_room:'广场线路编号超出范围或重复。请检查两侧的一对一映射。',
+  partner_room:'地图或线路无效。请检查地图是否开放、线路范围及同一地图内的对应关系。',
   partner_world:'世界频道编号超出范围或重复。请检查两侧的一对一映射。',
   partner_limits:'请核对限流范围。整服每秒消息数不能低于单频道。',
   partner_confirm:'启用互通前请确认消息范围。',

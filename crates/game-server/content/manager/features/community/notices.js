@@ -1,6 +1,8 @@
 import { h, fmtTime, notify, state, readScope } from '../../api.js';
 import { mountBanners } from './banners.js';
 import { mountDelivery } from './delivery.js';
+import { createComposer } from './notice-composer.js';
+import { showNotice } from './notice-content.js';
 
 export async function renderNoticesHub(host, ctx, opts = {}) {
   const api = ctx.api;
@@ -95,74 +97,50 @@ export async function renderNoticesHub(host, ctx, opts = {}) {
     }
   }
 
-  function compose(notice) {
-    if (composer?.inert) return;
-    if (composer && composer.dataset.id === String(notice?.id || '')) {
-      composer.querySelector('input').focus();
-      return;
-    }
-    if (composer && !window.confirm('放弃正在编辑的公告草稿？')) return;
-    composer = buildNoticeForm(notice);
-    draw();
-    composer.querySelector('input').focus();
+  function discard() {
+    if (composer?.form.inert) return false;
+    if (composer?.dirty && !window.confirm('放弃这篇公告的未保存内容？')) return false;
+    composer?.dispose();
+    composer = null;
+    return true;
   }
 
-  function buildNoticeForm(editingNotice) {
-    const isEdit = !!editingNotice;
-    const titleInput = h('input', { type: 'text', id: 'field-title', required: true, value: editingNotice?.title || '', placeholder: '输入公告标题…' });
-    const bodyInput = h('textarea', { id: 'field-body', rows: '5', required: true, placeholder: '输入公告正文（纯文本，支持多段落换行）…' }, editingNotice?.content || '');
-    const imgInput = h('textarea', { id: 'field-images', class: 'mono', rows: '2', placeholder: '可选：每行填写 1 个宿主机本地图片路径（最多 4 张，自动转 PNG 入库）' });
-    const clearCheck = h('input', { type: 'checkbox', id: 'clear-images' });
-    if (isEdit) {
-      clearCheck.onchange = () => { imgInput.disabled = clearCheck.checked; };
+  function compose(notice) {
+    if (composer?.form.inert) return;
+    if (composer?.form.dataset.id === String(notice?.id || '')) {
+      composer.focus();
+      return;
     }
-    const submitBtn = h('button', { type: 'submit', class: 'solid-btn sm' }, isEdit ? '保存公告修改' : '立即发布公告');
+    if (!discard()) return;
+    composer = buildNoticeForm(notice);
+    draw();
+    composer.focus();
+  }
 
-    const form = h('form', { class:'drawer', dataset:{ id:editingNotice?.id || '' } },
-      h('div', 'toolbar',
-        h('strong', null, isEdit ? `编辑公告 #${editingNotice.id}` : '撰写新公告'),
-        isEdit && editingNotice.images?.length > 0 && h('span', 'tag', `当前含附图 ${editingNotice.images.length} 张`)
-      ),
-      h('div', 'field-grid',
-        h('label', 'field span-2', h('span', null, '公告标题 *'), titleInput),
-        h('label', 'field span-2', h('span', null, '公告正文 *'), bodyInput),
-        canImportImages && h('label', 'field span-2', h('span', null, isEdit ? '替换附图路径（留空保持原附图不变）' : '本地附图路径（可选，最多 4 张）'), imgInput),
-        isEdit && editingNotice.images?.length > 0 && h('label', 'check-line span-2', clearCheck, h('span', null, '移除该公告的全部附图'))
-      ),
-      h('div', 'preset-chips',
-        submitBtn,
-        h('button', { type: 'button', class: 'ghost-btn sm', onClick: () => { composer = null; draw(); } }, '取消')
-      )
-    );
-
-    form.onsubmit = async e => {
-      e.preventDefault();
-      if (form.inert) return;
-      form.inert = submitBtn.disabled = true;
-      try {
-        const lines = canImportImages ? imgInput.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean) : [];
-        if (isEdit) {
-          const payload = { id: editingNotice.id, title: titleInput.value.trim(), body: bodyInput.value };
-          if (clearCheck.checked) payload.images = [];
-          else if (lines.length) payload.images = lines;
-          await api('notice.edit', payload);
-          notify(`公告 #${editingNotice.id} 修改已保存`);
-        } else {
-          const payload = { title: titleInput.value.trim(), body: bodyInput.value };
-          if (lines.length) payload.images = lines;
-          await api('notice.publish', payload);
-          before = null;
-          notify('新公告已发布上线');
-        }
+  function buildNoticeForm(original) {
+    const editing = Boolean(original);
+    return createComposer(ctx, original, {
+      canImportImages,
+      cancel() { if (discard()) draw(); },
+      reveal() {
+        // The shared dirty bar must never publish a notice from a different tab.
+        if (content.hidden) select(sections.findIndex(([id])=>id==='notices'));
+        composer.form.querySelector('.panel-foot').scrollIntoView({block:'center'});
+        notify('请核对预览，再用公告下方的按钮提交。');
+      },
+      async save(payload) {
+        await api(editing ? 'notice.edit' : 'notice.publish',payload,{timeoutMs:30000});
+        if (ctx.signal.aborted) return;
+        if (!editing) before = null;
+        notify(editing ? '公告 #'+original.id+' 修改已保存' : '新公告已发布上线');
+        // Keep the editor inert while refreshing so the old row cannot be reopened.
+        if (canList) await load();
+        if (ctx.signal.aborted) return;
+        composer.dispose();
         composer = null;
-        form.remove();
-        await load();
-      } catch (err) {
-        notify(err.message);
-        form.inert = submitBtn.disabled = false;
-      }
-    };
-    return form;
+        if (!canList) draw();
+      },
+    });
   }
 
   function buildReleaseForm() {
@@ -252,7 +230,7 @@ export async function renderNoticesHub(host, ctx, opts = {}) {
   function draw() {
     if (hasReleases) releases.replaceChildren(buildReleasePanel());
     if (!canList) {
-      if (hasNotices) content.replaceChildren(composer ??= buildNoticeForm());
+      if (hasNotices) content.replaceChildren((composer ??= buildNoticeForm()).form);
       return;
     }
     const notices = feedData.notices || [];
@@ -262,7 +240,6 @@ export async function renderNoticesHub(host, ctx, opts = {}) {
         before && h('button', { type: 'button', class: 'ghost-btn xs', onClick: () => { before = null; load(); } }, '返回最新')
       ),
       h('div', 'panel-body',
-        composer,
         notices.length === 0
           ? h('p', 'muted-note', '暂无已发布公告。')
           : h('div', 'world-rows',
@@ -285,18 +262,25 @@ export async function renderNoticesHub(host, ctx, opts = {}) {
                     can('notice.withdraw') && h('button', {
                       type: 'button', class: 'danger-btn xs',
                       onClick: async event => {
-                        if (!window.confirm(`确认撤回公告「${n.title}」？`)) return;
+                        const current = composer?.form.dataset.id === String(n.id);
+                        if (current && composer.form.inert) return;
+                        const warning = current && composer.dirty ? '当前编辑草稿也会丢弃。' : '';
+                        if (!window.confirm(`确认撤回公告「${n.title}」？`+warning)) return;
                         const button = event.currentTarget;
                         button.disabled = true;
                         try {
                           await api('notice.withdraw', { id: n.id });
-                          if (composer?.dataset.id === String(n.id)) composer = null;
+                          if (composer?.form.dataset.id === String(n.id)) {
+                            composer.dispose();
+                            composer = null;
+                          }
                           notify('公告已撤回');
                           await load();
                         } catch (err) { notify(err.message); }
                         finally { button.disabled = false; }
                       },
-                    }, '撤回')
+                    }, '撤回'),
+                    h('button', { type:'button', class:'ghost-btn xs', onClick:()=>showNotice(n,ctx.signal) }, '预览')
                   )
                 )
               )
@@ -308,7 +292,7 @@ export async function renderNoticesHub(host, ctx, opts = {}) {
       )
     );
 
-    content.replaceChildren(noticesPanel);
+    content.replaceChildren(...(composer ? [composer.form] : []),noticesPanel);
   }
 
   if (sections.length) await select(Math.max(0, sections.findIndex(([key])=>key === opts.tab)));

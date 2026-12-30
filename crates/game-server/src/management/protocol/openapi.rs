@@ -51,6 +51,21 @@ pub(super) fn document(user: &Principal, cookie_name: &str) -> Value {
     let mut this = entry("getOpenAPI");
     this["responses"]["200"]["content"]["application/json"]["schema"] = json!({"type":"object"});
     paths["/admin/v1/openapi.json"]["get"] = this;
+    if user.can("maintenance.list") {
+        let mut preview = entry("previewNoticeImage");
+        preview["parameters"] = json!([{"name":"sha256","in":"path","required":true,
+            "schema":{"type":"string","pattern":"^[0-9a-f]{64}$"}}]);
+        preview["responses"]["200"] = json!({"description":"Private announcement image preview",
+            "content":{"image/png":{}}});
+        paths["/admin/v1/notice-images/{sha256}"]["get"] = preview;
+    }
+    if user.root {
+        let mut upload = entry("uploadNoticeImage");
+        upload["summary"] = json!("Temporarily stage one PNG or JPEG, then attach its sha256 with notice.publish or notice.edit.");
+        upload["x-max-input-bytes"] = json!(super::notices::MAX_IMAGE);
+        upload["requestBody"] = json!({"required":true,"content":{"image/png":{},"image/jpeg":{}}});
+        paths[super::NOTICE_UPLOAD]["post"] = upload;
+    }
     let permissions = json!({"type":"array","items":{"type":"string"},"uniqueItems":true});
     if user.can(CREATE) || user.can(DELETE) {
         paths["/admin/v1/operators"]["get"] = entry("listOperators");

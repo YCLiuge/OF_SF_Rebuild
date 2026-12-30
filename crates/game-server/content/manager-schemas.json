@@ -313,14 +313,14 @@
     "access": "owner_images",
     "availability": "any",
     "description": "Edit an active announcement and optionally replace its images.",
-    "inputSchema": {"additionalProperties": false, "minProperties": 2, "properties": {"body": {"minLength": 1, "type": "string"}, "id": {"minimum": 1, "type": "integer"}, "images": {"items": {"minLength": 1, "type": "string"}, "maxItems": 4, "type": "array"}, "title": {"minLength": 1, "type": "string"}}, "required": ["id"], "type": "object"}
+    "inputSchema": {"additionalProperties": false, "minProperties": 2, "properties": {"body": {"minLength": 1, "type": "string", "maxLength": 1600}, "id": {"minimum": 1, "type": "integer"}, "images": {"items": {"oneOf": [{"type": "object", "required": ["sha256"], "additionalProperties": false, "properties": {"sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}}, {"type": "string", "minLength": 1, "maxLength": 32767}]}, "maxItems": 4, "type": "array"}, "title": {"minLength": 1, "type": "string", "maxLength": 96}, "blocks": {"type": "array", "minItems": 1, "maxItems": 32, "items": {"oneOf": [{"type": "object", "required": ["text"], "additionalProperties": false, "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 1600}}}, {"type": "object", "required": ["image"], "additionalProperties": false, "properties": {"image": {"type": "integer", "minimum": 0, "maximum": 3}}}]}}}, "required": ["id"], "type": "object"}
   },
   "notice.publish": {
     "handler": {"write": "notice"},
     "access": "owner_images",
     "availability": "any",
-    "description": "Publish a launcher announcement with optional local images.",
-    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"body": {"minLength": 1, "type": "string"}, "images": {"items": {"minLength": 1, "type": "string"}, "maxItems": 4, "type": "array"}, "title": {"minLength": 1, "type": "string"}}, "required": ["title", "body"], "type": "object"}
+    "description": "Publish text and ordered PNG or JPEG attachments for the launcher and game.",
+    "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"body": {"minLength": 1, "type": "string", "maxLength": 1600}, "images": {"items": {"oneOf": [{"type": "object", "required": ["sha256"], "additionalProperties": false, "properties": {"sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}}, {"type": "string", "minLength": 1, "maxLength": 32767}]}, "maxItems": 4, "type": "array"}, "title": {"minLength": 1, "type": "string", "maxLength": 96}, "blocks": {"type": "array", "minItems": 1, "maxItems": 32, "items": {"oneOf": [{"type": "object", "required": ["text"], "additionalProperties": false, "properties": {"text": {"type": "string", "minLength": 1, "maxLength": 1600}}}, {"type": "object", "required": ["image"], "additionalProperties": false, "properties": {"image": {"type": "integer", "minimum": 0, "maximum": 3}}}]}}}, "required": ["title", "body"], "type": "object"}
   },
   "notice.withdraw": {
     "handler": {"write": "notice"},

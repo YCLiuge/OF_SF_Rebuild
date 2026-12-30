@@ -1,5 +1,6 @@
 import { h, state, readScope, fmtTime, fmtNum } from '../../api.js';
-import { flows, limits, address, formatScope, validate, confirmation, serverName, ignoreIssue, maxIgnored } from './model.js';
+import { flows, limits, address, formatScope, validate, confirmation, serverName, ignoreIssue, maxIgnored,
+  roomScene, mapsOf, mapName, maxPairs, scopeRows, previewPairs } from './model.js';
 
 const button=(label,onClick,cls='ghost-btn sm',props={})=>
   h('button',{type:'button',class:cls,onClick,...props},label);
@@ -9,7 +10,9 @@ const row=(...nodes)=>h('div','pair-row',...nodes);
 const stack=(...nodes)=>h('div','pair-stack',...nodes);
 const labels={off:'已关闭',online:'已连接',connecting:'正在协商',retry:'等待重试',cooldown:'等待旧连接释放',blocked:'已隔离',closing:'正在断开'};
 const problems={
-  timeout:'未收到有效心跳。请检查对方在线状态和 UDP 转发。',
+  negotiation_timeout:'未收到版本协商应答。请对方核对 RemoteLink v2 的 UDP 监听端口和转发设置。',
+  heartbeat_timeout:'已收到协商应答，但未收到首个有效心跳。请核对双方版本和回程线路。',
+  timeout:'已连接后心跳中断。请检查对方在线状态和 UDP 转发。',
   transport:'UDP 通信中断，请检查线路。',worker:'连接进程已退出。',
   protocol:'收到不符合 v2 协议的数据。',identity:'对方身份或协商信息与预期不符。',
   topology:'线路通报的节点与互通设置不符。请核实对端网络和多服开关。',
@@ -40,6 +43,8 @@ function toggle(label,checked,onChange,disabled=false) {
 export async function renderPartners(host,ctx){
   const canEdit=!!state.operations['partners.manage'],reads=readScope(ctx.signal);
   let report,activePlan,draft,selected=0,dirty=false,busy=false,stale=false,timer,expanded=false;
+  const selectedMaps=new Map();
+  let batchOpen=false;
   const sync=h('span','pair-note');
   const notice=h('div',{role:'status',class:'pair-message',hidden:true});
   const live=h('div','pair-live');
@@ -58,7 +63,7 @@ export async function renderPartners(host,ctx){
   const formState=h('span','pair-note');
   const footer=h('div','pair-actions',formState,row(reset,save));
   host.replaceChildren(h('div','wb-header',
-    h('div',null,h('h1','wb-title','跨服互通'),note('广场互见与文字聊天 · 只直连已选的批准地址')),
+    h('div',null,h('h1','wb-title','跨服互通'),note('公开地图互见与文字聊天 · 只直连已选的批准地址')),
     row(sync,refresh,canEdit&&disconnect)),notice,h('div','pair-page',live,network,body,canEdit&&footer));
   footer.hidden=true;
   ctx.signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
@@ -142,37 +147,117 @@ export async function renderPartners(host,ctx){
       })):note(!activePlan.enabled?'互通已关闭。':activePlan.mesh?'尚未收到本线路的节点信息。':'多服互通未启用。'));
     if(list.length)nodes.querySelector('.pair-node-list').scrollTop=last;
   }
-  function mapping(p,world){
-    const rows=world?p.channels:p.rooms, active=world?p.world:p.presence;
-    const noun=world?'频道':'线路', [min,max]=world?report.world:report.scene;
-    const title=world?'世界频道':'罗塔花园广场';
+  const directions=world=>Object.entries(flows).filter(([id])=>!world||id!=='visible');
+  function batch(p,scene,remove){
+    if(!canEdit||busy||batchOpen)return;
+    const world=scene===null, noun=world?'频道':'线路', [min,max]=world?report.world:report.scene;
+    const current=scopeRows(p,scene), all=world?p.channels:p.rooms;
+    const title=(remove?'批量移除':'批量添加')+noun;
+    const place=world?'世界频道':mapName(report,scene)+'（'+scene+'）';
     const visible=!world&&!p.nearby;
+    const local=h('input',{class:'pair-batch-local',type:'text',autocomplete:'off',autofocus:true,
+      placeholder:'例如 2-4,7,9',value:remove?current.map(r=>r.local).join(','):'',onInput:preview});
+    const peer=h('input',{class:'pair-batch-peer',type:'text',autocomplete:'off',
+      placeholder:'留空使用相同编号',onInput:preview});
+    const dir=select(visible?'visible':'both',directions(world),preview,{class:'pair-batch-dir',disabled:visible});
+    const summary=h('div',{class:'pair-note',role:'status'});
+    const list=h('div','pair-batch-preview');
+    const apply=button(remove?'从草稿移除':'加入草稿',commit,remove?'danger-btn':'solid-btn');
+    const box=h('dialog',{class:'panel pair-batch','aria-label':title},
+      h('div','panel-head',h('h2',null,title),h('span','pair-note',p.label+' · '+place)),
+      h('div','panel-body',
+        note(remove?'已填入当前范围的全部本服编号。只移除其中一部分时，请保留要移除的编号。':
+          '用逗号分隔编号，连续范围可写成 2-4。两侧按输入顺序配对，已有映射会保留。'),
+        h('div','pair-fields',field('本服'+noun+'（'+min+' 至 '+max+'）',local),
+          !remove&&field('对方'+noun+'（1 至 '+(world?9999:99999)+'）',peer),
+          !remove&&field('文字方向',dir)),
+        !remove&&visible&&note('附近文字已关闭，新增线路仅互见。'),
+        summary,list),
+      h('div','panel-foot',note('保存设置后生效。'),row(button('取消',()=>box.close(),'ghost-btn'),apply)));
+    function preview(){
+      const result=previewPairs(p,report,scene,{local:local.value,peer:peer.value,dir:dir.value,remove});
+      apply.disabled=!!result.error;
+      list.replaceChildren();
+      summary.className=result.error&&local.value?'pair-warning':'pair-note';
+      if(result.error){summary.textContent=result.error;return;}
+      const count=result.rows.length;
+      summary.textContent=(remove?'将移除 ':'将添加 ')+count+' 对 · '+(world?'世界频道':'所有地图合计')+
+        ' '+(all.length+(remove?-count:count))+' / '+maxPairs(report);
+      list.append(...result.rows.map(r=>h('div',null,
+        h('strong',null,r.local+' → '+r.peer),h('span','pair-note',flows[visible?'visible':r.dir]))));
+      return result.rows;
+    }
+    function commit(){
+      const rows=preview();
+      if(!rows||busy||ctx.signal.aborted)return;
+      box.close();
+      change(()=>{
+        if(remove){
+          const drop=new Set(rows);
+          p[world?'channels':'rooms']=all.filter(r=>!drop.has(r));
+        }else all.push(...rows);
+      },{redraw:true});
+    }
+    const close=()=>box.close();
+    box.addEventListener('close',()=>{
+      ctx.signal.removeEventListener('abort',close);
+      batchOpen=false;box.remove();
+    },{once:true});
+    ctx.signal.addEventListener('abort',close,{once:true});
+    batchOpen=true;preview();document.body.append(box);box.showModal();
+  }
+  function mapping(p,world){
+    const active=world?p.world:p.presence, all=world?p.channels:p.rooms;
+    const noun=world?'频道':'线路', [min,max]=world?report.world:report.scene;
+    const title=world?'世界频道':'公开地图', limit=maxPairs(report);
+    const visible=!world&&!p.nearby;
+    const maps=mapsOf(report), used=world?[null]:[...new Set(p.rooms.map(roomScene))];
+    const scene=world?null:maps.find(m=>m.id===selectedMaps.get(p.id))?.id??used[0]??maps[0]?.id;
+    if(!world&&scene!==undefined)selectedMaps.set(p.id,scene);
+    const rows=scopeRows(p,scene);
     function add(){
       let left=min,right=1;
       while(rows.some(r=>r.local===left))left++;
       while(rows.some(r=>r.peer===right))right++;
       if(left>max){tell('本服已没有可用的'+noun+'。',true);return}
-      change(()=>rows.push({local:left,peer:right,dir:'both'}),{redraw:true});
+      if(all.length>=limit)return;
+      change(()=>all.push({...(!world&&{scene}),local:left,peer:right,dir:visible?'visible':'both'}),{redraw:true});
     }
     const flags=world?toggle('世界文字',p.world,changeFlag(p,'world')):row(
       toggle('角色互见',p.presence,value=>change(()=>{
         p.presence=value;if(!value)p.nearby=false;
       },{redraw:true})),
       toggle('附近文字',p.nearby,changeFlag(p,'nearby'),!p.presence));
-    return h('section','pair-scope',h('div','pair-between',h('h3',null,title),flags),
-      active&&note(world?'世界频道独立于地图。只分享所选频道的文字。':'互见为双向。下方的方向只影响附近文字。'),
-      active&&h('div','pair-maps',
-        h('div','pair-map pair-note',h('span',null,'本服'+noun),h('span',null,'合作服'+noun),h('span',null,'文字方向')),
-        rows.map((r,i)=>{
-          const label=title+' 第 '+(i+1)+' 行';
+    function table(id){
+      const shown=scopeRows(p,id);
+      const name=world?title:mapName(report,id);
+      return h('div','pair-maps',
+        !canEdit&&!world&&h('strong',null,name+'（'+id+'）'),
+        !shown.length&&note(world?'尚未添加世界频道。':'尚未添加'+name+'的线路。'),
+        !!shown.length&&h('div','pair-map pair-note',h('span',null,'本服'+noun),h('span',null,'合作服'+noun),h('span',null,'文字方向')),
+        shown.map((r,i)=>{
+          const label=name+' 第 '+(i+1)+' 行';
           return h('div','pair-map',
             number(r.local,min,max,n=>change(()=>r.local=n),label+'本服'+noun),
             number(r.peer,1,world?9999:99999,n=>change(()=>r.peer=n),label+'合作服'+noun),
-            select(visible?'visible':r.dir,Object.entries(flows).filter(([id])=>!world||id!=='visible'),
+            select(visible?'visible':r.dir,directions(world),
               d=>change(()=>r.dir=d,{redraw:true}),{'aria-label':label+'文字方向',disabled:visible}),
-            canEdit?button('移除',()=>change(()=>rows.splice(i,1),{redraw:true}),'ghost-btn sm',{'aria-label':label+'移除'}):null);
-        })),
-      active&&canEdit&&button('＋ 添加'+noun,add,'ghost-btn sm',{disabled:rows.length>=32}));
+            canEdit?button('移除',()=>change(()=>all.splice(all.indexOf(r),1),{redraw:true}),'ghost-btn sm',{'aria-label':label+'移除'}):null);
+        }));
+    }
+    return h('section',{class:'pair-scope',dataset:{scope:world?'channels':'rooms'}},
+      h('div','pair-between',h('h3',null,title),flags),
+      active&&note(world?'世界频道独立于地图。只分享所选频道的文字。':'双方使用同一张地图，线路编号可不同。角色双向互见，方向只影响附近文字。'),
+      active&&h('div','pair-between',
+        !world&&canEdit&&field('查看或添加线路的地图',select(scene,
+          maps.map(m=>[m.id,m.label+'（'+m.id+'） · '+scopeRows(p,m.id).length+' 条']),
+          value=>{selectedMaps.set(p.id,Number(value));draw();},{class:'pair-scene'})),
+        note((world?'世界频道':'所有地图合计')+' '+all.length+' / '+limit+' 对')),
+      active&&(canEdit?[table(scene)]:used.map(table)),
+      active&&canEdit&&row(
+        button('＋ 添加'+noun,add,'ghost-btn sm',{disabled:scene===undefined||all.length>=limit}),
+        button('批量添加'+noun,()=>batch(p,scene,false),'ghost-btn sm pair-batch-add',{disabled:scene===undefined||all.length>=limit}),
+        button('批量移除',()=>batch(p,scene,true),'ghost-btn sm pair-batch-remove',{disabled:!rows.length})));
   }
 
   function metrics(){
@@ -210,7 +295,7 @@ export async function renderPartners(host,ctx){
     const rail=h('section','panel pair-rail',h('div','panel-head',h('h2',null,'合作服'),h('span','pair-note',draft.partners.length+' 个')),
       draft.partners.map((item,i)=>button(
         [h('div','pair-between',h('strong',null,item.label||'未命名'),pill(report.status[i])),
-          h('code',null,address(item.address)),h('span','pair-note',item.enabled?'已选用 · '+formatScope(item):'未选用')],
+          h('code',null,address(item.address)),h('span','pair-note',item.enabled?'已选用 · '+formatScope(item,report):'未选用')],
         ()=>{selected=i;expanded=false;nodes.replaceChildren();draw();body.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});},
         'pair-choice',{'aria-pressed':String(selected===i),dataset:{partnerIndex:String(i)}})),
       h('div','pair-help',h('strong',null,'本服优先'),note('好友私聊、表情、道具、技能和 Mod 数据留在本服。访客显示基础外观。'),
@@ -241,7 +326,7 @@ export async function renderPartners(host,ctx){
       next.plan.mesh??=false;next.plan.ignored??=[];
       if(force||!dirty||next.status.length===report.status.length)activePlan=next.plan;
     }
-    if(force||!report||!dirty){
+    if(force||!report||(!dirty&&!batchOpen)){
       const rebuild=force||!report||next.revision!==report.revision||next.available!==report.available;
       report=next;stale=false;
       if(rebuild) {
@@ -284,9 +369,13 @@ export async function renderPartners(host,ctx){
         issue.textContent='请先点击「添加忽略」或清空服名输入框。';issue.hidden=false;entry.focus();return;
       }
       const error=validate(draft,report);
-      if(error){selected=error.index??selected;expanded=true;draw();tell(error.message,true);return;}
+      if(error){
+        selected=error.index??selected;
+        if(error.scene!==undefined)selectedMaps.set(draft.partners[selected].id,error.scene);
+        expanded=true;draw();tell(error.message,true);notice.scrollIntoView({block:'nearest'});return;
+      }
     }
-    const prompt=stop?'立即断开所有合作服并取消选用？未保存的更改将丢弃。本服玩家不会下线。':confirmation(draft);
+    const prompt=stop?'立即断开所有合作服并取消选用？未保存的更改将丢弃。本服玩家不会下线。':confirmation(draft,report);
     if((stop||draft.enabled||report.plan.enabled)&&!window.confirm(prompt))return;
     const payload=stop?{action:'disconnect'}:{action:'save',plan:draft,revision:report.revision,confirm:draft.enabled};
     clearTimeout(timer);reads.cancel();busy=true;refresh.disabled=true;draw();tell('正在应用设置…');

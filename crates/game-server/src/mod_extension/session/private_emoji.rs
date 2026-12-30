@@ -49,7 +49,7 @@ impl<W: AsyncWrite + Unpin> State<'_, W> {
             .scene
             .with_mod_role(&ticket.peer, ticket.consent, cap, |role| {
                 let Some(ModScope {
-                    key: ModKey::Nearby(channel),
+                    key: ModKey::Nearby(_, channel),
                     access,
                 }) = role.scope(cap, PublicChatKind::Nearby)
                 else {

@@ -3,12 +3,13 @@
 use crate::{
     ipc::{self, Down, Fault, Item, Start, Up, MAX_BATCH},
     kcp::Session,
-    policy::{valid_ignored, MAX_PAIRS},
+    policy::{split_room, valid_ignored, MAX_PAIRS, MAX_WORLD_CHANNEL},
     protocol::{pack, Bridge},
     wire::Packet,
 };
 use prost::Message;
 use std::{
+    collections::HashSet,
     io,
     net::UdpSocket,
     sync::mpsc::{self, Receiver, TryRecvError},
@@ -21,6 +22,19 @@ const LINK_TIMEOUT: u64 = 9000;
 const SYNC_MS: u64 = 3000;
 const FLUSH_MS: u64 = 40;
 const SUBSCRIPTION_MS: u64 = 200;
+
+fn link_timeout(now: u64, accepted: bool, last_beat: Option<u64>) -> Option<Fault> {
+    if now.saturating_sub(last_beat.unwrap_or(0)) <= LINK_TIMEOUT {
+        return None;
+    }
+    Some(if last_beat.is_some() {
+        Fault::Timeout
+    } else if accepted {
+        Fault::HeartbeatTimeout
+    } else {
+        Fault::NegotiationTimeout
+    })
+}
 
 #[derive(Default)]
 struct Heartbeats {
@@ -97,8 +111,8 @@ fn serve(rx: &Receiver<Down>, mut up: impl FnMut(&Up) -> io::Result<()>) -> Resu
         if now > lease + LEASE_MS {
             return Err(Fault::Worker);
         }
-        if now > bridge.last_beat.unwrap_or(0) + LINK_TIMEOUT {
-            return Err(Fault::Timeout);
+        if let Some(fault) = link_timeout(now, bridge.accepted, bridge.last_beat) {
+            return Err(fault);
         }
         if now >= window {
             window = now + 1000;
@@ -234,8 +248,18 @@ fn serve(rx: &Receiver<Down>, mut up: impl FnMut(&Up) -> io::Result<()>) -> Resu
     }
 }
 fn validate(start: &Start) -> Result<()> {
+    let mut rooms = HashSet::new();
+    let mut channels = HashSet::new();
     if start.rooms.len() > MAX_PAIRS
         || start.channels.len() > MAX_PAIRS
+        || start
+            .rooms
+            .iter()
+            .any(|&key| split_room(key).is_none() || !rooms.insert(key))
+        || start
+            .channels
+            .iter()
+            .any(|&ch| !(1..=MAX_WORLD_CHANNEL).contains(&ch) || !channels.insert(ch))
         || start.expected_prefix.len() > 64
         || !valid_ignored(&start.ignored)
         || (!start.site.is_empty()
@@ -265,4 +289,55 @@ fn mesh_coalesces_subscription_changes_without_delaying_periodic_heartbeats() {
     assert!(direct.due(0, false, &[]));
     assert!(!direct.due(500, false, &[1]));
     assert!(direct.due(SYNC_MS, false, &[1]));
+}
+
+#[test]
+fn startup_validates_the_two_ipc_number_spaces_before_opening_a_socket() {
+    use crate::policy::{room_key, Address};
+    let stage = room_key(1000, 1).unwrap();
+    let valid = Start {
+        target: Address {
+            ip: "192.0.2.4".parse().unwrap(),
+            port: 11000,
+        },
+        expected_prefix: String::new(),
+        rooms: vec![1, stage],
+        channels: vec![1, 9999],
+        mesh: false,
+        ignored: vec![],
+        site: String::new(),
+    };
+    assert_eq!(validate(&valid), Ok(()));
+    for key in [0, 1, stage, 100_000, (1004 << 20) | 1] {
+        let mut bad = valid.clone();
+        bad.rooms.push(key);
+        assert_eq!(validate(&bad), Err(Fault::Worker));
+    }
+    for channel in [0, 1, 10_000, stage] {
+        let mut bad = valid.clone();
+        bad.channels.push(channel);
+        assert_eq!(validate(&bad), Err(Fault::Worker));
+    }
+}
+
+#[test]
+fn timeout_reason_tracks_the_last_completed_handshake_step() {
+    let deadline = LINK_TIMEOUT;
+    for (accepted, last_beat, fault, name) in [
+        (
+            false,
+            None,
+            Fault::NegotiationTimeout,
+            "negotiation_timeout",
+        ),
+        (true, None, Fault::HeartbeatTimeout, "heartbeat_timeout"),
+        (true, Some(101), Fault::Timeout, "timeout"),
+    ] {
+        let at = deadline + last_beat.unwrap_or(0);
+        assert_eq!(link_timeout(at, accepted, last_beat), None);
+        assert_eq!(link_timeout(at + 1, accepted, last_beat), Some(fault));
+        assert_eq!(serde_json::to_value(fault).unwrap(), name);
+        let bytes = ipc::encode(&Up::End(fault)).unwrap();
+        assert!(matches!(ipc::read(&mut bytes.as_slice()).unwrap(), Up::End(f) if f == fault));
+    }
 }

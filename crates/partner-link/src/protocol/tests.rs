@@ -1,5 +1,5 @@
 use super::*;
-use crate::policy::Address;
+use crate::policy::{Address, PLAZA};
 
 fn start() -> Start {
     Start {
@@ -105,7 +105,7 @@ fn require_correlated_handshake_and_direct_state() {
     accept(&mut b, h);
     assert!(b.transmit(vec![Item::Enter(guest(1))]).is_err());
     let mut m = remote(&b, PLAYER);
-    m.player_info = Some(profile(guest(1)));
+    m.player_info = Some(profile(guest(1)).unwrap());
     m.state_version = 13;
     assert!(receive(&mut b, &m).is_empty());
     assert!(b.directory.is_empty());
@@ -136,7 +136,7 @@ fn discard_old_directory_private_and_rich_messages() {
     let mut b = online();
     let mut player = remote(&b, PLAYER);
     player.state_version = 121;
-    player.player_info = Some(profile(guest(1)));
+    player.player_info = Some(profile(guest(1)).unwrap());
     let mut say = remote(&b, DATA);
     say.msg_id = CHAT;
     say.datas = vec![6, PLAZA, 1];
@@ -182,7 +182,7 @@ fn discard_old_directory_private_and_rich_messages() {
     for k in [0, 1, 2, 3] {
         player.id = nonce();
         player.state_version += 2;
-        let mut info = profile(guest(1));
+        let mut info = profile(guest(1)).unwrap();
         match k {
             0 => info.dungeon_id = 3,
             1 => info.channel_owner_id = 1,
@@ -193,7 +193,7 @@ fn discard_old_directory_private_and_rich_messages() {
         assert_eq!(receive(&mut b, &player), [Item::Leave(1)]);
         player.id = nonce();
         player.state_version -= 1;
-        player.player_info = Some(profile(guest(1)));
+        player.player_info = Some(profile(guest(1)).unwrap());
         assert!(receive(&mut b, &player).is_empty());
         player.state_version += 2;
         player.id = nonce();
@@ -231,6 +231,144 @@ fn message_size_limits_and_minimal_egress() {
     assert_eq!(i.chat_channel_id, 0);
     assert_eq!(i.badge_id, 0);
     assert_eq!(i.dungeon_id, 0);
+}
+
+// Build a v2 message from the other end without opening a transport.
+fn from_peer(origin: &str, link: &Link) -> Link {
+    Link {
+        origin: origin.into(),
+        id: nonce(),
+        relay_to: vec![],
+        ..link.clone()
+    }
+}
+fn motion(a: &Avatar, x: i32) -> Item {
+    let mut pose = a.pose;
+    pose.pos[0] = x;
+    Item::Move {
+        id: a.id,
+        channel: a.channel,
+        hero: a.hero,
+        pose,
+    }
+}
+fn speech(a: &Avatar, world: bool) -> Item {
+    Item::Say(Text {
+        id: a.id,
+        name: a.name.clone(),
+        world,
+        channel: if world { 6 } else { a.channel },
+        body: "你好".into(),
+    })
+}
+
+#[test]
+fn all_public_maps_round_trip_v2_fields_and_keep_world_channels_raw() {
+    let mut b = online();
+    let direct = b.remote.clone();
+    let scenes = [PLAZA, 1000, 1001, 1002, 1003];
+    b.start.rooms = scenes.iter().map(|&s| room_key(s, 1).unwrap()).collect();
+    let mut occupied = b.start.rooms.clone();
+    occupied.extend([room_key(1000, 2).unwrap(), 0, u32::MAX]);
+    let subs = b.heartbeat(&occupied).subs;
+    assert_eq!(subs, scenes.map(|s| (u64::from(s) << 32) | 1));
+    for scene in scenes {
+        let mut a = guest(42);
+        a.channel = room_key(scene, 1).unwrap();
+        let nearby = speech(&a, false);
+        let world = speech(&a, true);
+        let movement = motion(&a, 456);
+        let sent = b
+            .transmit(vec![
+                Item::Enter(a.clone()),
+                nearby.clone(),
+                world.clone(),
+                movement.clone(),
+            ])
+            .unwrap();
+        let [player, say, say_world, moving] = sent.as_slice() else {
+            panic!("expected four v2 messages")
+        };
+        let info = player.player_info.as_ref().unwrap();
+        assert_eq!((info.scene_id, info.channel_id), (scene, 1));
+        assert_eq!(say.datas, [0, scene, 1]);
+        assert_eq!(say_world.datas, [6, 0, 0]);
+        assert_eq!(moving.datas, [scene, 1]);
+        a.issued = [0; 3];
+        assert_eq!(
+            receive(&mut b, &from_peer(&direct, player)),
+            [Item::Enter(a)]
+        );
+        assert_eq!(receive(&mut b, &from_peer(&direct, say)), [nearby]);
+        assert_eq!(receive(&mut b, &from_peer(&direct, say_world)), [world]);
+        assert_eq!(receive(&mut b, &from_peer(&direct, moving)), [movement]);
+    }
+}
+
+#[test]
+fn nearby_chat_and_motion_require_the_current_scene_as_well_as_the_channel() {
+    let mut b = online();
+    let direct = b.remote.clone();
+    let key = room_key(1000, 1).unwrap();
+    b.start
+        .rooms
+        .extend([key, room_key(1000, 2).unwrap(), room_key(1001, 1).unwrap()]);
+    let mut a = guest(42);
+    a.channel = key;
+    let sent = b
+        .transmit(vec![
+            Item::Enter(a.clone()),
+            speech(&a, false),
+            motion(&a, 123),
+        ])
+        .unwrap();
+    let mut player = from_peer(&direct, &sent[0]);
+    assert!(matches!(
+        receive(&mut b, &player).as_slice(),
+        [Item::Enter(_)]
+    ));
+    for (scene, channel) in [
+        (PLAZA, 1),
+        (1001, 1),
+        (1000, 2),
+        (1000, 0),
+        (1000, 100_000),
+        (PLAZA, key),
+        (1000, key),
+        (1004, 1),
+        (0, 1),
+    ] {
+        let mut say = from_peer(&direct, &sent[1]);
+        say.datas = vec![6, scene, channel];
+        let mut movement = from_peer(&direct, &sent[2]);
+        movement.datas = vec![scene, channel];
+        assert!(receive(&mut b, &say).is_empty());
+        assert!(receive(&mut b, &movement).is_empty());
+    }
+    assert_eq!(b.directory[&42].actor.as_ref().unwrap().pose, a.pose);
+    assert_eq!(
+        receive(&mut b, &from_peer(&direct, &sent[1])),
+        [speech(&a, false)]
+    );
+    assert_eq!(
+        receive(&mut b, &from_peer(&direct, &sent[2])),
+        [motion(&a, 123)]
+    );
+
+    // A packed key sent as a raw plaza channel must withdraw the old actor.
+    player.id = nonce();
+    player.state_version += 1;
+    let info = player.player_info.as_mut().unwrap();
+    info.scene_id = PLAZA;
+    info.channel_id = key;
+    assert_eq!(receive(&mut b, &player), [Item::Leave(42)]);
+    assert!(receive(&mut b, &from_peer(&direct, &sent[1])).is_empty());
+    assert!(receive(&mut b, &from_peer(&direct, &sent[2])).is_empty());
+    let world = b.transmit(vec![speech(&a, true)]).unwrap().pop().unwrap();
+    assert_eq!(
+        receive(&mut b, &from_peer(&direct, &world)),
+        [speech(&a, true)]
+    );
 }
 
 const EAST: &str = "East&aaaa0001&10";
@@ -271,7 +409,7 @@ fn visitor(origin: &str, id: u32, version: u64) -> Link {
         id: nonce(),
         origin: origin.into(),
         state_version: version,
-        player_info: Some(profile(guest(id))),
+        player_info: Some(profile(guest(id)).unwrap()),
         ..Default::default()
     }
 }
@@ -418,6 +556,82 @@ fn mesh_routes_movement_by_subscription_and_suppresses_local_reflections() {
     receive(&mut b, &state(bridge, 1, &[&direct], &[1]));
     assert_ne!(enter(&mut b, bridge, TRANSIT_BASE, 1).id & TRANSIT_BIT, 0);
     assert_eq!(enter(&mut b, &direct, TRANSIT_BASE, 1).id & TRANSIT_BIT, 0);
+}
+
+#[test]
+fn mesh_separates_same_numbered_subscriptions_and_same_player_ids_by_source() {
+    let mut b = mesh();
+    let (direct, me) = (b.remote.clone(), b.me.clone());
+    let stage = room_key(1000, 1).unwrap();
+    b.start.rooms.push(stage);
+    let mut bad = state(&direct, 1, &[&me, EAST], &[]);
+    bad.subs = vec![
+        (u64::from(PLAZA) << 32) | u64::from(stage),
+        1,
+        1000u64 << 32,
+        (1000u64 << 32) | 100_000,
+    ];
+    receive(&mut b, &bad);
+    assert!(!b.graph.subscribed(&direct, stage));
+    assert!(!b.graph.subscribed(&direct, 1));
+    receive(&mut b, &state(EAST, 1, &[&direct, LEAF], &[1]));
+    let mut leaf = state(LEAF, 1, &[EAST], &[]);
+    leaf.subs.push((1000u64 << 32) | 1);
+    receive(&mut b, &leaf);
+    let plaza_actor = enter(&mut b, EAST, 42, 1);
+    let mut player = visitor(LEAF, 42, 1);
+    player.player_info.as_mut().unwrap().scene_id = 1000;
+    let entered = receive(&mut b, &player);
+    let [Item::Enter(stage_actor)] = entered.as_slice() else {
+        panic!("missing stage visitor")
+    };
+    assert_eq!(stage_actor.channel, stage);
+    assert_ne!(plaza_actor.id, stage_actor.id);
+
+    let raw = Avatar {
+        channel: stage,
+        ..guest(42)
+    };
+    let sent = b
+        .transmit(vec![
+            motion(&raw, 222),
+            motion(&guest(42), 333),
+            speech(&raw, false),
+        ])
+        .unwrap();
+    let [say, plaza_move, stage_move] = sent.as_slice() else {
+        panic!("movements must be batched separately for each map")
+    };
+    assert_eq!(say.datas, [0, 1000, 1]);
+    assert_eq!(say.relay_to, [EAST, LEAF]);
+    assert_eq!(plaza_move.datas, [PLAZA, 1]);
+    assert_eq!(plaza_move.relay_to, [EAST]);
+    assert_eq!(stage_move.datas, [1000, 1]);
+    assert_eq!(stage_move.relay_to, [LEAF]);
+    assert!(receive(&mut b, &from_peer(EAST, say)).is_empty());
+    assert!(receive(&mut b, &from_peer(EAST, stage_move)).is_empty());
+    assert!(receive(&mut b, &from_peer(LEAF, plaza_move)).is_empty());
+    assert_eq!(
+        receive(&mut b, &from_peer(LEAF, say)),
+        [speech(stage_actor, false)]
+    );
+    assert_eq!(
+        receive(&mut b, &from_peer(LEAF, stage_move)),
+        [motion(stage_actor, 222)]
+    );
+    assert_eq!(
+        receive(&mut b, &from_peer(EAST, plaza_move)),
+        [motion(&plaza_actor, 333)]
+    );
+
+    receive(&mut b, &state(LEAF, 2, &[EAST], &[]));
+    assert!(b.transmit(vec![motion(&raw, 555)]).unwrap().is_empty());
+    let mut own = state(&direct, 2, &[&me, EAST], &[]);
+    own.subs = leaf.subs;
+    receive(&mut b, &own);
+    let target = b.transmit(vec![motion(&raw, 555)]).unwrap();
+    assert_eq!(target.len(), 1);
+    assert!(target[0].relay_to.is_empty());
 }
 
 fn offline(origin: &str, raw: u32, version: u64) -> Link {

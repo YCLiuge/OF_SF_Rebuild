@@ -8,6 +8,7 @@ mod session;
 use super::{
     identity::{Authority, Principal},
     lifecycle::Control,
+    notices,
     status::Manager,
     Fault, VERSION,
 };
@@ -16,8 +17,9 @@ use request::Request;
 use serde_json::Value;
 use sqlx::PgPool;
 const MAX_BODY: usize = 64 * 1024;
-// Only complete mail and redemption selections can exceed the usual cap.
+// Only complete mail and redemption selections can exceed the JSON cap.
 const REWARD_BODY: usize = 1024 * 1024;
+const NOTICE_UPLOAD: &str = "/admin/v1/notice-images";
 pub(super) struct Service {
     pub control: std::sync::Arc<Control>,
     pub live: Option<Live>,
@@ -29,6 +31,7 @@ pub(super) struct Live {
 }
 struct Reply {
     value: Value,
+    preview: Option<notices::Preview>,
     cookie: Option<String>,
     wrapped: bool,
     etag: Option<String>,
@@ -38,6 +41,7 @@ impl Reply {
     fn new(value: Value) -> Self {
         Self {
             value,
+            preview: None,
             cookie: None,
             wrapped: true,
             etag: None,
@@ -85,6 +89,15 @@ async fn route(
     }
     if qs.is_some() {
         return Err(Fault::bad());
+    }
+    if let Some(digest) = path.strip_prefix("notice-images/") {
+        if r.method != "GET" {
+            return Err(Fault(405, "invalid_method"));
+        }
+        r.same_origin(origin)?;
+        let live = s.live.as_ref().ok_or(Fault(409, "realm_not_running"))?;
+        let preview = notices::preview(&live.reader.db, &user, digest).await?;
+        return Ok(Reply { preview: Some(preview), ..Reply::new(Value::Null) });
     }
     session::route(s, endpoint, &user, cookie, r.method, path, &body).await
 }

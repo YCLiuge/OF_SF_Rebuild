@@ -3,7 +3,10 @@
 use crate::{
     graph::Graph,
     ipc::{Avatar, Fault, Item, Node, Pose, Start, Text, Up, MAX_BATCH, TRANSIT_BASE, TRANSIT_BIT},
-    policy::{nickname, plain_text, server_name, valid_origin, MAX_IDS, MAX_VISITORS, PLAZA},
+    policy::{
+        nickname, plain_text, room_key, server_name, split_room, valid_origin, MAX_IDS,
+        MAX_VISITORS,
+    },
     wire::*,
 };
 use prost::Message;
@@ -264,10 +267,15 @@ impl Bridge {
         let mut m = self.envelope(HEARTBEAT);
         m.has_state = true;
         m.peer_names.push(self.remote.clone());
-        for &ch in occupied.iter().filter(|ch| self.start.rooms.contains(ch)) {
-            m.subs.push((u64::from(PLAZA) << 32) | u64::from(ch))
+        for &key in occupied.iter().filter(|key| self.start.rooms.contains(key)) {
+            if let Some((scene, channel)) = split_room(key) {
+                m.subs.push((u64::from(scene) << 32) | u64::from(channel));
+            }
         }
         m
+    }
+    fn selected_room(&self, scene: u32, channel: u32) -> Option<u32> {
+        room_key(scene, channel).filter(|key| self.start.rooms.contains(key))
     }
     pub fn refresh(&mut self) -> Link {
         self.envelope(SERVERS)
@@ -480,8 +488,10 @@ impl Bridge {
                 (CHAT, [room, sid, cid]) => {
                     self.chat(&m.origin, *room, *sid, *cid, &m.payload, out)
                 }
-                (MOVEMENT, [PLAZA, ch]) if self.start.rooms.contains(ch) => {
-                    self.movement(&m.origin, *ch, &m.payload, out)
+                (MOVEMENT, [scene, ch]) => {
+                    if let Some(key) = self.selected_room(*scene, *ch) {
+                        self.movement(&m.origin, key, &m.payload, out)
+                    }
                 }
                 _ => {}
             },
@@ -526,13 +536,12 @@ impl Bridge {
         let name =
             (!info.offline && !self.start.channels.is_empty()).then(|| nickname(&info.player_name));
         let next = if !info.offline
-            && info.scene_id == PLAZA
-            && self.start.rooms.contains(&info.channel_id)
             && info.dungeon_id == 0
             && info.channel_owner_id == 0
             && info.channel_owner_server.is_empty()
         {
-            actor(info)
+            self.selected_room(info.scene_id, info.channel_id)
+                .and_then(|key| actor(info, key))
         } else {
             None
         };
@@ -599,14 +608,14 @@ impl Bridge {
             return;
         };
         let (channel, name) = match kind {
-            0 if sid == PLAZA && self.visible.contains(&id) => {
+            0 if self.visible.contains(&id) => {
                 let Some(a) = self.directory.get(&id).and_then(|e| e.actor.as_ref()) else {
                     return;
                 };
-                if a.channel != cid {
+                if self.selected_room(sid, cid) != Some(a.channel) {
                     return;
                 }
-                (cid, a.name.clone())
+                (a.channel, a.name.clone())
             }
             // World chat subscribes to the chat room, never the sender's scene.
             1 if self.start.channels.contains(&room) => {
@@ -689,7 +698,7 @@ impl Bridge {
                     if a.id != 0 && self.start.rooms.contains(&a.channel) && a.pose.valid() =>
                 {
                     let mut m = self.envelope(PLAYER);
-                    m.player_info = Some(profile(a));
+                    m.player_info = Some(profile(a)?);
                     links.push(m)
                 }
                 Item::Leave(id) if id != 0 => {
@@ -739,7 +748,8 @@ impl Bridge {
                     m.datas = if t.world {
                         vec![t.channel, 0, 0]
                     } else {
-                        vec![0, PLAZA, t.channel]
+                        let (scene, channel) = split_room(t.channel).ok_or(Fault::Protocol)?;
+                        vec![0, scene, channel]
                     };
                     m.payload = Chat {
                         status: 1,
@@ -760,6 +770,7 @@ impl Bridge {
             }
         }
         for (ch, flow) in moves {
+            let (scene, channel) = split_room(ch).ok_or(Fault::Protocol)?;
             let mut m = if self.start.mesh {
                 // v2 handles the packet locally at every hop. An empty relay
                 // list still delivers to the direct neighbour.
@@ -774,7 +785,7 @@ impl Bridge {
                 self.envelope(DATA)
             };
             m.msg_id = MOVEMENT;
-            m.datas = vec![PLAZA, ch];
+            m.datas = vec![scene, channel];
             m.payload = flow.encode_to_vec();
             links.push(m)
         }
@@ -792,7 +803,7 @@ fn vector(v: [i32; 4]) -> Option<Vector> {
         decimal_places: v[3] as u32,
     })
 }
-fn actor(i: Info) -> Option<Avatar> {
+fn actor(i: Info, key: u32) -> Option<Avatar> {
     if i.scene_player.len() > 24 * 1024 {
         return None;
     }
@@ -808,13 +819,14 @@ fn actor(i: Info) -> Option<Avatar> {
     (lead.char_id != 0 && pose.valid()).then(|| Avatar {
         id: i.player_id,
         name: nickname(&i.player_name),
-        channel: i.channel_id,
+        channel: key,
         hero: lead.char_id,
         pose,
         issued: [0; 3],
     })
 }
-fn profile(a: Avatar) -> Info {
+fn profile(a: Avatar) -> Result<Info> {
+    let (scene_id, channel_id) = split_room(a.channel).ok_or(Fault::Protocol)?;
     let name = nickname(&a.name);
     let scene_player = ScenePlayer {
         player_id: a.id,
@@ -835,13 +847,13 @@ fn profile(a: Avatar) -> Info {
         }),
     }
     .encode_to_vec();
-    Info {
+    Ok(Info {
         player_id: a.id,
         player_name: name,
-        scene_id: PLAZA,
-        channel_id: a.channel,
+        scene_id,
+        channel_id,
         avatar_id: 41101,
         scene_player,
         ..Default::default()
-    }
+    })
 }

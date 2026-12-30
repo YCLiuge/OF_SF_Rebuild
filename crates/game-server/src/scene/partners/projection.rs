@@ -8,7 +8,7 @@ use crate::{
 };
 use of_partner_link::{
     ipc::{Avatar, Fault, Item, Pose, Text, MAX_BATCH},
-    policy::{self, Settings, MAX_IDS, PLAZA},
+    policy::{self, Settings, MAX_IDS},
 };
 use prost::bytes::Bytes;
 use std::{
@@ -40,6 +40,7 @@ struct Audience {
 struct Samples {
     viewers: Vec<Audience>,
     local: Vec<Avatar>,
+    // Viewers use local room keys. IPC and busy snapshots use peer room keys.
     occupied: Vec<u32>,
     busy: HashSet<u32>,
 }
@@ -114,12 +115,22 @@ fn v3(a: [i32; 4]) -> Option<pb::Vector3> {
 fn coords(v: pb::Vector3) -> [i32; 4] {
     [v.x, v.y, v.z, v.decimal_places as i32]
 }
-fn public(c: &Cursor, ch: u32) -> bool {
-    c.instance.is_none()
-        && c.location
-            .as_ref()
-            .is_some_and(|(key, _)| *key == (PLAZA, ch))
-        && scene::public_channel(ch)
+fn native_room(room: u32) -> Option<scene::Key> {
+    policy::split_room(room).filter(|&(_, channel)| scene::public_channel(channel))
+}
+fn public(c: &Cursor, room: u32) -> bool {
+    let Some(key) = native_room(room) else {
+        return false;
+    };
+    c.instance.is_none() && c.location.as_ref().is_some_and(|(here, _)| *here == key)
+}
+/// Presence is independent of the direction selected for nearby text.
+pub(super) fn room_pairs(settings: &Settings) -> impl Iterator<Item = (u32, u32)> + '_ {
+    settings.rooms.iter().filter_map(move |p| {
+        let (local, peer) = (p.local_key(), p.peer_key());
+        (settings.presence && local != 0 && peer != 0 && scene::public_channel(p.local))
+            .then_some((local, peer))
+    })
 }
 fn connection(scene: &Scene, uid: u32) -> Option<Arc<Connection>> {
     scene.players[uid as usize % 64]
@@ -311,20 +322,21 @@ impl Projection {
         {
             return Ok(false);
         }
-        if t.world && !scene::world_channel(channel) {
-            return Ok(false);
-        }
-        let id = self
-            .remote_ids
-            .get(t.id, |key| self.guests.contains_key(&key))?;
-        if !t.world
-            && !self
+        if t.world {
+            if !scene::world_channel(channel) {
+                return Ok(false);
+            }
+        } else if native_room(channel).is_none()
+            || !self
                 .guests
                 .get(&t.id)
                 .is_some_and(|a| a.channel == t.channel)
         {
             return Ok(false);
         }
+        let id = self
+            .remote_ids
+            .get(t.id, |key| self.guests.contains_key(&key))?;
         let mut shared = false;
         if let Some(pending) = &mut self.transit {
             if pending.len() < 64 && t.id & of_partner_link::ipc::TRANSIT_BIT == 0 {
@@ -416,15 +428,15 @@ impl Projection {
         if !self.settings.presence {
             return s;
         }
-        for pair in &self.settings.rooms {
-            if !scene::public_channel(pair.local) {
+        for (local, peer) in room_pairs(&self.settings) {
+            let Some(key) = policy::split_room(local) else {
                 continue;
-            }
-            let Some(r) = scene.existing_room((PLAZA, pair.local)) else {
+            };
+            let Some(r) = scene.existing_room(key) else {
                 continue;
             };
             let Ok(room) = r.try_lock() else {
-                s.busy.insert(pair.peer);
+                s.busy.insert(peer);
                 continue;
             };
             let before = s.viewers.len();
@@ -439,7 +451,7 @@ impl Projection {
                 s.viewers.push(Audience {
                     uid,
                     generation: m.peer.generation,
-                    room: pair.local,
+                    room: local,
                 });
                 if s.local.len() >= LOCAL_CAP {
                     continue;
@@ -460,14 +472,14 @@ impl Projection {
                 s.local.push(Avatar {
                     id: uid,
                     name: policy::nickname(&m.view.player_name),
-                    channel: pair.peer,
+                    channel: peer,
                     hero,
                     pose,
                     issued: [preset.hat, preset.hair, preset.clothes],
                 })
             }
             if s.viewers.len() > before {
-                s.occupied.push(pair.peer)
+                s.occupied.push(peer)
             }
         }
         s
@@ -495,7 +507,7 @@ impl Projection {
                 continue;
             };
             let count = per_room.entry(ch).or_insert(0u32);
-            if *count >= self.settings.limits.visitors || !scene::public_channel(ch) {
+            if *count >= self.settings.limits.visitors || native_room(ch).is_none() {
                 continue;
             }
             *count += 1;
@@ -534,14 +546,14 @@ impl Projection {
         };
         if !batch.visitors.is_empty() && self.settings.presence && !self.standby {
             // Subscribe only when the corresponding room has viewers elsewhere.
-            for pair in &self.settings.rooms {
-                if !occupied.contains(&pair.peer)
+            for (local, peer) in room_pairs(&self.settings) {
+                if !occupied.contains(&peer)
                     && batch
                         .visitors
                         .iter()
-                        .any(|src| src.iter().any(|a| a.channel == pair.local))
+                        .any(|src| src.iter().any(|a| a.channel == local))
                 {
-                    occupied.push(pair.peer);
+                    occupied.push(peer);
                 }
             }
         }
@@ -607,7 +619,18 @@ impl Projection {
         {
             return Ok(None);
         }
-        let Some(ch) = self.settings.route(event.world, event.channel, true) else {
+        let local = if event.world {
+            if event.scene != 0 {
+                return Ok(None);
+            }
+            event.channel
+        } else {
+            let Some(room) = policy::room_key(event.scene, event.channel) else {
+                return Ok(None);
+            };
+            room
+        };
+        let Some(ch) = self.settings.route(event.world, local, true) else {
             return Ok(None);
         };
         let Some(c) = connection(scene, event.uid).filter(|c| c.generation == event.generation)
@@ -624,7 +647,7 @@ impl Projection {
             {
                 return Ok(None);
             }
-        } else if !public(&cur, event.channel)
+        } else if !public(&cur, local)
             || cur.room_access != event.visit
             || c.peer.room_team() != 0
             || !self
@@ -719,11 +742,8 @@ impl Projection {
         }
         for (uid, seen) in previous {
             if retained.contains(&uid)
-                || self
-                    .settings
-                    .rooms
-                    .iter()
-                    .any(|r| r.local == seen.visit.room && busy.contains(&r.peer))
+                || room_pairs(&self.settings)
+                    .any(|(local, peer)| local == seen.visit.room && busy.contains(&peer))
             {
                 self.screens.entry(uid).or_insert(seen);
             } else if !self.screens.contains_key(&uid) && !clear_viewer(scene, uid, &seen) {
@@ -760,4 +780,121 @@ fn clear_viewer(scene: &Scene, uid: u32, s: &Seen) -> bool {
     delta(&s.actors, &Group::new(), false)
         .into_iter()
         .all(|(id, b)| c.peer.partner_frame(id, b))
+}
+
+#[cfg(test)]
+pub(super) fn same_numbered_rooms() -> Settings {
+    use policy::{Address, Flow, Limits, Pair, Protocol};
+    let plaza = Pair {
+        local: 1,
+        peer: 8,
+        scene: None,
+        dir: Flow::Both,
+    };
+    Settings {
+        id: "maps".into(),
+        label: "地图".into(),
+        address: Address {
+            ip: "192.0.2.4".parse().unwrap(),
+            port: 11000,
+        },
+        protocol: Protocol::LinkV2,
+        enabled: true,
+        presence: true,
+        nearby: true,
+        world: true,
+        rooms: vec![
+            plaza,
+            Pair {
+                scene: Some(1000),
+                ..plaza
+            },
+        ],
+        channels: vec![plaza],
+        limits: Limits {
+            visitors: 1,
+            ..Default::default()
+        },
+    }
+}
+
+#[test]
+fn a_busy_map_holds_only_its_own_viewers_and_outbound_snapshot() {
+    use crate::scene::tests::{drain, peer};
+    let scene = Scene::new();
+    let (plaza, mut plaza_rx) = peer(1_000_001, 1, 1);
+    let (mut other, mut other_rx) = peer(1_000_002, 2, 1);
+    Arc::get_mut(&mut other.player).unwrap().scene = 1000;
+    for p in [&plaza, &other] {
+        scene.join(p).unwrap();
+        scene
+            .entry(p)
+            .unwrap()
+            .cursor
+            .lock()
+            .unwrap()
+            .loading
+            .set(None);
+    }
+    drain(&mut plaza_rx);
+    drain(&mut other_rx);
+    let local = policy::room_key(1000, 1).unwrap();
+    let remote = policy::room_key(1000, 8).unwrap();
+    let mut projection = Projection::new(same_numbered_rooms(), 0);
+    let mut status = Status::default();
+    let guest = |id, channel| {
+        Item::Enter(Avatar {
+            id,
+            channel,
+            name: "小林".into(),
+            hero: 101001,
+            pose: Pose::default(),
+            issued: [0; 3],
+        })
+    };
+    projection
+        .ingest(
+            &scene,
+            vec![guest(41, 8), guest(42, remote)],
+            0,
+            &mut status,
+        )
+        .unwrap();
+    let (occupied, sent) = projection.tick(&scene, &mut status).unwrap();
+    assert_eq!(occupied, [8, remote]);
+    assert_eq!(sent.len(), 2);
+    assert_eq!(projection.outbound[&plaza.player.uid].channel, 8);
+    assert_eq!(projection.outbound[&other.player.uid].channel, remote);
+    assert_eq!(projection.screens[&plaza.player.uid].visit.room, 1);
+    assert_eq!(projection.screens[&other.player.uid].visit.room, local);
+    assert_eq!(drain(&mut plaza_rx).len(), 1);
+    assert_eq!(drain(&mut other_rx).len(), 1);
+    let (offered, _) = projection.offer();
+    assert_eq!(
+        offered.iter().map(|a| a.channel).collect::<Vec<_>>(),
+        [1, local]
+    );
+
+    let room = scene.existing_room((1000, 1)).unwrap();
+    let held = room.lock().unwrap();
+    projection
+        .ingest(
+            &scene,
+            vec![Item::Leave(41), Item::Leave(42)],
+            1,
+            &mut status,
+        )
+        .unwrap();
+    let (_, sent) = projection.tick(&scene, &mut status).unwrap();
+    assert!(sent.is_empty());
+    assert_eq!(projection.outbound.len(), 2);
+    assert_eq!(projection.screens.len(), 1);
+    assert!(projection.screens.contains_key(&other.player.uid));
+    assert_eq!(drain(&mut plaza_rx).len(), 1);
+    assert!(drain(&mut other_rx).is_empty());
+    drop(held);
+    projection.tick(&scene, &mut status).unwrap();
+    assert!(projection.screens.is_empty());
+    assert!(drain(&mut plaza_rx).is_empty());
+    assert_eq!(drain(&mut other_rx).len(), 1);
 }

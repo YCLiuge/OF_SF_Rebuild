@@ -70,7 +70,14 @@ pub(super) async fn supervise(
             retry = 0;
             continue;
         };
-        let transient = matches!(reason, Fault::Timeout | Fault::Transport | Fault::Worker);
+        let transient = matches!(
+            reason,
+            Fault::NegotiationTimeout
+                | Fault::HeartbeatTimeout
+                | Fault::Timeout
+                | Fault::Transport
+                | Fault::Worker
+        );
         state.fault = Some(reason);
         state.visitors = 0;
         state.local = 0;
@@ -199,7 +206,7 @@ async fn connect(
             .rooms
             .iter()
             .filter(|_| settings.presence)
-            .map(|a| a.peer)
+            .map(|a| a.peer_key())
             .collect(),
         channels: settings
             .channels

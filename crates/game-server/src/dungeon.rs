@@ -272,15 +272,16 @@ impl Catalog {
                 fail(p, q, 3)?;
                 return Ok(true);
             }
+            let requested = pb::Team { char1: selected.char1, char2: selected.char2, char3: selected.char3 };
             let seasonal=self.abyss.enterable(did);
             if (stage.mission==8 && seasonal.is_none())
                 || stage.level > level as u32
-                || (seasonal!=Some(true) && stage.prior != 0 && data(&mut tx, uid, stage.prior).await?.finish_times == 0)
+                || (stage.mission == 13 && !self.boss_config.permits_entry(&mut tx, uid, did, requested).await?)
+                || (stage.mission != 13 && seasonal!=Some(true) && stage.prior != 0 && data(&mut tx, uid, stage.prior).await?.finish_times == 0)
             {
                 fail(p, q, 302)?;
                 return Ok(true);
             }
-            let requested = pb::Team { char1: selected.char1, char2: selected.char2, char3: selected.char3 };
             if !valid_squad(requested, &p.resource_version) {
                 fail(p, q, 3)?;
                 return Ok(true);
