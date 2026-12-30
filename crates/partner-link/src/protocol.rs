@@ -20,6 +20,12 @@ type Result<T> = std::result::Result<T, Fault>;
 mod tests;
 
 const CAP: usize = 64 * 1024;
+const LINK_VERSION: u32 = 2;
+const PROPOSE: u32 = 0;
+const ACCEPT: u32 = 1;
+const CONFLICT: u32 = 2;
+const REJECT_VERSION: u32 = 3;
+const CHALLENGE: u32 = 4;
 const HEARTBEAT: u32 = 0;
 const SERVERS: u32 = 1;
 const PLAYER: u32 = 2;
@@ -46,16 +52,16 @@ pub(super) fn pack(m: &Link) -> Result<Vec<u8>> {
     }
     snap::raw::Encoder::new()
         .compress_vec(&m.encode_to_vec())
-        .map_err(|_| Fault::Protocol)
+        .map_err(|_| Fault::OutboundFrame)
 }
 fn unpack(buf: &[u8]) -> Result<Link> {
-    if buf.len() > CAP || snap::raw::decompress_len(buf).map_err(|_| Fault::Protocol)? > CAP {
+    if buf.len() > CAP || snap::raw::decompress_len(buf).map_err(|_| Fault::Compression)? > CAP {
         return Err(Fault::Capacity);
     }
     let b = snap::raw::Decoder::new()
         .decompress_vec(buf)
-        .map_err(|_| Fault::Protocol)?;
-    Link::decode(&b[..]).map_err(|_| Fault::Protocol)
+        .map_err(|_| Fault::Compression)?;
+    Link::decode(&b[..]).map_err(|_| Fault::EnvelopeFormat)
 }
 
 #[derive(Default)]
@@ -176,7 +182,8 @@ impl Bridge {
             next_sync: 0,
             needs_sync: false,
             start,
-            conv: rand::random::<u32>().max(1),
+            // Use the same positive 31-bit conversation range as the reference peer.
+            conv: (rand::random::<u32>() & 0x7fff_ffff).max(1),
             me: format!("Rota&{}&{}", tag, timestamp() / 1_000_000_000),
             instance,
             remote: String::new(),
@@ -199,7 +206,7 @@ impl Bridge {
             conv: self.conv,
             server_name: self.me.clone(),
             instance_id: self.instance.clone(),
-            protocol_version: 2,
+            protocol_version: LINK_VERSION,
             challenge: self.challenge.clone(),
             ..Default::default()
         };
@@ -207,14 +214,22 @@ impl Bridge {
         bytes
     }
 
-    /// Never accept an unsolicited session, including a second PROPOSE.
+    /// Only an answer to our current outbound negotiation can advance it.
+    /// The caller discards this entire worker (including KCP and the challenge)
+    /// before retrying a collision. Never reuse a partially accepted session.
     pub fn negotiate(&mut self, data: &[u8]) -> Result<Option<Vec<u8>>> {
-        let h = Hello::decode(data).map_err(|_| Fault::Protocol)?;
+        let h = Hello::decode(data).map_err(|_| Fault::NegotiationFormat)?;
         if self.accepted || h.conv != self.conv {
             return Ok(None);
         }
-        if h.protocol_version != 2 || !matches!(h.kind, 1 | 4) {
-            return Err(Fault::Protocol);
+        if h.kind == REJECT_VERSION {
+            return Err(Fault::VersionRejected);
+        }
+        if h.protocol_version != LINK_VERSION {
+            return Err(Fault::VersionMismatch);
+        }
+        if !matches!(h.kind, PROPOSE | ACCEPT | CONFLICT | CHALLENGE) {
+            return Err(Fault::NegotiationType);
         }
         if !valid_origin(&h.server_name)
             || self.graph.local(&h.server_name)
@@ -230,7 +245,12 @@ impl Bridge {
         {
             return Err(Fault::Identity);
         }
-        if h.kind == 4 {
+        // Simultaneous same-number proposals and explicit conflicts are part
+        // of v2. An unsolicited proposal never gives the peer a session.
+        if matches!(h.kind, PROPOSE | CONFLICT) {
+            return Err(Fault::NegotiationConflict);
+        }
+        if h.kind == CHALLENGE {
             if h.challenge_for != self.instance || !uuid(&h.challenge) {
                 return Err(Fault::Identity);
             }
@@ -412,7 +432,7 @@ impl Bridge {
     ) -> Result<()> {
         let m = unpack(buf)?;
         if !self.accepted {
-            return Err(Fault::Protocol);
+            return Err(Fault::WorkerFrame);
         }
         if self.start.mesh && (m.origin == self.me || self.graph.local(&m.origin)) {
             return Ok(());
@@ -431,7 +451,7 @@ impl Bridge {
             return Err(Fault::Topology);
         }
         if !uuid(&m.id) {
-            return Err(Fault::Protocol);
+            return Err(Fault::MessageId);
         }
         if !self.seen.fresh(m.id.clone()) {
             return Ok(());
@@ -688,7 +708,7 @@ impl Bridge {
 
     pub fn transmit(&mut self, items: Vec<Item>) -> Result<Vec<Link>> {
         if self.last_beat.is_none() || items.len() > MAX_BATCH {
-            return Err(Fault::Protocol);
+            return Err(Fault::OutboundFrame);
         }
         let mut links = vec![];
         let mut moves: BTreeMap<u32, Movement> = BTreeMap::new();
@@ -748,7 +768,7 @@ impl Bridge {
                     m.datas = if t.world {
                         vec![t.channel, 0, 0]
                     } else {
-                        let (scene, channel) = split_room(t.channel).ok_or(Fault::Protocol)?;
+                        let (scene, channel) = split_room(t.channel).ok_or(Fault::OutboundFrame)?;
                         vec![0, scene, channel]
                     };
                     m.payload = Chat {
@@ -766,11 +786,11 @@ impl Bridge {
                     .encode_to_vec();
                     links.push(m)
                 }
-                _ => return Err(Fault::Protocol),
+                _ => return Err(Fault::OutboundFrame),
             }
         }
         for (ch, flow) in moves {
-            let (scene, channel) = split_room(ch).ok_or(Fault::Protocol)?;
+            let (scene, channel) = split_room(ch).ok_or(Fault::OutboundFrame)?;
             let mut m = if self.start.mesh {
                 // v2 handles the packet locally at every hop. An empty relay
                 // list still delivers to the direct neighbour.
@@ -826,7 +846,7 @@ fn actor(i: Info, key: u32) -> Option<Avatar> {
     })
 }
 fn profile(a: Avatar) -> Result<Info> {
-    let (scene_id, channel_id) = split_room(a.channel).ok_or(Fault::Protocol)?;
+    let (scene_id, channel_id) = split_room(a.channel).ok_or(Fault::OutboundFrame)?;
     let name = nickname(&a.name);
     let scene_player = ScenePlayer {
         player_id: a.id,

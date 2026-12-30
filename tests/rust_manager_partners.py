@@ -147,6 +147,13 @@ def offline_nodes(page):
             const body=await response.json();
             Object.assign(body.result.status[0],{nodes:[pairProbe.nodes[0]],standby:true});
             Object.assign(body.result.status[1],{nodes:pairProbe.nodes,relayed:3,relay_chat:21});
+            if(pairProbe.fault){
+                const {state,fault}=pairProbe.fault;
+                Object.assign(body.result.status[1],{
+                    state, fault:state==='online'?null:fault, retry_at:state==='retry'?Date.now()+12000:0,
+                    last_failure:{fault,at:Date.now()-15000,was_online:false}
+                });
+            }
             pairProbe.reads++;
             return Response.json(body);
         };
@@ -169,6 +176,19 @@ def node_controls(page):
     def names():
         return js("Array.from(document.querySelectorAll('.pair-ignore-name bdi'),n=>n.textContent)")
 
+    for state,fault,label in [
+        ('retry','negotiation_conflict','换新会话重试'),
+        ('blocked','negotiation_conflict','已到重试上限'),
+        ('blocked','version_rejected','合作服拒绝'),
+        ('blocked','version_mismatch','版本与本服 v2 不一致'),
+        ('blocked','outbound_frame','本服发送内容校验失败'),
+        ('online','negotiation_conflict','现已恢复'),
+    ]:
+        js("pairProbe.fault="+json.dumps(dict(state=state,fault=fault)))
+        refresh()
+        wait(lambda:js("document.querySelector('.pair-summary').innerText.includes("+json.dumps(label)+")"))
+        assert js("document.querySelector('.pair-summary').innerText.includes('首个有效心跳前')")
+    js("pairProbe.fault=null")
     # A clean poll must not detach the current line's input handlers from the draft.
     refresh()
     page.click('.pair-scope button','＋ 添加线路')

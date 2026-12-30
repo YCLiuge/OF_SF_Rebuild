@@ -758,3 +758,72 @@ fn mesh_full_directory_requests_a_snapshot_only_after_space_returns() {
     assert!(receive(&mut b, &visitor(&direct, extra, 1)).is_empty());
     assert!(enter(&mut b, &direct, extra, 2).id > MAX_IDS as u32);
 }
+
+#[test]
+fn v2_control_messages_are_not_generic_protocol_errors() {
+    for (kind, version, expected) in [
+        (PROPOSE, 2, Fault::NegotiationConflict),
+        (CONFLICT, 2, Fault::NegotiationConflict),
+        (REJECT_VERSION, 2, Fault::VersionRejected),
+        (REJECT_VERSION, 3, Fault::VersionRejected),
+        (ACCEPT, 3, Fault::VersionMismatch),
+        (CONFLICT, 1, Fault::VersionMismatch),
+        (17, 2, Fault::NegotiationType),
+    ] {
+        let mut b = Bridge::new(start());
+        assert!((1..=0x7fff_ffff).contains(&b.conv));
+        let mut response = hello(&b);
+        response.kind = kind;
+        response.protocol_version = version;
+        response.challenge.clear();
+        response.challenge_for.clear();
+        assert_eq!(b.negotiate(&response.encode_to_vec()), Err(expected));
+        assert!(!b.accepted && b.last_beat.is_none() && b.remote.is_empty());
+        assert!(b.transmit(vec![Item::Enter(guest(1))]).is_err());
+        let bytes = crate::ipc::encode(&Up::End(expected)).unwrap();
+        assert!(matches!(
+            crate::ipc::read(&mut bytes.as_slice()).unwrap(),
+            Up::End(actual) if actual == expected
+        ));
+    }
+}
+
+#[test]
+fn conflicts_must_match_the_current_outbound_exchange() {
+    let mut b = Bridge::new(start());
+    let h = hello(&b);
+    let mut conflict = h.clone();
+    conflict.kind = CONFLICT;
+    conflict.conv += 1;
+    assert_eq!(b.negotiate(&conflict.encode_to_vec()), Ok(None));
+    conflict.conv = b.conv;
+    conflict.server_name = "Another".into();
+    assert_eq!(b.negotiate(&conflict.encode_to_vec()), Err(Fault::Identity));
+    assert!(!b.accepted);
+    conflict.server_name = h.server_name.clone();
+    accept(&mut b, h);
+    assert_eq!(b.negotiate(&conflict.encode_to_vec()), Ok(None));
+    assert!(b.accepted && b.last_beat.is_none());
+}
+
+#[test]
+fn format_faults_do_not_admit_a_guest_or_echo_the_input() {
+    let mut b = Bridge::new(start());
+    assert_eq!(b.negotiate(&[0x80]), Err(Fault::NegotiationFormat));
+    assert!(matches!(unpack(&[0x80]), Err(Fault::Compression)));
+    let unframed = snap::raw::Encoder::new().compress_vec(&[0x80]).unwrap();
+    assert!(matches!(unpack(&unframed), Err(Fault::EnvelopeFormat)));
+    let mut b = online();
+    let mut invalid = remote(&b, PLAYER);
+    invalid.id.clear();
+    let mut out = vec![];
+    assert_eq!(
+        b.receive(&pack(&invalid).unwrap(), 11, &mut vec![], &mut out),
+        Err(Fault::MessageId)
+    );
+    assert!(out.is_empty() && b.directory.is_empty());
+    assert_eq!(
+        b.transmit(vec![Item::Leave(0)]).unwrap_err(),
+        Fault::OutboundFrame
+    );
+}

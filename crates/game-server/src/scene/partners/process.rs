@@ -1,6 +1,6 @@
 //! One supervised process per explicitly enabled neighbour. Retry transport
 //! errors with backoff; a policy error requires an explicit operator action.
-use super::{mesh, projection::Projection, Control, Slot, Status};
+use super::{mesh, projection::Projection, Control, Failure, Slot, Status};
 use crate::scene::{self, Scene};
 use of_partner_link::{
     ipc::{self, Down, Fault, Start, Up, MAX_BATCH, MAX_IPC},
@@ -14,6 +14,32 @@ use tokio::{
     time::{self, Instant},
 };
 
+/// Ordinary transport failures back off as before. A known v2 collision is a
+/// separate retry budget. Two fresh attempts at most before operator review.
+/// Transport errors in between cannot replenish that budget.
+#[derive(Default)]
+struct Retry {
+    attempts: u32,
+    conflicts: u8,
+}
+
+impl Retry {
+    fn delay(&mut self, reason: Fault) -> Option<u64> {
+        match reason {
+            Fault::NegotiationConflict if self.conflicts < 2 => self.conflicts += 1,
+            Fault::NegotiationTimeout
+            | Fault::HeartbeatTimeout
+            | Fault::Timeout
+            | Fault::Transport
+            | Fault::Worker => {}
+            _ => return None,
+        }
+        let delay = 12u64 << self.attempts.min(4);
+        self.attempts = self.attempts.saturating_add(1);
+        Some(delay)
+    }
+}
+
 pub(super) async fn supervise(
     scene: Arc<Scene>,
     control: Arc<Control>,
@@ -21,7 +47,8 @@ pub(super) async fn supervise(
     mut desired: watch::Receiver<Option<Settings>>,
     mut stop: watch::Receiver<bool>,
 ) {
-    let mut retry = 0u32;
+    let mut retry = Retry::default();
+    let mut last_failure = None;
     let mut cooldown = Instant::now();
     loop {
         if *stop.borrow() {
@@ -30,7 +57,8 @@ pub(super) async fn supervise(
         let next = desired.borrow_and_update().clone();
         let Some(settings) = next else {
             slot.set(Status::new("off"));
-            retry = 0;
+            retry = Retry::default();
+            last_failure = None;
             tokio::select! {_=stop.changed()=>break,_=desired.changed()=>continue}
         };
         if cooldown > Instant::now() {
@@ -43,6 +71,7 @@ pub(super) async fn supervise(
             tokio::select! {_=stop.changed()=>break,_=desired.changed()=>continue,_=time::sleep_until(cooldown)=>{}}
         }
         let mut state = Status::new("connecting");
+        state.last_failure = last_failure;
         let mut projection = Projection::new(settings.clone(), slot.index);
         slot.set(state.clone());
         let fault = tokio::select! {
@@ -67,42 +96,40 @@ pub(super) async fn supervise(
             time::sleep(Duration::from_millis(100)).await;
         }
         let Some(reason) = fault else {
-            retry = 0;
+            retry = Retry::default();
             continue;
         };
-        let transient = matches!(
-            reason,
-            Fault::NegotiationTimeout
-                | Fault::HeartbeatTimeout
-                | Fault::Timeout
-                | Fault::Transport
-                | Fault::Worker
-        );
+        let failed_at = scene::millis();
+        let was_online = state.state == "online";
+        last_failure = Some(Failure {
+            at: failed_at,
+            fault: reason,
+            was_online,
+        });
+        state.last_failure = last_failure;
         state.fault = Some(reason);
         state.visitors = 0;
         state.local = 0;
         state.nodes.clear();
         state.standby = false;
         state.relayed = 0;
-        if state.state == "online" && scene::millis() - state.since > 60_000 {
-            retry = 0
+        if was_online && failed_at - state.since > 60_000 {
+            retry = Retry::default();
         }
-        state.since = scene::millis();
-        if transient {
-            let delay = 12u64 << retry.min(4);
-            retry = retry.saturating_add(1);
+        state.since = failed_at;
+        if let Some(delay) = retry.delay(reason) {
             state.state = "retry";
             state.retry_at = state.since + (delay * 1000) as i64;
             slot.set(state);
             tokio::select! {
                 _=stop.changed()=>break,
-                _=desired.changed()=>retry=0,
+                _=desired.changed()=>retry=Retry::default(),
                 _=time::sleep(Duration::from_secs(delay))=>{}
             }
         } else {
             state.state = "blocked";
             slot.set(state);
-            tokio::select! {_=stop.changed()=>break,_=desired.changed()=>retry=0}
+            tokio::select! {_=stop.changed()=>break,_=desired.changed()=>retry=Retry::default()}
         }
     }
     slot.set(Status::new("off"));
@@ -286,16 +313,73 @@ async fn connect(
                         Up::Frame{items,filtered}=>{
                             state.filtered+=u64::from(filtered);
                             if !items.is_empty(){
-                                if chat.is_none(){return Err(Fault::Protocol)}
+                                if chat.is_none(){return Err(Fault::WorkerFrame)}
                                 p.ingest(scene,items,epoch.elapsed().as_millis() as u64,state)?
                             }
                         }
                         Up::End(e)=>return Err(e),
-                        _=>return Err(Fault::Protocol)
+                        _=>return Err(Fault::WorkerFrame)
                     }
                 }
             }
         }
     }.await;
     result.err().unwrap_or(Fault::Worker)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn collisions_retry_twice_but_other_rejections_never_retry() {
+        let mut retry = Retry::default();
+        assert_eq!(retry.delay(Fault::NegotiationConflict), Some(12));
+        assert_eq!(retry.delay(Fault::NegotiationConflict), Some(24));
+        assert_eq!(retry.delay(Fault::NegotiationConflict), None);
+        let mut mixed = Retry::default();
+        assert!(mixed.delay(Fault::NegotiationConflict).is_some());
+        assert!(mixed.delay(Fault::NegotiationTimeout).is_some());
+        assert!(mixed.delay(Fault::NegotiationConflict).is_some());
+        assert_eq!(mixed.delay(Fault::NegotiationConflict), None);
+        for fault in [
+            Fault::NegotiationFormat,
+            Fault::NegotiationType,
+            Fault::VersionRejected,
+            Fault::VersionMismatch,
+            Fault::Identity,
+            Fault::Topology,
+            Fault::Capacity,
+            Fault::PacketFormat,
+            Fault::KcpSegment,
+            Fault::KcpSequence,
+            Fault::Compression,
+            Fault::EnvelopeFormat,
+            Fault::MessageId,
+            Fault::WorkerFrame,
+            Fault::OutboundFrame,
+            Fault::Suppressed,
+        ] {
+            assert_eq!(Retry::default().delay(fault), None);
+        }
+        for _ in 0..9 {
+            assert!(retry.delay(Fault::Transport).unwrap() <= 192);
+        }
+    }
+
+    #[test]
+    fn recovered_summary_is_bounded_and_has_no_peer_or_payload_fields() {
+        let mut status = Status::new("online");
+        status.last_failure = Some(Failure {
+            at: 1200,
+            fault: Fault::NegotiationConflict,
+            was_online: false,
+        });
+        let value = serde_json::to_value(status).unwrap();
+        assert!(value["fault"].is_null());
+        assert_eq!(
+            value["last_failure"],
+            serde_json::json!({"at":1200, "fault":"negotiation_conflict", "was_online":false})
+        );
+    }
 }

@@ -14,7 +14,13 @@ const problems={
   heartbeat_timeout:'已收到协商应答，但未收到首个有效心跳。请核对双方版本和回程线路。',
   timeout:'已连接后心跳中断。请检查对方在线状态和 UDP 转发。',
   transport:'UDP 通信中断，请检查线路。',worker:'连接进程已退出。',
-  protocol:'收到不符合 v2 协议的数据。',identity:'对方身份或协商信息与预期不符。',
+  negotiation_conflict:'双方会话编号冲突。',negotiation_format:'无法读取版本协商应答。',
+  negotiation_type:'协商应答类型未识别。',version_rejected:'合作服拒绝了本服提出的 v2 版本，请双方核对实际版本。',
+  version_mismatch:'协商应答中的版本与本服 v2 不一致，请双方核对实际版本。',
+  packet_format:'无法读取联机数据包。',kcp_segment:'传输分段校验失败。',kcp_sequence:'传输分片顺序不匹配。',
+  compression:'联机消息解压失败。',envelope_format:'无法读取解压后的联机消息。',message_id:'联机消息编号格式不兼容。',
+  outbound_frame:'本服发送内容校验失败，请检查线路映射。',worker_frame:'本服互通进程与主服之间的消息校验失败。',
+  protocol:'旧版未区分具体协议错误。',identity:'对方身份或协商信息与预期不符。',
   topology:'线路通报的节点与互通设置不符。请核实对端网络和多服开关。',
   capacity:'数据量超出安全上限。',suppressed:'区服范围或配置已变更。'
 };
@@ -263,7 +269,13 @@ export async function renderPartners(host,ctx){
   function metrics(){
     if(!report?.available)return;
     const st=report.status[selected];
-    const warnings=st.fault?problems[st.fault]||'连接中断。':'';
+    const describe=code=>problems[code]||'连接中断。';
+    const warnings=st.fault?describe(st.fault):'';
+    const last=st.last_failure;
+    const when=last&&fmtTime(last.at)+' · '+(last.was_online?'连接后':'首个有效心跳前');
+    const collision=st.fault==='negotiation_conflict';
+    const next=st.retry_at?' 预计 '+fmtTime(st.retry_at)+(collision?' 换新会话重试。':' 重试。'):
+      st.state==='blocked'?(collision?' 已到重试上限，核实后可保存并重连。':' 核实后可保存并重连。'):'';
     const field=(label,value)=>h('div',null,h('small',null,label),h('strong',null,value));
     const on=report.status.filter(s=>s.state==='online').length;
     const master=activePlan.enabled;
@@ -274,8 +286,8 @@ export async function renderPartners(host,ctx){
       h('div','pair-stats',field(activePlan.partners[selected].label,pill(st)),
         field('本服角色 / 访客',st.local+' / '+st.visitors),field('已发 / 已收',fmtNum(st.sent)+' / '+fmtNum(st.received)),
         field('范围或规则过滤',fmtNum(st.filtered)),field('拥堵跳过',fmtNum(st.pressure))),
-      !!warnings&&h('div','pair-warning',warnings,
-        st.retry_at?' 预计 '+fmtTime(st.retry_at)+' 重试。':st.state==='blocked'?' 核实后可保存并重连。':'')));
+      !!warnings&&h('div','pair-warning',last?when+' · ':'',warnings,next),
+      st.state==='online'&&!!last&&note('上次中断 · '+when+' · '+describe(last.fault)+' 现已恢复。')));
     drawNodes(st);
     disconnect.hidden=!canEdit||!(master||report.status.some(s=>s.state!=='off'));
     disconnect.disabled=busy;

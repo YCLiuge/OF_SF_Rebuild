@@ -215,7 +215,7 @@ fn serve(rx: &Receiver<Down>, mut up: impl FnMut(&Up) -> io::Result<()>) -> Resu
             }
             2 if bridge.accepted => {
                 let Packet { conv, kcp_data } =
-                    Packet::decode(&buf[1..n]).map_err(|_| Fault::Protocol)?;
+                    Packet::decode(&buf[1..n]).map_err(|_| Fault::PacketFormat)?;
                 if conv != bridge.conv {
                     continue;
                 }
@@ -228,7 +228,7 @@ fn serve(rx: &Receiver<Down>, mut up: impl FnMut(&Up) -> io::Result<()>) -> Resu
                     messages += 1;
                     volume = usize::saturating_add(
                         volume,
-                        snap::raw::decompress_len(&raw).map_err(|_| Fault::Protocol)?,
+                        snap::raw::decompress_len(&raw).map_err(|_| Fault::Compression)?,
                     );
                     if messages > 1200 || volume > 4 * 1024 * 1024 {
                         return Err(Fault::Capacity);

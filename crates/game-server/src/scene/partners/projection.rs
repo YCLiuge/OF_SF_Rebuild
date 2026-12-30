@@ -261,7 +261,7 @@ impl Projection {
                 Item::Enter(mut a) => {
                     if a.id == 0 || !a.pose.valid() || self.settings.local_room(a.channel).is_none()
                     {
-                        return Err(Fault::Protocol);
+                        return Err(Fault::WorkerFrame);
                     }
                     if !self.guests.contains_key(&a.id) && self.guests.len() >= policy::MAX_VISITORS
                     {

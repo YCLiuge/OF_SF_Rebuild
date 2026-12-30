@@ -62,11 +62,20 @@ pub(crate) struct Control {
     site: String,
     board: std::sync::Mutex<mesh::Board>,
 }
+#[derive(Clone, Copy, Serialize)]
+struct Failure {
+    at: i64,
+    fault: Fault,
+    was_online: bool,
+}
+
 #[derive(Default, Clone, Serialize)]
 struct Status {
     state: &'static str,
     remote: String,
     fault: Option<Fault>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_failure: Option<Failure>,
     since: i64,
     retry_at: i64,
     visitors: usize,

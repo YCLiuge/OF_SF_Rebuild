@@ -129,12 +129,12 @@ impl Session {
         messages: &mut Vec<Vec<u8>>,
     ) -> Result<()> {
         if !(HEADER..=MTU).contains(&data.len()) {
-            return Err(Fault::Protocol);
+            return Err(Fault::KcpSegment);
         }
         let mut reply = Vec::with_capacity(MTU);
         while !data.is_empty() {
             if data.len() < HEADER || u32_at(data, 0) != self.conv {
-                return Err(Fault::Protocol);
+                return Err(Fault::KcpSegment);
             }
             let cmd = data[4];
             let frg = u16::from_le_bytes([data[5], data[6]]);
@@ -148,7 +148,7 @@ impl Session {
                 || !matches!(cmd, PUSH | ACK | ASK | TELL)
                 || (cmd != PUSH && (len != 0 || frg != 0))
             {
-                return Err(Fault::Protocol);
+                return Err(Fault::KcpSegment);
             }
             let body = &data[HEADER..HEADER + len];
             data = &data[HEADER + len..];
@@ -171,7 +171,7 @@ impl Session {
                         self.recv.entry(sn).or_insert_with(|| (frg, body.to_vec()));
                         while let Some((frag, part)) = self.recv.remove(&self.expected) {
                             if !self.partial.is_empty() && frag + 1 != self.remaining {
-                                return Err(Fault::Protocol);
+                                return Err(Fault::KcpSequence);
                             }
                             if self.partial.len() + part.len() > MAX_MESSAGE {
                                 return Err(Fault::Capacity);
