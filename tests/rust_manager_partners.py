@@ -152,7 +152,7 @@ def offline_nodes(page):
                 Object.assign(body.result.status[1],{
                     state, fault:state==='online'?null:fault, retry_at:state==='retry'?Date.now()+12000:0,
                     last_failure:fault?{fault,at:Date.now()-15000,was_online:false}:null,
-                    last_udp:pairProbe.fault.udp||null
+                    id_drops:pairProbe.fault.drops||[0,0],last_udp:pairProbe.fault.udp||null
                 });
             }
             pairProbe.reads++;
@@ -202,9 +202,13 @@ def node_controls(page):
         rendered=js("document.querySelector('.pair-summary').innerText")
         assert '系统码 '+str(code) in rendered and '累计 3 次' in rendered
         assert ('现已恢复' not in rendered) and ('预计' in rendered)==(not kept)
+    js("pairProbe.fault={state:'online',drops:[2,17]}")
+    refresh()
+    wait(lambda:js("document.querySelector('.pair-summary').innerText.includes('直连来源 2 · 转发来源 17')"))
     js("pairProbe.fault=null")
     refresh()
     assert not js("document.querySelector('.pair-summary').innerText.includes('最近一次 UDP 异常')")
+    assert not js("document.querySelector('.pair-summary').innerText.includes('编号异常的消息')")
     # A clean poll must not detach the current line's input handlers from the draft.
     refresh()
     page.click('.pair-scope button','＋ 添加线路')

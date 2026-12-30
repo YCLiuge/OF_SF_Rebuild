@@ -813,8 +813,8 @@ fn format_faults_do_not_admit_a_guest_or_echo_the_input() {
     assert!(matches!(unpack(&[0x80]), Err(Fault::Compression)));
     let unframed = snap::raw::Encoder::new().compress_vec(&[0x80]).unwrap();
     assert!(matches!(unpack(&unframed), Err(Fault::EnvelopeFormat)));
-    let mut b = online();
-    let mut invalid = remote(&b, PLAYER);
+    let mut b = mesh();
+    let mut invalid = state(&b.remote, 1, &[&b.me], &[]);
     invalid.id.clear();
     let mut out = vec![];
     assert_eq!(
@@ -826,4 +826,50 @@ fn format_faults_do_not_admit_a_guest_or_echo_the_input() {
         b.transmit(vec![Item::Leave(0)]).unwrap_err(),
         Fault::OutboundFrame
     );
+}
+
+#[test]
+fn missing_id_never_enters_the_directory_or_updates_a_lease() {
+    let mut b = mesh();
+    let (direct, me) = (b.remote.clone(), b.me.clone());
+    receive(&mut b, &state(&direct, 1, &[&me, EAST], &[]));
+    receive(&mut b, &state(EAST, 1, &[&direct], &[]));
+    let count = b.seen.order.len();
+    for origin in [&*direct, EAST] {
+        let mut malformed = visitor(origin, 7, 6);
+        malformed.id.clear();
+        assert!(receive(&mut b, &malformed).is_empty());
+        let mut beat = state(origin, 8, &[&me], &[]);
+        beat.id = "invalid".into();
+        b.receive(&pack(&beat).unwrap(), 89, &mut vec![], &mut vec![])
+            .unwrap();
+    }
+    assert_eq!(b.last_beat, Some(50));
+    assert_eq!(b.id_drops, [2, 2]);
+    assert_eq!(b.seen.order.len(), count);
+    assert!(b.directory.is_empty());
+    enter(&mut b, EAST, 7, 7);
+    enter(&mut b, &direct, 7, 7);
+}
+
+#[test]
+fn uuid_spelling_is_canonical_only_for_envelopes() {
+    let id = "B6FF030A-488e-417A-961F-f72a5377773d";
+    let mut b = online();
+    assert!(!uuid(id));
+    for bad in [
+        "B6FF030-A488e-417A-961F-f72a5377773d",
+        "B6FF030A-488e-417A-961F-f72a5377773z",
+        "B6FF030A488e417A961Ff72a5377773d    ",
+        "B6FF030A-488e-417A-961F-f72a5377773 ",
+    ] {
+        assert!(message_key(bad).is_none());
+    }
+    let mut packet = visitor(&b.remote, 7, 1);
+    packet.id = id.into();
+    assert!(matches!(&receive(&mut b, &packet)[..], [Item::Enter(_)]));
+    let mut again = visitor(&b.remote, 99, 2);
+    again.id = id.replace('-', "").to_ascii_lowercase();
+    assert!(receive(&mut b, &again).is_empty());
+    assert_eq!(b.directory.len(), 1);
 }

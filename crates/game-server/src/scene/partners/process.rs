@@ -315,8 +315,11 @@ async fn connect(
                             state.nodes=nodes;
                         }
                         Up::Refresh if chat.is_some()=>p.refresh(),
-                        Up::Frame{items,filtered}=>{
+                        Up::Frame{items,filtered,id_drops}=>{
                             state.filtered+=u64::from(filtered);
+                            for (total, add) in state.id_drops.iter_mut().zip(id_drops) {
+                                *total = total.saturating_add(u64::from(add));
+                            }
                             if !items.is_empty(){
                                 if chat.is_none(){return Err(Fault::WorkerFrame)}
                                 p.ingest(scene,items,epoch.elapsed().as_millis() as u64,state)?

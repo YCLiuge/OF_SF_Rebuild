@@ -46,6 +46,23 @@ fn uuid(s: &str) -> bool {
     s.len() == 32 && s.bytes().all(|c| c.is_ascii_hexdigit())
 }
 
+// Only envelope IDs may use a dashed UUID. Keep negotiation nonces strict.
+// Deduplicate all variants using the same 32 lower-case hex digits.
+fn message_key(id: &str) -> Option<String> {
+    if uuid(id) {
+        return Some(id.to_ascii_lowercase());
+    }
+    if id.len() == 36
+        && id.bytes().enumerate().all(|(i, c)| match i {
+            8 | 13 | 18 | 23 => c == b'-',
+            _ => c.is_ascii_hexdigit(),
+        })
+    {
+        return Some(id.replace('-', "").to_ascii_lowercase());
+    }
+    None
+}
+
 pub(super) fn pack(m: &Link) -> Result<Vec<u8>> {
     if m.encoded_len() > CAP {
         return Err(Fault::Capacity);
@@ -161,6 +178,7 @@ pub(super) struct Bridge {
     next_sync: u64,
     needs_sync: bool,
     pub filtered: u32,
+    pub id_drops: [u32; 2],
 }
 impl Bridge {
     pub fn new(start: Start) -> Self {
@@ -197,6 +215,7 @@ impl Bridge {
             seen: Seen::default(),
             directory: HashMap::new(),
             filtered: 0,
+            id_drops: [0; 2],
         }
     }
 
@@ -450,10 +469,20 @@ impl Bridge {
         {
             return Err(Fault::Topology);
         }
-        if !uuid(&m.id) {
-            return Err(Fault::MessageId);
-        }
-        if !self.seen.fresh(m.id.clone()) {
+        let Some(key) = message_key(&m.id) else {
+            // A neighbour may forward a malformed third-party envelope. Drop it
+            // before dedup, route discovery, state changes, or heartbeat renewal.
+            // A malformed first direct heartbeat still cannot establish trust.
+            let direct = m.origin == self.remote;
+            if direct && self.last_beat.is_none() && m.kind == HEARTBEAT {
+                return Err(Fault::MessageId);
+            }
+            let count = &mut self.id_drops[usize::from(!direct)];
+            *count = count.saturating_add(1);
+            self.filtered = self.filtered.saturating_add(1);
+            return Ok(());
+        };
+        if !self.seen.fresh(key) {
             return Ok(());
         }
         let count = out.len();

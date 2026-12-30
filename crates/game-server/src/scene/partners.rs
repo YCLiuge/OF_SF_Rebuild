@@ -92,6 +92,7 @@ struct Status {
     sent: u64,
     received: u64,
     filtered: u64,
+    id_drops: [u64; 2],
     pressure: u64,
     nodes: Vec<Node>,
     standby: bool,

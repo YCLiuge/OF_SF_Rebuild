@@ -168,6 +168,7 @@ fn serve(rx: &Receiver<Down>, mut up: impl FnMut(&Up) -> io::Result<()>) -> Resu
                 up(&Up::Frame {
                     items: part,
                     filtered: 0,
+                    id_drops: [0; 2],
                 })
                 .map_err(|_| Fault::Worker)?;
             }
@@ -175,6 +176,7 @@ fn serve(rx: &Receiver<Down>, mut up: impl FnMut(&Up) -> io::Result<()>) -> Resu
                 let frame = Up::Frame {
                     items: std::mem::take(&mut items),
                     filtered: std::mem::take(&mut bridge.filtered),
+                    id_drops: std::mem::take(&mut bridge.id_drops),
                 };
                 up(&frame).map_err(|_| Fault::Worker)?;
             }

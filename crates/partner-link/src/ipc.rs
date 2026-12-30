@@ -152,7 +152,13 @@ pub enum Up {
     Ready(String),
     Nodes(Vec<Node>),
     Refresh,
-    Frame { items: Vec<Item>, filtered: u32 },
+    Frame {
+        items: Vec<Item>,
+        filtered: u32,
+        // Index 0 = declared neighbour, 1 = other origin. No remote IDs.
+        #[serde(default)]
+        id_drops: [u32; 2],
+    },
     End(Fault),
 }
 pub fn encode<T: Serialize>(msg: &T) -> io::Result<Vec<u8>> {
