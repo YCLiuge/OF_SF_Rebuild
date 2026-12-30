@@ -442,5 +442,5 @@ fn busy_routes_do_not_reuse_active_aliases_or_lock_out_new_visitors() {
     assert!(ids.get(2, |_| false).unwrap() > 804_095);
     let mut last = projection::Aliases::new(824_999, 825_000);
     assert_eq!(last.get(10, |_| false).unwrap(), 824_999);
-    assert_eq!(last.get(11, |_| false), Err(Fault::Transport));
+    assert_eq!(last.get(11, |_| false), Err(Fault::AliasRotation));
 }

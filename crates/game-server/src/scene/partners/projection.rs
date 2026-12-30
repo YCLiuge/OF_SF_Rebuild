@@ -88,7 +88,7 @@ impl Aliases {
         // A local display slot is deliberately finite. Rotate the worker and
         // withdraw its projections before its range can reach a neighbouring one.
         if self.next >= self.end || self.known.len() >= MAX_IDS {
-            return Err(Fault::Transport);
+            return Err(Fault::AliasRotation);
         }
         let id = self.next;
         self.next += 1;

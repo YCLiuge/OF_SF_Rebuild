@@ -13,6 +13,7 @@ const problems={
   negotiation_timeout:'未收到版本协商应答。请对方核对 RemoteLink v2 的 UDP 监听端口和转发设置。',
   heartbeat_timeout:'已收到协商应答，但未收到首个有效心跳。请核对双方版本和回程线路。',
   timeout:'已连接后心跳中断。请检查对方在线状态和 UDP 转发。',
+  alias_rotation:'访客临时编号需要更新，正在换用新会话。',
   transport:'UDP 通信中断，请检查线路。',worker:'连接进程已退出。',
   negotiation_conflict:'双方会话编号冲突。',negotiation_format:'无法读取版本协商应答。',
   negotiation_type:'协商应答类型未识别。',version_rejected:'合作服拒绝了本服提出的 v2 版本，请双方核对实际版本。',
@@ -24,6 +25,16 @@ const problems={
   topology:'线路通报的节点与互通设置不符。请核实对端网络和多服开关。',
   capacity:'数据量超出安全上限。',suppressed:'区服范围或配置已变更。'
 };
+const udpOps={open:'初始化',send:'发送',receive:'接收'};
+const udpCauses={busy:'操作暂时无法完成',reset:'系统报告连接重置或被拒绝',unreachable:'系统报告目标不可达',oversize:'数据报超过接收缓冲区',other:'系统调用失败'};
+function datagramNote(report){
+  const issue=report?.issue;
+  if(!issue)return '';
+  const code=Number.isInteger(issue.os_code)?' · 系统码 '+issue.os_code:'';
+  const result=issue.kept?'当时保留了会话':'当时已结束会话';
+  return '最近一次 UDP 异常 · '+fmtTime(report.at)+' · '+(udpOps[issue.op]||'通信')+' · '+
+    (udpCauses[issue.cause]||'系统调用失败')+code+' · '+result+' · 累计 '+fmtNum(report.events)+' 次';
+}
 const offline={
   missing:'未设置合作服地址清单。请由站长在游戏服务旁配置 partner-links.json。',
   invalid:'地址清单格式不正确。请站长检查服务器配置。',
@@ -287,6 +298,7 @@ export async function renderPartners(host,ctx){
         field('本服角色 / 访客',st.local+' / '+st.visitors),field('已发 / 已收',fmtNum(st.sent)+' / '+fmtNum(st.received)),
         field('范围或规则过滤',fmtNum(st.filtered)),field('拥堵跳过',fmtNum(st.pressure))),
       !!warnings&&h('div','pair-warning',last?when+' · ':'',warnings,next),
+      !!st.last_udp&&note(datagramNote(st.last_udp)),
       st.state==='online'&&!!last&&note('上次中断 · '+when+' · '+describe(last.fault)+' 现已恢复。')));
     drawNodes(st);
     disconnect.hidden=!canEdit||!(master||report.status.some(s=>s.state!=='off'));

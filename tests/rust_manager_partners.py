@@ -151,7 +151,8 @@ def offline_nodes(page):
                 const {state,fault}=pairProbe.fault;
                 Object.assign(body.result.status[1],{
                     state, fault:state==='online'?null:fault, retry_at:state==='retry'?Date.now()+12000:0,
-                    last_failure:{fault,at:Date.now()-15000,was_online:false}
+                    last_failure:fault?{fault,at:Date.now()-15000,was_online:false}:null,
+                    last_udp:pairProbe.fault.udp||null
                 });
             }
             pairProbe.reads++;
@@ -178,6 +179,7 @@ def node_controls(page):
 
     for state,fault,label in [
         ('retry','negotiation_conflict','换新会话重试'),
+        ('retry','alias_rotation','访客临时编号需要更新'),
         ('blocked','negotiation_conflict','已到重试上限'),
         ('blocked','version_rejected','合作服拒绝'),
         ('blocked','version_mismatch','版本与本服 v2 不一致'),
@@ -188,7 +190,21 @@ def node_controls(page):
         refresh()
         wait(lambda:js("document.querySelector('.pair-summary').innerText.includes("+json.dumps(label)+")"))
         assert js("document.querySelector('.pair-summary').innerText.includes('首个有效心跳前')")
+    for kept,op,cause,code,text in [
+        (True,'receive','reset',10054,'当时保留了会话'),
+        (False,'send','unreachable',10051,'当时已结束会话'),
+    ]:
+        issue=dict(kept=kept,op=op,cause=cause,os_code=code)
+        udp=dict(at=1798632000000,events=3,issue=issue)
+        js("pairProbe.fault="+json.dumps(dict(state='online' if kept else 'retry',fault=None if kept else 'transport',udp=udp)))
+        refresh()
+        wait(lambda:js("document.querySelector('.pair-summary').innerText.includes("+json.dumps(text)+")"))
+        rendered=js("document.querySelector('.pair-summary').innerText")
+        assert '系统码 '+str(code) in rendered and '累计 3 次' in rendered
+        assert ('现已恢复' not in rendered) and ('预计' in rendered)==(not kept)
     js("pairProbe.fault=null")
+    refresh()
+    assert not js("document.querySelector('.pair-summary').innerText.includes('最近一次 UDP 异常')")
     # A clean poll must not detach the current line's input handlers from the draft.
     refresh()
     page.click('.pair-scope button','＋ 添加线路')

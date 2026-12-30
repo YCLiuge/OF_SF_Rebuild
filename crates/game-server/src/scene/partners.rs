@@ -10,7 +10,7 @@ mod throttle;
 use super::{store::Stream, Peer, Scene};
 use crate::runtime::Runtime;
 use of_partner_link::{
-    ipc::{Fault, Node},
+    ipc::{DatagramIssue, Fault, Node},
     policy::{self, Endpoint, Plan, Settings, PLAZA},
 };
 use serde::Serialize;
@@ -69,6 +69,13 @@ struct Failure {
     was_online: bool,
 }
 
+#[derive(Clone, Copy, Serialize)]
+struct DatagramReport {
+    at: i64,
+    events: u64,
+    issue: DatagramIssue,
+}
+
 #[derive(Default, Clone, Serialize)]
 struct Status {
     state: &'static str,
@@ -76,6 +83,8 @@ struct Status {
     fault: Option<Fault>,
     #[serde(skip_serializing_if = "Option::is_none")]
     last_failure: Option<Failure>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_udp: Option<DatagramReport>,
     since: i64,
     retry_at: i64,
     visitors: usize,
@@ -90,6 +99,14 @@ struct Status {
     relay_chat: u64,
 }
 impl Status {
+    fn record_udp(&mut self, issue: DatagramIssue) {
+        let events = self.last_udp.map_or(1, |r| r.events.saturating_add(1));
+        self.last_udp = Some(DatagramReport {
+            at: super::millis(),
+            events,
+            issue,
+        });
+    }
     fn new(state: &'static str) -> Self {
         Self {
             state,

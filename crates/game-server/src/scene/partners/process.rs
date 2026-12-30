@@ -31,6 +31,7 @@ impl Retry {
             | Fault::HeartbeatTimeout
             | Fault::Timeout
             | Fault::Transport
+            | Fault::AliasRotation
             | Fault::Worker => {}
             _ => return None,
         }
@@ -49,6 +50,7 @@ pub(super) async fn supervise(
 ) {
     let mut retry = Retry::default();
     let mut last_failure = None;
+    let mut last_udp = None;
     let mut cooldown = Instant::now();
     loop {
         if *stop.borrow() {
@@ -59,6 +61,7 @@ pub(super) async fn supervise(
             slot.set(Status::new("off"));
             retry = Retry::default();
             last_failure = None;
+            last_udp = None;
             tokio::select! {_=stop.changed()=>break,_=desired.changed()=>continue}
         };
         if cooldown > Instant::now() {
@@ -72,6 +75,7 @@ pub(super) async fn supervise(
         }
         let mut state = Status::new("connecting");
         state.last_failure = last_failure;
+        state.last_udp = last_udp;
         let mut projection = Projection::new(settings.clone(), slot.index);
         slot.set(state.clone());
         let fault = tokio::select! {
@@ -99,6 +103,7 @@ pub(super) async fn supervise(
             retry = Retry::default();
             continue;
         };
+        last_udp = state.last_udp;
         let failed_at = scene::millis();
         let was_online = state.state == "online";
         last_failure = Some(Failure {
@@ -317,6 +322,9 @@ async fn connect(
                                 p.ingest(scene,items,epoch.elapsed().as_millis() as u64,state)?
                             }
                         }
+                        Up::DatagramIssue(issue) if !issue.kept || chat.is_some()=>{
+                            state.record_udp(issue);
+                        }
                         Up::End(e)=>return Err(e),
                         _=>return Err(Fault::WorkerFrame)
                     }
@@ -337,6 +345,7 @@ mod tests {
         assert_eq!(retry.delay(Fault::NegotiationConflict), Some(12));
         assert_eq!(retry.delay(Fault::NegotiationConflict), Some(24));
         assert_eq!(retry.delay(Fault::NegotiationConflict), None);
+        assert_eq!(Retry::default().delay(Fault::AliasRotation), Some(12));
         let mut mixed = Retry::default();
         assert!(mixed.delay(Fault::NegotiationConflict).is_some());
         assert!(mixed.delay(Fault::NegotiationTimeout).is_some());
@@ -365,6 +374,39 @@ mod tests {
         for _ in 0..9 {
             assert!(retry.delay(Fault::Transport).unwrap() <= 192);
         }
+    }
+
+    #[test]
+    fn datagram_reports_keep_only_the_last_numeric_error_across_retries() {
+        use ipc::{DatagramIssue, UdpCause, UdpOp};
+        let mut status = Status::new("online");
+        let first = DatagramIssue {
+            op: UdpOp::Receive,
+            cause: UdpCause::Reset,
+            os_code: Some(10054),
+            kept: true,
+        };
+        status.record_udp(first);
+        assert!(status.last_failure.is_none());
+        assert_eq!(status.state, "online");
+        let mut next = Status::new("connecting");
+        next.last_udp = status.last_udp;
+        next.record_udp(DatagramIssue {
+            op: UdpOp::Send,
+            cause: UdpCause::Busy,
+            os_code: None,
+            kept: false,
+        });
+        let v = serde_json::to_value(&next).unwrap();
+        assert_eq!(v["last_udp"]["events"], 2);
+        assert_eq!(
+            v["last_udp"]["issue"],
+            serde_json::json!({"op":"send","cause":"busy","os_code":null,"kept":false})
+        );
+        assert!(serde_json::to_value(Status::new("off"))
+            .unwrap()
+            .get("last_udp")
+            .is_none());
     }
 
     #[test]

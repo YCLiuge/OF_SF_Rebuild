@@ -11,11 +11,12 @@ use prost::Message;
 use std::{
     collections::HashSet,
     io,
-    net::UdpSocket,
     sync::mpsc::{self, Receiver, TryRecvError},
     time::{Duration, Instant},
 };
 
+mod udp;
+use udp::LinkSocket;
 type Result<T> = std::result::Result<T, Fault>;
 const LEASE_MS: u64 = 6000;
 const LINK_TIMEOUT: u64 = 9000;
@@ -71,31 +72,22 @@ pub fn run() {
         let _ = ipc::write(&Up::End(e));
     }
 }
-fn send(socket: &UdpSocket, p: &[u8]) -> Result<()> {
-    socket.send(p).map_err(|_| Fault::Transport)?;
-    Ok(())
-}
-fn send_kcp(socket: &UdpSocket, conv: u32, kcp_data: Vec<u8>) -> Result<()> {
+fn send_kcp(
+    socket: &mut LinkSocket,
+    conv: u32,
+    kcp_data: Vec<u8>,
+    up: &mut impl FnMut(&Up) -> io::Result<()>,
+) -> Result<()> {
     let mut p = vec![2];
     Packet { conv, kcp_data }.encode(&mut p).unwrap();
-    send(socket, &p)
+    socket.send(&p, up)
 }
 fn serve(rx: &Receiver<Down>, mut up: impl FnMut(&Up) -> io::Result<()>) -> Result<()> {
     let Ok(Down::Start(start)) = rx.recv_timeout(Duration::from_secs(4)) else {
         return Err(Fault::Worker);
     };
     validate(&start)?;
-    let socket = UdpSocket::bind("0.0.0.0:0").map_err(|_| Fault::Transport)?;
-    socket
-        .connect(start.target.socket())
-        .map_err(|_| Fault::Transport)?;
-    let timeout = Some(Duration::from_millis(10));
-    socket
-        .set_read_timeout(timeout)
-        .map_err(|_| Fault::Transport)?;
-    socket
-        .set_write_timeout(timeout)
-        .map_err(|_| Fault::Transport)?;
+    let mut socket = LinkSocket::open(start.target.socket(), &mut up)?;
     let mut bridge = Bridge::new(start);
     let mut session = Session::new(bridge.conv);
     let mut buf = [0; 1600];
@@ -149,7 +141,7 @@ fn serve(rx: &Receiver<Down>, mut up: impl FnMut(&Up) -> io::Result<()>) -> Resu
         }
         if !bridge.accepted {
             if now >= retry {
-                send(&socket, &bridge.propose())?;
+                socket.send(&bridge.propose(), &mut up)?;
                 retry = now + 2000;
             }
         } else {
@@ -157,7 +149,7 @@ fn serve(rx: &Receiver<Down>, mut up: impl FnMut(&Up) -> io::Result<()>) -> Resu
                 session.queue(&pack(&bridge.heartbeat(&occupied))?)?;
             }
             for k in session.poll(now)? {
-                send_kcp(&socket, bridge.conv, k)?
+                send_kcp(&mut socket, bridge.conv, k, &mut up)?
             }
         }
         let (nodes, resync) = bridge.maintain(now, &mut items);
@@ -188,19 +180,8 @@ fn serve(rx: &Receiver<Down>, mut up: impl FnMut(&Up) -> io::Result<()>) -> Resu
             }
             flush = now + FLUSH_MS;
         }
-        let n = match socket.recv(&mut buf) {
-            Ok(n) => n,
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    io::ErrorKind::TimedOut
-                        | io::ErrorKind::WouldBlock
-                        | io::ErrorKind::Interrupted
-                ) =>
-            {
-                continue
-            }
-            _ => return Err(Fault::Transport),
+        let Some(n) = socket.receive(&mut buf, &mut up)? else {
+            continue;
         };
         packets += 1;
         if packets > 1600 || !(2..=1550).contains(&n) {
@@ -209,7 +190,7 @@ fn serve(rx: &Receiver<Down>, mut up: impl FnMut(&Up) -> io::Result<()>) -> Resu
         match buf[0] {
             1 => {
                 if let Some(answer) = bridge.negotiate(&buf[1..n])? {
-                    send(&socket, &answer)?;
+                    socket.send(&answer, &mut up)?;
                     retry = now + 1500;
                 }
             }
@@ -222,7 +203,7 @@ fn serve(rx: &Receiver<Down>, mut up: impl FnMut(&Up) -> io::Result<()>) -> Resu
                 let (mut replies, mut frames) = (vec![], vec![]);
                 session.input(&kcp_data, &mut replies, &mut frames)?;
                 for k in replies {
-                    send_kcp(&socket, conv, k)?
+                    send_kcp(&mut socket, conv, k, &mut up)?
                 }
                 for raw in frames {
                     messages += 1;
@@ -237,6 +218,7 @@ fn serve(rx: &Receiver<Down>, mut up: impl FnMut(&Up) -> io::Result<()>) -> Resu
                     bridge.receive(&raw, now, &mut events, &mut items)?;
                     for event in events {
                         if matches!(event, Up::Ready(_)) {
+                            socket.ready();
                             session.queue(&pack(&bridge.refresh())?)?
                         }
                         up(&event).map_err(|_| Fault::Worker)?;

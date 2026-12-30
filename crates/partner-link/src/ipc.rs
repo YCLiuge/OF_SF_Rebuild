@@ -99,6 +99,7 @@ pub enum Fault {
     HeartbeatTimeout,
     Timeout,
     Transport,
+    AliasRotation,
     // Stable, payload-free diagnostics for the operator console. Never include
     // addresses, challenge values, raw packets, or player content here.
     NegotiationConflict,
@@ -120,8 +121,34 @@ pub enum Fault {
     Worker,
     Suppressed,
 }
+/// Closed set of socket diagnostics. Never pass the system error text or
+/// datagram bytes across the process boundary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UdpOp {
+    Open,
+    Send,
+    Receive,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UdpCause {
+    Busy,
+    Reset,
+    Unreachable,
+    Oversize,
+    Other,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DatagramIssue {
+    pub op: UdpOp,
+    pub cause: UdpCause,
+    pub os_code: Option<i32>,
+    pub kept: bool,
+}
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Up {
+    DatagramIssue(DatagramIssue),
     Ready(String),
     Nodes(Vec<Node>),
     Refresh,
