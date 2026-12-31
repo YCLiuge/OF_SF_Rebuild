@@ -24,7 +24,11 @@ impl History {
     // Called only for transitions into and out of the public audience, under
     // the same lock as the membership change and the immediate notification.
     pub(super) fn record(&mut self, uid: u32, entered: bool) -> u64 {
-        self.audience += 1;
+        // Only a new viewer needs the next copy of every stationary pose.
+        // Keep departures in the journal for clients still loading the scene.
+        if entered {
+            self.audience += 1;
+        }
         self.append(uid, entered)
     }
 
@@ -204,6 +208,28 @@ impl Cursor {
 mod tests {
     use super::*;
     use crate::scene::tests::{drain, peer};
+
+    #[test]
+    fn loading_replays_a_missed_departure_without_a_new_viewer() {
+        let scene = Scene::new();
+        let (other, _other_out) = peer(1000001, 1, 1);
+        let (viewer, mut out) = peer(1000002, 2, 1);
+        scene.join(&other).unwrap();
+        scene.join(&viewer).unwrap();
+        scene.leave(&other);
+        drain(&mut out); // Unity discarded the live departure during loading.
+
+        let entry = scene.entry(&viewer).unwrap();
+        let cursor = entry.cursor.lock().unwrap();
+        let (key, room) = cursor.location.as_ref().unwrap();
+        cursor.ready(&room.lock().unwrap(), *key, &viewer).unwrap();
+        let replay = drain(&mut out);
+        assert_eq!(replay.len(), 1);
+        assert_eq!(replay[0].msg_id, 1208);
+        let notice = pb::ServerSceneSyncDataNotice::decode(replay[0].body.clone()).unwrap();
+        let leave = pb::SceneActionType::Leave as i32;
+        assert_eq!(notice.data, [presence_data(other.player.uid, leave, None)]);
+    }
 
     #[test]
     fn idle_clients_release_their_watermark_after_the_loading_window() {

@@ -1,6 +1,6 @@
 //! Suppress only a repeated, inert native pose for other people in the plaza.
-//! Never infer inactivity from position alone. Keep the original bytes, not a
-//! fingerprint, and make every membership change an immediate refresh boundary.
+//! Ignore only clock ticks and ping in canonical, stationary captures. New
+//! viewers force a full update. Self echoes and replay checks use the exact wire.
 use super::*;
 use std::time::{Duration, Instant};
 
@@ -13,14 +13,22 @@ pub(in crate::scene) struct LastRecord {
     idle: Option<Window>,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+struct Pose {
+    lead: u32,
+    pos: Option<pb::Vector3>,
+    rot: Option<pb::Vector3>,
+    frame_pos: Option<pb::Vector3>,
+    frame_rot: Option<pb::Vector3>,
+    grounded: bool,
+    samples: usize,
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Window {
     sent: Instant,
-    audience: u64,
-    // Lazily classified on the first exact repeat. Moving players never pay
-    // for a second protobuf decode. A new lead requires a new full send.
-    lead: u32,
-    inert: Option<bool>,
+    audience: Option<u64>,
+    pose: Pose,
 }
 
 impl LastRecord {
@@ -64,56 +72,52 @@ impl LastRecord {
 
 impl Window {
     fn reuse(&mut self, audience: u64, now: Instant) -> bool {
-        if self.inert == Some(true)
-            && self.audience == audience
-            && now.saturating_duration_since(self.sent) < REFRESH
-        {
+        if self.audience == Some(audience) && now.saturating_duration_since(self.sent) < REFRESH {
             return true;
         }
         self.sent = now;
-        self.audience = audience;
+        self.audience = Some(audience);
         false
     }
 }
 
 pub(super) fn candidate(
     packet: &Packet,
-    previous: Option<Window>,
+    previous: Option<(Window, bool)>,
     lead: u32,
     eligible: bool,
 ) -> Option<Window> {
     if !eligible || packet.body.len() > MAX_IDLE_BYTES {
         return None;
     }
-    if let Some(mut w) = previous.filter(|w| w.lead == lead) {
-        w.inert
-            .get_or_insert_with(|| plain_idle(&packet.body, lead));
+    if let Some((w, true)) = previous.filter(|(w, _)| w.pose.lead == lead) {
+        return Some(w);
+    }
+    let pose = plain_idle(&packet.body, lead)?;
+    if let Some((w, _)) = previous.filter(|(w, _)| w.pose == pose) {
         return Some(w);
     }
     Some(Window {
         sent: Instant::now(),
-        audience: 0,
-        lead,
-        inert: None,
+        audience: None,
+        pose,
     })
 }
 
-fn plain_idle(bytes: &Bytes, lead: u32) -> bool {
-    let Ok(req) = pb::PlayerSceneRecordReq::decode(bytes.clone()) else {
-        return false;
-    };
-    let Some(data) = &req.data else { return false };
+fn plain_idle(bytes: &Bytes, lead: u32) -> Option<Pose> {
+    let req = pb::PlayerSceneRecordReq::decode(bytes.clone()).ok()?;
+    let data = req.data.as_ref()?;
     if !data.frame_data.is_empty()
         || !data.network_event.is_empty()
         || !data.pet_record_data_lst.is_empty()
     {
-        return false;
+        return None;
     }
     let [actor] = data.char_recorder_data_lst.as_slice() else {
-        return false;
+        return None;
     };
     if actor.char_id != lead || actor.data_lst.is_empty() {
-        return false;
+        return None;
     }
     // An idle batch can contain several samples. Do not discard a transition
     // hidden between two stationary values, any commands, or animation flags.
@@ -129,11 +133,22 @@ fn plain_idle(bytes: &Bytes, lead: u32) -> bool {
             ..Default::default()
         }
     }) {
-        return false;
+        return None;
     }
     // Prost drops unrecognised fields. Requiring an exact round-trip also
     // protects extensions nested in vectors, duplicate tags and custom order.
-    req.encode_to_vec().as_slice() == bytes.as_ref()
+    if req.encode_to_vec().as_slice() != bytes.as_ref() {
+        return None;
+    }
+    Some(Pose {
+        lead,
+        pos: actor.pos,
+        rot: actor.rot,
+        frame_pos: first.pos,
+        frame_rot: first.rot,
+        grounded: first.anime_is_grounded,
+        samples: actor.data_lst.len(),
+    })
 }
 
 #[cfg(test)]
@@ -144,9 +159,16 @@ mod tests {
         let start = Instant::now();
         let mut w = Window {
             sent: start,
-            audience: 5,
-            lead: 1,
-            inert: Some(true),
+            audience: Some(5),
+            pose: Pose {
+                lead: 1,
+                pos: None,
+                rot: None,
+                frame_pos: None,
+                frame_rot: None,
+                grounded: true,
+                samples: 1,
+            },
         };
         for tick in 1..10 {
             assert!(w.reuse(5, start + Duration::from_millis(100 * tick)));

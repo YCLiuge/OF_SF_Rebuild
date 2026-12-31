@@ -32,10 +32,35 @@ struct Seen {
     visit: Visit,
     actors: Arc<Group>,
 }
+#[derive(Clone, Copy)]
 struct Audience {
     uid: u32,
     generation: u64,
     room: u32,
+    channel: u32,
+    confirmed: bool,
+}
+impl Audience {
+    // A busy room cannot tell us who moved away. Check the last subscriber's
+    // current cursor without waiting. Contention alone is not a departure.
+    fn still_here(&mut self, scene: &Scene) -> bool {
+        self.confirmed = false;
+        let Ok(shard) = scene.players[self.uid as usize % 64].try_lock() else {
+            return true;
+        };
+        let Some(c) = shard.get(&self.uid).cloned() else {
+            return false;
+        };
+        drop(shard);
+        if c.generation != self.generation || c.peer.is_disconnected() || c.peer.room_team() != 0 {
+            return false;
+        }
+        let Ok(cur) = c.cursor.try_lock() else {
+            return true;
+        };
+        self.confirmed = public(&cur, self.room);
+        self.confirmed
+    }
 }
 struct Samples {
     viewers: Vec<Audience>,
@@ -52,6 +77,7 @@ pub(super) struct Projection {
     local_ids: Aliases,
     remote_ids: Aliases,
     screens: HashMap<u32, Seen>,
+    audience: HashMap<u32, Audience>,
     received: Throttle,
     sent: Throttle,
     refresh: bool,
@@ -226,6 +252,7 @@ impl Projection {
             guests: Default::default(),
             outbound: Default::default(),
             screens: Default::default(),
+            audience: Default::default(),
             local_ids: Aliases::new(
                 100_000_000 + rand::random::<u32>() % 780_000_000,
                 of_partner_link::ipc::TRANSIT_BASE,
@@ -452,6 +479,8 @@ impl Projection {
                     uid,
                     generation: m.peer.generation,
                     room: local,
+                    channel: peer,
+                    confirmed: true,
                 });
                 if s.local.len() >= LOCAL_CAP {
                     continue;
@@ -483,6 +512,31 @@ impl Projection {
             }
         }
         s
+    }
+
+    fn remember_audience(&mut self, scene: &Scene, samples: &mut Samples) {
+        // A subscription can exist before any guest arrives or the local
+        // actor is ready to export. Neither screens nor outbound covers it.
+        let mut spare = FANOUT_CAP - samples.viewers.len();
+        self.audience.retain(|_, v| {
+            if spare == 0 || !samples.busy.contains(&v.channel) || !v.still_here(scene) {
+                return false;
+            }
+            spare -= 1;
+            true
+        });
+        for v in &samples.viewers {
+            // A fresh observation wins over a busy source room on transfer.
+            self.audience.insert(v.uid, *v);
+        }
+        if !samples.busy.is_empty() {
+            samples.occupied.clear();
+            for (_, channel) in room_pairs(&self.settings) {
+                if self.audience.values().any(|v| v.channel == channel) {
+                    samples.occupied.push(channel);
+                }
+            }
+        }
     }
 
     pub fn enable_transit(&mut self) {
@@ -574,7 +628,8 @@ impl Projection {
 
     pub fn tick(&mut self, scene: &Scene, st: &mut Status) -> Result<(Vec<u32>, Vec<Item>), Fault> {
         self.budget = MAX_TICK_BYTES;
-        let samples = self.sample(scene);
+        let mut samples = self.sample(scene);
+        self.remember_audience(scene, &mut samples);
         let mut groups: HashMap<u32, Group> = HashMap::new();
         let mut guests = self.guests.values().collect::<Vec<_>>();
         guests.sort_unstable_by_key(|a| a.id);
@@ -588,7 +643,7 @@ impl Projection {
             }
         }
         st.visitors = groups.values().map(Group::len).sum();
-        self.project(scene, samples.viewers, groups, &samples.busy, st);
+        self.project(scene, samples.viewers, groups, st);
         let mut next = BTreeMap::new();
         for mut a in samples.local {
             let uid = a.id;
@@ -598,7 +653,12 @@ impl Projection {
             next.insert(uid, a);
         }
         for (&id, a) in &self.outbound {
+            // An uncertain viewer can hold a subscription and an unchanged
+            // baseline, but a full refresh must not re-export an old pose.
             if samples.busy.contains(&a.channel)
+                && self.audience.get(&id).is_some_and(|v| {
+                    v.channel == a.channel && (!self.refresh || v.confirmed)
+                })
                 && !next.contains_key(&id)
                 && next.len() < LOCAL_CAP
             {
@@ -677,18 +737,15 @@ impl Projection {
         scene: &Scene,
         viewers: Vec<Audience>,
         groups: HashMap<u32, Group>,
-        busy: &HashSet<u32>,
         st: &mut Status,
     ) {
         let empty = Arc::new(Group::new());
         let groups: HashMap<_, _> = groups.into_iter().map(|(k, g)| (k, Arc::new(g))).collect();
         let mut cache = HashMap::new();
-        let mut retained = HashSet::new();
         // Keep prior Arcs alive for this whole comparison, including under
         // pressure. Cache keys are pointers only within this tick.
         let mut previous = std::mem::take(&mut self.screens);
         for v in viewers {
-            retained.insert(v.uid);
             let Some(c) = connection(scene, v.uid).filter(|c| c.generation == v.generation) else {
                 continue;
             };
@@ -710,7 +767,7 @@ impl Projection {
             };
             let old = previous
                 .get(&v.uid)
-                .filter(|p| p.visit.generation == v.generation);
+                .filter(|p| p.visit.generation == v.generation && p.visit.room == v.room);
             let prior = old.map(|s| &s.actors).unwrap_or(&empty);
             let new = groups.get(&v.room).unwrap_or(&empty);
             let reset = old.is_some_and(|s| s.visit != visit);
@@ -718,16 +775,11 @@ impl Projection {
                 .entry((Arc::as_ptr(prior), v.room, reset))
                 .or_insert_with(|| delta(prior, new, reset));
             let bytes = frames.iter().map(|(_, b)| b.len()).sum::<usize>();
-            if self.budget < bytes
-                || !frames
-                    .iter()
-                    .all(|(id, b)| c.peer.partner_frame(*id, b.clone()))
-            {
+            if self.budget < bytes || !c.peer.partner_frames(frames) {
                 st.pressure += 1;
                 continue;
             }
             self.budget -= bytes;
-            retained.remove(&v.uid);
             if !new.is_empty() {
                 self.screens.insert(
                     v.uid,
@@ -741,12 +793,12 @@ impl Projection {
             }
         }
         for (uid, seen) in previous {
-            if retained.contains(&uid)
-                || room_pairs(&self.settings)
-                    .any(|(local, peer)| local == seen.visit.room && busy.contains(&peer))
-            {
-                self.screens.entry(uid).or_insert(seen);
-            } else if !self.screens.contains_key(&uid) && !clear_viewer(scene, uid, &seen) {
+            if self.screens.contains_key(&uid) {
+                continue;
+            }
+            if self.audience.get(&uid).is_some_and(|v| {
+                v.generation == seen.visit.generation && v.room == seen.visit.room
+            }) || !clear_viewer(scene, uid, &seen) {
                 // Team-only rounds hide visitors while retaining the same native room.
                 self.screens.insert(uid, seen);
             }
@@ -755,6 +807,7 @@ impl Projection {
     /// Drop every visitor on an administrative close, link fault or timeout.
     /// Never issue a leave to a new connection or unrelated scene.
     pub fn clear(&mut self, scene: &Scene) -> bool {
+        self.audience.clear();
         self.screens.retain(|&uid, s| !clear_viewer(scene, uid, s));
         self.screens.is_empty()
     }
@@ -777,9 +830,7 @@ fn clear_viewer(scene: &Scene, uid: u32, s: &Seen) -> bool {
     if !public(&cur, s.visit.room) {
         return true;
     }
-    delta(&s.actors, &Group::new(), false)
-        .into_iter()
-        .all(|(id, b)| c.peer.partner_frame(id, b))
+    c.peer.partner_frames(&delta(&s.actors, &Group::new(), false))
 }
 
 #[cfg(test)]
@@ -885,7 +936,8 @@ fn a_busy_map_holds_only_its_own_viewers_and_outbound_snapshot() {
             &mut status,
         )
         .unwrap();
-    let (_, sent) = projection.tick(&scene, &mut status).unwrap();
+    let (occupied, sent) = projection.tick(&scene, &mut status).unwrap();
+    assert_eq!(occupied, [8, remote]);
     assert!(sent.is_empty());
     assert_eq!(projection.outbound.len(), 2);
     assert_eq!(projection.screens.len(), 1);
@@ -897,4 +949,168 @@ fn a_busy_map_holds_only_its_own_viewers_and_outbound_snapshot() {
     assert!(projection.screens.is_empty());
     assert!(drain(&mut plaza_rx).is_empty());
     assert_eq!(drain(&mut other_rx).len(), 1);
+}
+
+#[test]
+fn mixed_delta_waits_for_both_slots_without_repeating_departures() {
+    use crate::scene::tests::{drain, peer};
+    let scene = Scene::new();
+    let (p, mut rx) = peer(1_000_001, 1, 1);
+    scene.join(&p).unwrap();
+    scene.entry(&p).unwrap().cursor.lock().unwrap().loading.set(None);
+    drain(&mut rx);
+    let mut settings = same_numbered_rooms();
+    settings.limits.visitors = 2;
+    let mut projection = Projection::new(settings, 0);
+    let mut status = Status::default();
+    let guest = |id| Item::Enter(Avatar {
+        id,
+        channel: 8,
+        name: "林".into(),
+        hero: 101001,
+        pose: Pose::default(),
+        issued: [0; 3],
+    });
+    projection.ingest(&scene, vec![guest(41), guest(42)], 0, &mut status).unwrap();
+    projection.tick(&scene, &mut status).unwrap();
+    assert_eq!(drain(&mut rx).len(), 1);
+    let before = projection.screens[&p.player.uid].actors.clone();
+    let movement = Item::Move {
+        id: 41,
+        channel: 8,
+        hero: 101001,
+        pose: Pose { pos: [17, 0, 0, 1], rot: [0; 4] },
+    };
+    projection.ingest(&scene, vec![Item::Leave(42), movement], 1, &mut status).unwrap();
+    let mut fill = 0;
+    while p.partner_frame(1936, Bytes::new()) {
+        fill += 1;
+    }
+    assert_eq!(fill, 256);
+    // One optional slot is available. A partial admission would replay the
+    // leave on every tick and never advance the previous screen.
+    rx.try_recv().unwrap();
+    for _ in 0..5 {
+        projection.tick(&scene, &mut status).unwrap();
+        assert!(Arc::ptr_eq(&before, &projection.screens[&p.player.uid].actors));
+        assert_eq!(projection.budget, MAX_TICK_BYTES);
+    }
+    assert_eq!(status.pressure, 5);
+    // Exactly two optional slots are now available.
+    rx.try_recv().unwrap();
+    projection.tick(&scene, &mut status).unwrap();
+    let packets = drain(&mut rx);
+    assert_eq!(packets.len(), fill);
+    assert!(packets[..fill - 2].iter().all(|p| p.msg_id == 1936));
+    let delta = &packets[fill - 2..];
+    assert_eq!([delta[0].msg_id, delta[1].msg_id], [1208, 1206]);
+    assert_eq!(projection.budget, MAX_TICK_BYTES - delta[0].body.len() - delta[1].body.len());
+    assert_eq!(projection.screens[&p.player.uid].actors.len(), 1);
+    projection.tick(&scene, &mut status).unwrap();
+    assert!(drain(&mut rx).is_empty());
+    assert_eq!(status.pressure, 5);
+    assert!(!p.is_disconnected());
+}
+
+#[test]
+fn busy_room_keeps_an_empty_subscription_but_not_a_transferred_viewer() {
+    use crate::scene::tests::{drain, peer};
+    let scene = Scene::new();
+    let (p, mut rx) = peer(1_000_001, 1, 1);
+    let (anchor, _rx) = peer(1_000_002, 2, 1);
+    scene.join(&p).unwrap();
+    scene.join(&anchor).unwrap();
+    // Keep the original room indexed after the only public viewer moves.
+    scene.set_round_room(&anchor, 77);
+    let old = scene.existing_room((9999, 1)).unwrap();
+    let mut projection = Projection::new(same_numbered_rooms(), 0);
+    let mut status = Status::default();
+    let (occupied, sent) = projection.tick(&scene, &mut status).unwrap();
+    assert_eq!(occupied, [8]);
+    let [Item::Enter(actor)] = sent.as_slice() else { panic!("missing local actor") };
+    let alias = actor.id;
+    assert!(projection.screens.is_empty());
+    {
+        let _held = old.lock().unwrap();
+        for _ in 0..3 {
+            let (occupied, sent) = projection.tick(&scene, &mut status).unwrap();
+            assert_eq!(occupied, [8]);
+            assert!(sent.is_empty());
+        }
+    }
+    scene.transfer_selected(&p, 70, (1000, 1), 1, 0).unwrap();
+    drain(&mut rx);
+    let _held = old.lock().unwrap();
+    let (occupied, sent) = projection.tick(&scene, &mut status).unwrap();
+    let remote = policy::room_key(1000, 8).unwrap();
+    assert_eq!(occupied, [remote]);
+    assert!(matches!(sent.as_slice(), [Item::Leave(id), Item::Enter(a)]
+        if *id == alias && a.channel == remote));
+    assert!(drain(&mut rx).is_empty());
+    let (occupied, sent) = projection.tick(&scene, &mut status).unwrap();
+    assert_eq!(occupied, [remote]);
+    assert!(sent.is_empty());
+}
+
+#[test]
+fn busy_source_withdraws_departed_actor_even_when_destination_is_not_shared() {
+    use crate::scene::tests::{drain, peer};
+    let scene = Scene::new();
+    let (p, mut rx) = peer(1_000_001, 1, 1);
+    let (anchor, _rx) = peer(1_000_002, 2, 1);
+    scene.join(&p).unwrap();
+    scene.join(&anchor).unwrap();
+    scene.set_round_room(&anchor, 77);
+    scene.entry(&p).unwrap().cursor.lock().unwrap().loading.set(None);
+    let old = scene.existing_room((9999, 1)).unwrap();
+    let mut projection = Projection::new(same_numbered_rooms(), 0);
+    let mut status = Status::default();
+    let guest = Item::Enter(Avatar {
+        id: 41, channel: 8, name: "林".into(), hero: 101001,
+        pose: Pose::default(), issued: [0; 3],
+    });
+    projection.ingest(&scene, vec![guest], 0, &mut status).unwrap();
+    projection.tick(&scene, &mut status).unwrap();
+    assert_eq!(projection.screens.len(), 1);
+    scene.transfer_selected(&p, 70, (9999, 2), 1, 0).unwrap();
+    drain(&mut rx);
+    let _held = old.lock().unwrap();
+    let (occupied, sent) = projection.tick(&scene, &mut status).unwrap();
+    assert!(occupied.is_empty());
+    assert!(matches!(sent.as_slice(), [Item::Leave(_)]));
+    assert!(projection.screens.is_empty());
+    assert!(projection.outbound.is_empty());
+    assert!(projection.audience.is_empty());
+    assert!(drain(&mut rx).is_empty());
+}
+
+#[test]
+fn refresh_does_not_reexport_an_unverified_actor_from_a_busy_room() {
+    use crate::scene::tests::peer;
+    let scene = Scene::new();
+    let (p, _rx) = peer(1_000_001, 1, 1);
+    let (anchor, _other) = peer(1_000_002, 2, 1);
+    scene.join(&p).unwrap();
+    scene.join(&anchor).unwrap();
+    scene.set_round_room(&anchor, 77);
+    let mut projection = Projection::new(same_numbered_rooms(), 0);
+    let mut status = Status::default();
+    let (_, sent) = projection.tick(&scene, &mut status).unwrap();
+    let [Item::Enter(actor)] = sent.as_slice() else { panic!("missing local actor") };
+    let alias = actor.id;
+    let source = scene.existing_room((9999, 1)).unwrap();
+    scene.transfer_selected(&p, 70, (9999, 2), 1, 0).unwrap();
+    let _busy_source = source.lock().unwrap();
+    let entry = scene.entry(&p).unwrap();
+    let busy_cursor = entry.cursor.lock().unwrap();
+    let (occupied, sent) = projection.tick(&scene, &mut status).unwrap();
+    assert_eq!(occupied, [8]);
+    assert!(sent.is_empty());
+    projection.refresh();
+    let (occupied, sent) = projection.tick(&scene, &mut status).unwrap();
+    assert_eq!(occupied, [8]);
+    assert!(matches!(sent.as_slice(), [Item::Leave(id)] if *id == alias));
+    drop(busy_cursor);
+    let (occupied, sent) = projection.tick(&scene, &mut status).unwrap();
+    assert!(occupied.is_empty() && sent.is_empty());
 }

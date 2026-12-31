@@ -21,6 +21,58 @@ fn player() -> Player {
     }
 }
 
+#[test]
+fn partner_pair_refunds_both_budgets_and_slots_on_second_frame_refusal() {
+    let pair = [(1208, Bytes::from_static(b"A")), (1206, Bytes::from_static(b"B"))];
+    let weight = pair[0].1.len() + 32;
+    for (local, total) in [
+        (PEER_BYTES * 3 / 4 + weight - 1, OUTPUT_BYTES),
+        (PEER_BYTES, OUTPUT_BYTES / 2 + weight - 1),
+    ] {
+        let (mut peer, mut out) = Peer::new(player(), 1, Arc::new(OutputBudget::new(total)));
+        peer.bytes = ByteBudget::new(local);
+        for _ in 0..3 {
+            assert!(!peer.partner_frames(&pair));
+            assert_eq!(peer.bytes.available_permits(), local);
+            assert_eq!(peer.total.available_permits(), total);
+            assert_eq!(peer.queue.capacity(), PEER_FRAMES);
+            assert_eq!(peer.control.available_permits(), CONTROL_BYTES);
+            assert!(out.try_recv().is_err());
+            assert!(!peer.is_disconnected());
+        }
+        assert!(peer.partner_frame(1208, pair[0].1.clone()));
+        assert_eq!(out.try_recv().unwrap().packet.msg_id, 1208);
+    }
+}
+
+#[test]
+fn partner_pair_accepts_exact_watermarks_and_keeps_native_control_available() {
+    let pair = [(1208, Bytes::from_static(b"A")), (1206, Bytes::from_static(b"B"))];
+    let weight = pair[0].1.len() + 32;
+    let total = OUTPUT_BYTES / 2 + weight;
+    let local = PEER_BYTES * 3 / 4 + weight;
+    let (mut peer, mut out) = Peer::new(player(), 1, Arc::new(OutputBudget::new(total)));
+    peer.bytes = ByteBudget::new(local);
+    assert!(!peer.partner_frames(&[(1208, Bytes::new()), (1206, vec![0; 65537].into())]));
+    assert!(!peer.partner_frames(&[(1208, Bytes::new()), (1010, Bytes::new())]));
+    assert!(!peer.partner_frames(&[(1206, Bytes::new()), (1208, Bytes::new())]));
+    assert_eq!(peer.queue.capacity(), PEER_FRAMES);
+    assert!(peer.partner_frames(&pair));
+    assert_eq!(peer.bytes.available_permits(), local - 2 * weight);
+    assert_eq!(peer.total.available_permits(), total - 2 * weight);
+    assert!(!peer.partner_frame(1936, Bytes::new()));
+    peer.send(1008, 7, Bytes::new()).unwrap();
+    for id in [1208, 1206, 1008] {
+        assert_eq!(out.try_recv().unwrap().packet.msg_id, id);
+    }
+    assert_eq!(peer.bytes.available_permits(), local);
+    assert_eq!(peer.total.available_permits(), total);
+    assert_eq!(peer.queue.capacity(), PEER_FRAMES);
+    peer.disconnect();
+    assert!(!peer.partner_frames(&pair));
+    assert!(out.try_recv().is_err());
+}
+
 impl GameRuntime for TestAuthority {
     async fn consume_ticket(&self, token: &str, slot: Option<&str>) -> io::Result<Option<Player>> {
         Ok((slot.is_none_or(|s| s == "private-role")

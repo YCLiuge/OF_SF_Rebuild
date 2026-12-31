@@ -66,7 +66,24 @@ def database():
             with connection(dsn) as query:
                 yield dsn,query
         finally:
-            admin("DROP DATABASE "+name)
+            # PostgreSQL may still be reaping the last backend just after
+            # the disposable realm process exits. Never terminate sessions.
+            until = monotonic() + 12
+            while True:
+                remaining = admin("SELECT coalesce(state, '?') || '/' || coalesce(wait_event, '?') "
+                                  "FROM pg_stat_activity WHERE datname='" + name + "'")
+                if remaining:
+                    if monotonic() >= until:
+                        raise RuntimeError("Temporary realm clients still attached: " + str(remaining))
+                    sleep(.1)
+                    continue
+                try:
+                    admin("DROP DATABASE "+name)
+                    break
+                except RuntimeError as error:
+                    if "SQLSTATE b'55006'" not in str(error) or monotonic() >= until:
+                        raise
+                    sleep(.1)
 
 
 class RustRealm:

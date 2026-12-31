@@ -966,6 +966,80 @@ fn ordinary_leader_changes_replay_only_for_returning_fighters() {
 }
 
 #[test]
+fn stationary_plaza_poses_refresh_for_new_and_returning_viewers_only() {
+    use crate::{proto as pb, wire::Packet};
+    let mut f = Fixture::new(6);
+    let scene = f.service.inner.lock().unwrap().scene.clone();
+    // Players 1 and 2 play. Player 3 stands still, 4 watches, 5 leaves and
+    // 6 joins this channel while the fighters cannot see public messages.
+    let mut packet = Packet {
+        msg_id: 1203,
+        packet_id: 0,
+        body: pb::PlayerSceneRecordReq {
+            data: Some(pb::PlayerRecorderData {
+                char_recorder_data_lst: vec![pb::CharacterRecorderData {
+                    char_id: scene.deck_spot(&f.peers[2]).unwrap().team[0],
+                    data_lst: vec![pb::SyncRecorderProperty {
+                        sync_type: 1,
+                        is_static: true,
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }),
+        }
+        .encode_to_vec()
+        .into(),
+    };
+    let mut recipients = |f: &mut Fixture| {
+        packet.packet_id += 1;
+        assert!(scene.handle(&f.peers[2], &packet).unwrap());
+        let mut ids = Vec::new();
+        for (peer, out) in f.peers.iter().zip(&mut f._rx) {
+            while let Ok(frame) = out.try_recv() {
+                if frame.msg_id == 1206 {
+                    ids.push(peer.player.uid);
+                }
+            }
+        }
+        ids
+    };
+    let leave = SceneActionType::Leave as i32;
+    let enter = SceneActionType::Enter as i32;
+    assert_eq!(recipients(&mut f), [1, 2, 3, 4, 5]);
+    assert_eq!(recipients(&mut f), [3]);
+    let room = f.playing();
+    assert_eq!(events(&mut f._rx[3]), [(1, leave), (2, leave)]);
+    assert_eq!(recipients(&mut f), [3]);
+
+    scene.leave(&f.peers[4]);
+    assert_eq!(events(&mut f._rx[3]), [(5, leave)]);
+    assert_eq!(recipients(&mut f), [3]);
+    f.replace(5, 1, 3100);
+    assert_eq!(events(&mut f._rx[3]), [(6, enter)]);
+    assert_eq!(recipients(&mut f), [3, 4, 6]);
+    assert_eq!(recipients(&mut f), [3]);
+
+    f.service
+        .inner
+        .lock()
+        .unwrap()
+        .dispatch(1, Command::Leave { room }, 4000)
+        .unwrap();
+    assert_eq!(events(&mut f._rx[3]), [(1, enter), (2, enter)]);
+    for out in &mut f._rx[..2] {
+        let changes: Vec<_> = events(out)
+            .into_iter()
+            .filter(|&(uid, _)| uid >= 5)
+            .collect();
+        assert_eq!(changes, [(5, leave), (6, enter)]);
+    }
+    assert_eq!(recipients(&mut f), [1, 2, 3, 4, 6]);
+    assert_eq!(recipients(&mut f), [3]);
+}
+
+#[test]
 fn public_observers_see_one_departure_and_one_return_with_original_pose() {
     let mut f = Fixture::new(4);
     let scene = f.service.inner.lock().unwrap().scene.clone();

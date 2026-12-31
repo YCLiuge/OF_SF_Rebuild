@@ -77,6 +77,52 @@ fn stationary_observers_refresh_on_join_and_resume_with_no_dropped_transitions()
 }
 
 #[test]
+fn idle_clock_changes_echo_exactly_but_real_transitions_and_new_viewers_publish() {
+    let scene = Scene::new();
+    let (a, mut aa) = peer(1000001, 1, 1);
+    let (b, mut bb) = peer(1000002, 2, 1);
+    let (c, mut cc) = peer(1000003, 3, 1);
+    scene.join(&a).unwrap();
+    scene.join(&b).unwrap();
+    let mut data = still();
+    for tick in 0..=10 {
+        data.ping = 42 + tick * 20;
+        let actor = &mut data.char_recorder_data_lst[0];
+        actor.data_lst[0].framestamp = 120 + tick as i32;
+        match tick {
+            3 => scene.join(&c).unwrap(),
+            5 => actor.pos.as_mut().unwrap().x += 1,
+            6 => actor.data_lst[0].rot = Some(pb::Vector3::default()),
+            7 => actor.data_lst[0].anime_is_grounded = false,
+            8 => actor.data_lst.push(actor.data_lst[0].clone()),
+            9 => actor.data_lst[1].command_type = 1,
+            10 => actor.data_lst[1].command_type = 0,
+            _ => {}
+        }
+        // Reuse the sequence to ensure changed bodies never count as wire retries.
+        let packet = movement(data.clone(), 7);
+        scene.handle(&a, &packet).unwrap();
+        let mine = records(&mut aa);
+        assert_eq!(mine.len(), 1);
+        let echoed = pb::PlayerSceneSyncDataNotice::decode(mine[0].clone()).unwrap();
+        assert_eq!(echoed.data[0].data, vec![data.clone()]);
+        if matches!(tick, 1 | 2 | 4) {
+            assert!(records(&mut bb).is_empty());
+            assert!(records(&mut cc).is_empty());
+        } else {
+            assert_eq!(records(&mut bb), mine);
+            if tick >= 3 {
+                assert_eq!(records(&mut cc), mine);
+            }
+        }
+        scene.handle(&a, &packet).unwrap();
+        assert!(records(&mut aa).is_empty());
+        assert!(records(&mut bb).is_empty());
+        assert!(records(&mut cc).is_empty());
+    }
+}
+
+#[test]
 fn identical_commands_pets_physics_and_custom_data_reach_every_observer() {
     let scene = Scene::new();
     let (a, mut aa) = peer(1000001, 1, 1);

@@ -367,21 +367,61 @@ impl Peer {
     /// Foreign visitors never receive a control reserve and cannot close the
     /// native socket. Skip congested viewers before doing any translation.
     pub(crate) fn partner_frame(&self, msg_id: u32, body: Bytes) -> bool {
-        if !matches!(msg_id, 1206 | 1208 | 1936)
-            || body.len() > 64 * 1024
-            || self.queue.capacity() <= self.queue.max_capacity() / 2
-            || self.bytes.available_permits() < PEER_BYTES * 3 / 4
-            || self.total.available_permits() < OUTPUT_BYTES / 2
-        {
+        self.partner_frames(&[(msg_id, body)])
+    }
+    /// Both parts of a visitor delta share one screen baseline. Reserve the
+    /// whole batch before publishing either part. Every early return releases
+    /// the queue slots and any byte charges already acquired.
+    pub(crate) fn partner_frames(&self, frames: &[(u32, Bytes)]) -> bool {
+        match frames {
+            [] => return true,
+            [(1206 | 1208 | 1936, _)] | [(1208, _), (1206, _)] => {}
+            _ => return false,
+        }
+        let floor = self.queue.max_capacity() / 2;
+        if self.queue.capacity() < floor + frames.len() {
             return false;
         }
-        // The caller has already encoded temporary wire IDs.
-        matches!(self.enqueue_inner(msg_id, 0, body, true), Ok(true))
+        let Ok(slots) = self.queue.try_reserve_many(frames.len()) else {
+            return false;
+        };
+        if self.queue.capacity() < floor {
+            return false;
+        }
+        let mut pending = [None, None];
+        for (&(msg_id, ref body), slot) in frames.iter().zip(&mut pending) {
+            // Preserve the single-frame watermarks, including the charge of
+            // the first frame when admitting the second.
+            if body.len() > 64 * 1024
+                || self.bytes.available_permits() < PEER_BYTES * 3 / 4
+                || self.total.available_permits() < OUTPUT_BYTES / 2
+            {
+                return false;
+            }
+            let Ok(Some(body)) =
+                crate::profile::roster::peer_packet(msg_id, &self.resource_version, body.clone())
+            else {
+                return false;
+            };
+            let weight = (body.len() + 32) as u32;
+            let Some(local) = self.bytes.reserve(weight) else { return false };
+            let Some(capacity) = self.total.charge(self.player.uid, weight) else { return false };
+            *slot = Some(Outbound {
+                packet: Packet { msg_id, packet_id: 0, body },
+                pong_queued_at: None,
+                _peer_bytes: local,
+                _capacity: capacity,
+            });
+        }
+        if *self.closed.borrow() || self.draining.load(Ordering::Acquire) {
+            return false;
+        }
+        for (slot, packet) in slots.zip(pending.into_iter().flatten()) {
+            slot.send(packet);
+        }
+        true
     }
     fn enqueue(&self, msg_id: u32, packet_id: u32, body: Bytes) -> io::Result<bool> {
-        self.enqueue_inner(msg_id, packet_id, body, false)
-    }
-    fn enqueue_inner(&self, msg_id: u32, packet_id: u32, body: Bytes, optional: bool) -> io::Result<bool> {
         if msg_id == 0 || body.len() > wire::MAX_BODY {
             return Err(io::ErrorKind::InvalidInput.into());
         }
@@ -430,7 +470,6 @@ impl Peer {
                 .ok()
         })();
         if queued.is_none() {
-            if optional { return Ok(false); }
             if msg_id != 1010 && self.draining.load(Ordering::Acquire) {
                 return Ok(false);
             }
@@ -619,7 +658,7 @@ async fn writer<W: AsyncWrite + Unpin>(
         delay::WRITE.record(batch[0].packet.msg_id, finished.duration_since(started));
         for queued_at in batch.iter().filter_map(|frame| frame.pong_queued_at) {
             delay::PONG_QUEUE.record(1008, started.duration_since(queued_at));
-            delay::pong_complete(finished.duration_since(queued_at));
+            delay::pong_complete(finished.duration_since(queued_at), matches!(result, Ok(Ok(()))));
         }
         result??;
         batch.clear();
@@ -733,6 +772,7 @@ async fn gameplay<R: GameRuntime, S: AsyncRead + Unpin>(
     let deadline = Instant::now() + HELLO;
     let mut logged_in = false;
     let mut prelogin_reads = 0;
+    let mut last_heartbeat = None;
     let mut traffic = crate::moderation::Ingress::default();
     loop {
         let deadline = if logged_in {
@@ -755,6 +795,9 @@ async fn gameplay<R: GameRuntime, S: AsyncRead + Unpin>(
         // resolving ownership. Pending HUD publication stays on its next normal
         // tick if it remains the owner. No gameplay state crosses this gate.
         let _dispatch = if logged_in && packet.msg_id == 1007 {
+            if let Some(previous) = last_heartbeat.replace(ready) {
+                delay::ping_interval(ready.saturating_duration_since(previous));
+            }
             match lane.try_lock() {
                 Ok(guard) => guard,
                 Err(_) => {

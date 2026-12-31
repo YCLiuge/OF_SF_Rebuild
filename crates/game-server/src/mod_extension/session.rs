@@ -214,6 +214,9 @@ pub(super) async fn run(
     };
     // Finish journal drains even if several change notifications were coalesced.
     let mut poll = tokio::time::interval(Duration::from_millis(250));
+    // A scan drains pending journal entries, not one unit per timer tick.
+    // Do not run a burst of redundant scans when a socket becomes writable.
+    poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let result = async {
         loop {
             tokio::select! {

@@ -14,11 +14,9 @@ impl Scene {
         let (lead_id, ids, previous) = {
             let room = room.lock().unwrap();
             let member = room.members.get(&uid).ok_or_else(gone)?;
-            let matching = member
-                .last_record
-                .as_ref()
-                .filter(|last| last.matches(packet));
-            if packet.packet_id != 0 && matching.is_some_and(|last| last.id() == packet.packet_id) {
+            let last = member.last_record.as_ref();
+            let identical = last.is_some_and(|entry| entry.matches(packet));
+            if packet.packet_id != 0 && identical && last.is_some_and(|v| v.id() == packet.packet_id) {
                 crate::telemetry::action_repeat(uid, 1203);
                 return Ok(());
             }
@@ -30,13 +28,14 @@ impl Scene {
             (
                 lead_id,
                 roster::LegacyTeam::ids(party),
-                matching.and_then(LastRecord::window),
+                last.and_then(LastRecord::window).map(|w| (w, identical)),
             )
         };
         // The cursor pins this sender's room. Decode outside the room lock so
         // unrelated players can update their movement in parallel.
         let raw = RecordReq::decode(packet.body.clone()).map_err(bad)?.data;
         let record = Record::decode(raw.clone()).map_err(bad)?;
+        let mut maybe_static = record.actors.len() == 1;
         let mut has_lead = false;
         let mut casts = 0u32;
         let (mut new_position, mut new_rotation) = (None, None);
@@ -54,6 +53,9 @@ impl Scene {
             // Count the controlled character only. Other party members can
             // act autonomously while the player is moving.
             casts = casts.saturating_add(skill_casts(&actor.frames));
+            // Canonical stationary frames contain is_static = true (tag 3).
+            // This is just a cheap rejection filter. The full check is below.
+            maybe_static &= actor.frames.first().is_some_and(|f| f.contains(&0x18));
             has_lead = true;
             let (mut position, mut rotation) = (actor.pos, actor.rot);
             // Batches can report the last genuine movement in an inner sample.
@@ -115,13 +117,13 @@ impl Scene {
         } else {
             Ok(None)
         };
-        // Classify only byte-identical repeats, outside the room lock. A changed
-        // recorder, even one with the same position, is always published.
+        // Only a known stationary capture can reuse a prior publication.
+        // Compare outside the room lock. Never normalize the outgoing bytes.
         let idle = idle::candidate(
             packet,
             previous,
             lead_id,
-            key.0 == 9999 && team == 0 && cursor.instance.is_none() && has_lead,
+            key.0 == 9999 && team == 0 && cursor.instance.is_none() && has_lead && maybe_static,
         );
         let mut room = room.lock().unwrap();
         // A Mod recorder that is opaque to legacy projection can still be
@@ -153,7 +155,7 @@ impl Scene {
             // The sender's own timing and legacy projection are unchanged.
             let frame = fanout::select(peer, restored, &notice, ordinary.as_ref(), legacy.as_ref());
             frame.offer(peer);
-            crate::telemetry::idle_echo(uid);
+            crate::telemetry::idle_echo(uid, previous.is_some_and(|(_, identical)| !identical));
             1
         } else {
             room.offer_views(team, None, &notice, ordinary.as_ref(), legacy.as_ref())
