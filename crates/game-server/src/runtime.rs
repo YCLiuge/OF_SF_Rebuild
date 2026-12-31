@@ -11,6 +11,7 @@ pub struct Runtime {
     pub accounts:Accounts,
     pub catalog:crate::catalog::Catalog,
     pub(crate) scene:Arc<Scene>,
+    pub(crate) deck:crate::deck::Service,
     pub(crate) chat:ChatStore,
     profiles:Profiles,
     housing:crate::housing::Housing,
@@ -60,7 +61,7 @@ impl Runtime{
         // A stopped process cannot hold a live login. Limit resumed tickets to their reconnect grace.
         sqlx::query("UPDATE of_native_tickets SET epoch=NULL,reconnect_until=least(expires,now()+interval '15 minutes') WHERE kind='resume' AND epoch>0").execute(&db).await?;
         let catalog=crate::catalog::Catalog::open(&db).await?;
-        Ok(Self{accounts:Accounts::new(db)?,catalog,scene,chat,profiles,housing,dungeon:crate::dungeon::Catalog::load(resources)?,social:crate::social::SocialRules::load(resources)?,training:crate::training::Training::load(resources)?,mods,mod_extension,telemetry:crate::telemetry::Telemetry::new(),pose_seq:AtomicU64::new(1)})
+        Ok(Self{accounts:Accounts::new(db)?,catalog,deck:crate::deck::Service::new(scene.clone()),scene,chat,profiles,housing,dungeon:crate::dungeon::Catalog::load(resources)?,social:crate::social::SocialRules::load(resources)?,training:crate::training::Training::load(resources)?,mods,mod_extension,telemetry:crate::telemetry::Telemetry::new(),pose_seq:AtomicU64::new(1)})
     }
     pub async fn refresh_abyss(&self)->anyhow::Result<()> {self.dungeon.refresh_titles(&self.accounts.pool,&self.scene).await}
     pub fn requests(&self)->u64{self.telemetry.requests()}

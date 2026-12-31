@@ -45,7 +45,7 @@ async fn connection<F, Fut>(
     game: F,
     mut drain: tokio::sync::watch::Receiver<bool>,
 ) -> io::Result<()>
-where F: FnOnce(GameRead,GameWrite)->Fut, Fut: Future<Output=io::Result<()>> {
+where F: FnOnce(GameRead,GameWrite,bool)->Fut, Fut: Future<Output=io::Result<()>> {
     socket.set_nodelay(true)?;
     let Some(stream)=until_stop(&mut drain,timeout(Duration::from_secs(7),acceptor.accept(socket))).await else{return Ok(())};
     let stream=stream??;
@@ -54,7 +54,9 @@ where F: FnOnce(GameRead,GameWrite)->Fut, Fut: Future<Output=io::Result<()>> {
     let Some(route)=until_stop(&mut drain,timeout(Duration::from_secs(7),transport::read_line(&mut reader,8192))).await else{return Ok(())};
     let route=route??;
     let result = if route == b"OF-SF/1 GAME\n" {
-        return game(reader, writer).await;
+        return game(reader, writer, false).await;
+    } else if route == b"OF-SF/1 DECK\n" {
+        return game(reader, writer, true).await;
     } else if route == b"OF-SF/1 ACCOUNT\n" {
         accounts
             .serve(&mut reader, &mut writer, peer.ip(), None)
@@ -93,6 +95,16 @@ pub async fn serve_with_admission(listener:TcpListener,acceptor:TlsAcceptor,http
 /// listener. The separate gateway executable supplies its backend TCP bridge.
 pub async fn serve_with_game<F, Fut>(listener:TcpListener,acceptor:TlsAcceptor,http:SocketAddr,key:[u8;32],admissions:Arc<Admission>,shutdown:impl Future,game:F) -> io::Result<()>
 where F: Fn(GameRead,GameWrite)->Fut + Clone + Send + 'static, Fut:Future<Output=io::Result<()>>+Send+'static {
+    serve_with_routes(listener,acceptor,http,key,admissions,shutdown,move |read,write,deck|{
+        let game=game.clone();
+        async move{if deck {Ok(())} else {game(read,write).await}}
+    }).await
+}
+
+/// The embedded realm can additionally accept a separately authenticated
+/// training lane. Old, standalone gateways never forward it to native TCP.
+pub async fn serve_with_routes<F, Fut>(listener:TcpListener,acceptor:TlsAcceptor,http:SocketAddr,key:[u8;32],admissions:Arc<Admission>,shutdown:impl Future,game:F) -> io::Result<()>
+where F: Fn(GameRead,GameWrite,bool)->Fut + Clone + Send + 'static, Fut:Future<Output=io::Result<()>>+Send+'static {
     let accounts=Arc::new(account::Accounts::new(http,key,admissions.usage().0));
     let address = listener.local_addr()?;
     let mods = Arc::new(mod_public::PublicMods::configured(&[address.port(), http.port()]));

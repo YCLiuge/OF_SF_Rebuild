@@ -40,6 +40,9 @@ export function capacityEditorRange() {
 }
 
 const FRIENDLY_ERRORS = {
+  deck_view_required:'请同时勾选「查看训练甲板对局与招募设置」。',
+  deck_changed:'服务已重启或设置已更新。请重新读取后再修改。',
+  deck_confirm:'请核对训练甲板的招募方式和操作影响后重新确认。',
   partners_view_required:'请同时勾选「查看跨服互通与连接状态」。',
   partner_revision:'另一位管理员已更新配置。请重新读取后再编辑。',
   partner_registry:'合作服清单已变动。请重新读取。',

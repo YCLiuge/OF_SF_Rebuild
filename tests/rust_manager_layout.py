@@ -141,7 +141,7 @@ class EdgePage:
         js, wait = self.js, self.wait
         routes = js("Array.from(document.querySelectorAll('#operations [data-nav]'), b=>b.dataset.nav)")
         assert set(routes) == {"overview", "duty", "players", "moderation", "gacha", "events", "world",
-                               "rewards", "notices", "operators", "settings", "granted", "sakura"}, routes
+                               "rewards", "notices", "operators", "settings", "granted", "sakura", "partners", "deck"}, routes
         for name in routes:
             self.click(f"#operations [data-nav={name}]")
             self.route(name)

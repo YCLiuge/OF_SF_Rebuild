@@ -21,7 +21,7 @@ pub(super) enum Support {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Mount {
     kind: Support,
-    owner: u32,
+    pub(super) owner: u32,
     seat: i32,
     slot: u32,
     item: u32,

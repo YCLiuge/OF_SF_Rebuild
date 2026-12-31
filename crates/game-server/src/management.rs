@@ -12,6 +12,7 @@ pub(crate) use codes::redeem;
 mod mail;
 pub(crate) use mail::{load_mail_batches, poll_mail, CampaignMail, MailPoll};
 mod directory;
+mod deck;
 mod delivery;
 mod sakura;
 mod partners;

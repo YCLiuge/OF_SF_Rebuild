@@ -8,6 +8,7 @@
 
 | 要做什么 | 先读 | 实现与验收 |
 | --- | --- | --- |
+| 管理 PC 枪战好友赛 | [训练甲板](tests/manager-deck.md) | 广场信标、房间容量、停止招募、权限与回归 |
 | 配置跨服互见和文字聊天 | [跨服互通](PARTNER_LINKS.md) | 默认关闭。按合作服批量配置地图线路、附近文字和世界频道，支持紧急断开 |
 | 停服维护、重新开服 | [管理台操作](crates/game-server/MANAGER-LIFECYCLE.md) · [验收步骤](tests/manager-lifecycle-checks.md) | 用「安全停服」保留管理页，再点「开服」。宿主完整退出后需在主机启动 |
 | 注册突增、未填资料新号反复启动 | [注册限额](REGISTRATION_LIMITS.md) · [新号启动限额](FRESH_LAUNCH_LIMIT.md) | 分开查看每分钟与每小时计数、拒绝数及重启时间 |

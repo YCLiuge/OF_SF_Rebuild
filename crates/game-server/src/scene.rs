@@ -63,6 +63,15 @@ impl From<Option<i32>> for IntroSource {
     }
 }
 type RoomRef = Arc<Mutex<Room>>;
+// A public channel can be recreated after its last native player leaves.
+// Keep only an identity, never a reservation or a live room.
+#[derive(Clone)]
+pub(crate) struct DeckPlaza(std::sync::Weak<Mutex<Room>>);
+impl PartialEq for DeckPlaza {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.ptr_eq(&other.0)
+    }
+}
 type Shards<K, V> = [Mutex<HashMap<K, V>>; 64];
 
 struct Member {
@@ -74,6 +83,11 @@ struct Member {
     mount: Option<passengers::Mount>,
     last_record: Option<movement::LastRecord>,
     view: pb::ScenePlayer,
+}
+enum RoundChange<'a> {
+    Native,
+    EnterDeck { channel: u32, consent: u64, plaza: &'a DeckPlaza },
+    LeaveDeck { room: u32 },
 }
 #[derive(Default)]
 struct Room {
@@ -684,16 +698,63 @@ impl Scene {
         let r = room.lock().unwrap();
         Some(r.members.get(&p.player.uid)?.view.clone())
     }
+    fn deck_busy(room: &Room, member: &Member) -> bool {
+        let uid = member.peer.player.uid;
+        member.seat.is_some() || member.mount.is_some()
+            || (room.passengers > 0 && room.members.values()
+                .any(|m| m.mount.is_some_and(|seat| seat.owner == uid)))
+            || room.boards.values().any(|b| b.seats.contains_key(&uid))
+            || actions::paired(room, uid)
+    }
+    pub(crate) fn deck_spot(&self, p: &Peer) -> Option<crate::deck::Spot> {
+        let e = self.entry(p).ok()?;
+        let c = e.cursor.lock().unwrap();
+        let (key, room) = c.location.as_ref()?;
+        if key.0 != 9999 || c.instance.is_some() || !public_channel(key.1)
+            || (p.room_team() != 0 && !p.deck_active.load(std::sync::atomic::Ordering::Acquire))
+        {
+            return None;
+        }
+        let (pos, busy, team) = {
+            let room = room.lock().ok()?;
+            let uid = p.player.uid;
+            let member = room.members.get(&uid)?;
+            if member.peer.generation != p.generation {return None}
+            let lead = member.view.team.as_ref()?.char1.as_ref()?;
+            (lead.pos?, lead.is_dead || Self::deck_busy(&room, member),
+                crate::profile::roster::LegacyTeam::ids(member.view.team.as_ref()))
+        };
+        let channel=key.1;
+        let plaza=DeckPlaza(Arc::downgrade(room));
+        drop(c);
+        let busy = busy || p.field_challenge.lock().ok()?.is_some()
+            || p.fishing_cast.lock().ok()?.is_some();
+        Some(crate::deck::Spot { channel, team, plaza,
+            xyz:[pos.x as f32/100.,pos.y as f32/100.,pos.z as f32/100.],busy })
+    }
+    pub(crate) fn enter_deck(&self, p: &Peer, room: u32, channel: u32, consent: u64, plaza: &DeckPlaza) -> bool {
+        self.change_round_room(p, room, RoundChange::EnterDeck { channel, consent, plaza });
+        p.deck_active.load(std::sync::atomic::Ordering::Acquire) && p.room_team() == room
+    }
+    pub(crate) fn leave_deck(&self, p: &Peer, room: u32) {
+        self.change_round_room(p, 0, RoundChange::LeaveDeck { room });
+    }
     pub fn set_round_room(&self, p: &Peer, next: u32) {
+        self.change_round_room(p, next, RoundChange::Native);
+    }
+    fn change_round_room(&self, p: &Peer, next: u32, change: RoundChange<'_>) {
         // Closing a pending round can run during disconnect, before leave().
         // Detach must retire this session from its old audience only.
-        if p.is_disconnected() {
+        if p.is_disconnected() || (matches!(change, RoundChange::LeaveDeck { .. }) && !p.mod_session_active()) {
             return;
         }
         let ordering = std::sync::atomic::Ordering::Release;
         if let Ok(entry) = self.entry(p) {
             let mut cursor = entry.cursor.lock().unwrap();
-            if let Some((_, room)) = cursor.location.clone() {
+            if let Some((key, room)) = cursor.location.clone() {
+                if let RoundChange::EnterDeck { plaza, .. } = change {
+                    if plaza.0.as_ptr() != Arc::as_ptr(&room) { return; }
+                }
                 let mut room = room.lock().unwrap();
                 let previous = p.room_team();
                 if previous != next
@@ -703,6 +764,26 @@ impl Scene {
                         .is_some_and(|member| member.peer.generation == p.generation)
                 {
                     let uid = p.player.uid;
+                    // Another player can invite or mount this actor between a
+                    // proximity check and admission. Recheck under the same room
+                    // lock as the public departure and consent transition.
+                    let held = p.deck_active.load(std::sync::atomic::Ordering::Acquire);
+                    match change {
+                        RoundChange::EnterDeck { channel, consent, .. } => {
+                            if held || previous != 0 || key != (9999, channel)
+                                || cursor.instance.is_some() || !public_channel(channel)
+                                || !p.mod_session_active()
+                                || !cursor.mod_consent.is_some_and(|c| c.binds(consent))
+                                || Self::deck_busy(&room, &room.members[&uid])
+                            {
+                                return;
+                            }
+                            p.deck_active.store(true, ordering);
+                        }
+                        RoundChange::LeaveDeck { room } if held && previous == room => {}
+                        RoundChange::Native if !held => {}
+                        _ => return,
+                    }
                     actions::depart(&mut room, uid);
                     chairs::depart(&mut room, uid);
                     passengers::depart(&mut room, uid);
@@ -740,6 +821,9 @@ impl Scene {
                         if cursor.instance.is_none() {
                             let _ = before.unwrap_or_default().resume(&room, p);
                         }
+                        if held {
+                            p.deck_active.store(false, ordering);
+                        }
                     }
                     if cursor.mod_consent.is_some() {
                         self.mod_access_changed();
@@ -748,7 +832,9 @@ impl Scene {
                 return;
             }
         }
-        p.mp_room.store(next, ordering);
+        if matches!(change, RoundChange::Native) {
+            p.mp_room.store(next, ordering);
+        }
     }
     pub(crate) fn consumable_change(
         &self,
@@ -1024,8 +1110,12 @@ impl Scene {
             if let Some(before) = previous {
                 use crate::profile::roster::{LegacyTeam, EXPLORER};
                 let after = LegacyTeam::ids(own.view.team.as_ref());
-                if before != after && (before.contains(&EXPLORER) || after.contains(&EXPLORER)) {
-                    let visit = room.history.replace_actor(uid);
+                if before != after {
+                    let visit = if before.contains(&EXPLORER) || after.contains(&EXPLORER) {
+                        room.history.replace_actor(uid)
+                    } else {
+                        room.history.renew_visit()
+                    };
                     room.members.get_mut(&uid).unwrap().public_visit = visit;
                 }
             }
@@ -1050,6 +1140,11 @@ impl Scene {
         }
         if let Some((key, room)) = cursor.location.take() {
             self.detach(&room, peer, false);
+            // A disconnected deck actor departs only from the private
+            // audience. Retire the marker after detach, never before it.
+            if peer.deck_active.swap(false, std::sync::atomic::Ordering::AcqRel) {
+                peer.mp_room.store(0, std::sync::atomic::Ordering::Release);
+            }
             self.rooms.release(key, peer);
             self.unsubscribe_nearby(peer, key);
         }

@@ -391,6 +391,13 @@ impl Extension {
         Ok((ticket, scopes))
     }
 
+    /// Consume one normal, single-use role binding. Only the authenticated
+    /// peer and revocable consent survive, never the raw credential.
+    pub(crate) fn deck_role(&self,scene:&Scene,bytes:&[u8])->Option<(Peer,u64)> {
+        let (bound,_) = self.bind(scene,bytes).ok()?;
+        Some((bound.peer,bound.consent))
+    }
+
     pub(crate) fn game_control(
         &self,
         scene: &Scene,

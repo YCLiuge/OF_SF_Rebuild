@@ -24,7 +24,32 @@ static GENERATION: AtomicU64 = AtomicU64::new(0);
 static CURSOR: Mutex<i64> = Mutex::const_new(0);
 thread_local! { static LOCAL:RefCell<Option<Snapshot>>=const{RefCell::new(None)}; }
 
+// Keep synchronous tests of native and non-protobuf views on the same
+// disposable index, without publishing aliases to parallel tests.
+#[cfg(test)]
+thread_local! { static TEST_ALIASES: RefCell<Option<Labels>> = const { RefCell::new(None) }; }
+
+#[cfg(test)]
+pub(crate) fn with_test_aliases(rows: &[(u32, u32, u32)], run: impl FnOnce()) {
+    struct Restore(Option<Labels>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            TEST_ALIASES.set(self.0.take());
+        }
+    }
+    let mut labels = Labels::default();
+    for &(key, wire, label) in rows {
+        labels.insert(key, wire, label);
+    }
+    let _restore = Restore(TEST_ALIASES.replace(Some(labels)));
+    run();
+}
+
 pub(super) fn with_index<T>(action: impl FnOnce(Option<&Labels>) -> T) -> T {
+    #[cfg(test)]
+    if TEST_ALIASES.with_borrow(Option::is_some) {
+        return TEST_ALIASES.with_borrow(|labels| action(labels.as_ref()));
+    }
     let generation = GENERATION.load(Ordering::Acquire);
     if generation & 1 == 0 {
         return action(None);

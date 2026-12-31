@@ -29,6 +29,7 @@ pub(super) enum Read {
     Reports,
     Photos,
     Rewards,
+    Deck,
     Sakura,
     Partners,
 }
@@ -48,6 +49,7 @@ pub(super) enum Write {
     Release,
     ModPublish,
     Delivery,
+    Deck,
     Sakura,
     Partners,
     Notice,

@@ -29,6 +29,7 @@ struct Snapshot {
 
 pub(super) struct Manager {
     rt: Arc<Runtime>,
+    pub(super) deck: Arc<super::deck::Control>,
     pub(super) db: PgPool,
     pub(super) admission: Arc<rebuild_gateway::Admission>,
     boot: Instant,
@@ -120,6 +121,7 @@ impl Manager {
         game_threads: usize,
     ) -> Self {
         Self {
+            deck: Arc::new(super::deck::Control::new(rt.clone())),
             rt,
             db,
             admission,

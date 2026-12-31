@@ -1,5 +1,7 @@
 // Titles for operators. The server manifest still owns permissions, schemas and parameters.
 export const operationTitles = {
+  'deck.view':'查看训练甲板对局与招募设置',
+  'deck.manage':'调整训练甲板招募、信标区域和房间上限',
   'safety.get':'查看检测阈值与聊天限速', 'safety.set':'修改检测阈值与聊天限速',
   'accounts.life.max':'一键满生活等级',
   'operators.create':'创建管理员账号',
@@ -41,6 +43,22 @@ export const operationTitles = {
 
 export function operationTitle(name) { return operationTitles[name] || name; }
 
+export const deckModes = ['已关闭','开放招募','仅完成现有对局'];
+export const deckAreas = { 1:'广场出生点', 2:'广场出生点和扩展区' };
+export const deckSummary = o => deckModes[o.mode] + ' · 上限 ' + o.limit + ' 间 · ' + deckAreas[o.area];
+
+export function auditDetail(record) {
+  if (record.command === 'deck.manage') {
+    try {
+      const { before, after } = JSON.parse(record.detail);
+      if ([before,after].every(o => deckModes[o?.mode] && deckAreas[o.area] && Number.isInteger(o.limit))) {
+        return deckSummary(before) + ' → ' + deckSummary(after);
+      }
+    } catch { /* Preserve older audit values verbatim. */ }
+  }
+  return record.detail;
+}
+
 const outcomes = {
   dismissed:'已忽略', muted:'已禁言', unmuted:'已解除禁言', banned:'已封禁', unbanned:'已解除封禁',
   prepared:'等待确认', unknown:'结果待核实', unavailable:'服务不可用', conflict:'线路有变动', expired:'已过期', invalid:'无效请求',
@@ -52,6 +70,7 @@ export const outcomeTitle = name => outcomes[name] || name || '—';
 export const gmSource = source => ({chat:'游戏聊天', native:'游戏指令'})[source] || source || '—';
 
 const groups = {
+  deck:'训练甲板',
   safety:'检测阈值',
   incidents:'异常告警',
   sakura:'Sakura FRP 线路', mod:'受管 Mod', scenery:'广场布景',

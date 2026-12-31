@@ -28,6 +28,12 @@ pub(super) struct Consent {
     capabilities: u8,
 }
 
+impl Consent {
+    pub(super) fn binds(self, id: u64) -> bool {
+        self.id == id && allows(self.capabilities, Capability::RoleBind)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub(crate) enum ModKey {
     Room(u32, u32),

@@ -7,6 +7,8 @@ mod tests;
 mod translate;
 use prost::bytes::Bytes;
 pub(crate) use publication::{commit, refresh, reload, watch_changes};
+#[cfg(test)]
+pub(crate) use publication::with_test_aliases;
 use std::{collections::HashMap, io};
 
 #[derive(Clone, Copy)]

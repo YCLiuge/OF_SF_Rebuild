@@ -1,5 +1,5 @@
 import { h, readScope } from '../../api.js';
-import { operationTitle, outcomeTitle } from '../../operation-labels.js';
+import { operationTitle, outcomeTitle, auditDetail } from '../../operation-labels.js';
 import { openIncidents } from '../../app/incident-count.js';
 import { can, btn as button, time } from '../duty/common.js';
 import { playerActions } from '../duty/restrictions.js';
@@ -95,7 +95,7 @@ export async function renderDuty(host, ctx, opts = {}) {
       } else {
         const { records } = await read('audit.list', { limit: 100 });
         put(table(['操作时间（北京）', '管理员', '操作', '玩家 UID', '结果', '详情'], records.map(r => [
-          time(r.time), r.source, operationTitle(r.command), r.uid_text, outcomeTitle(r.outcome), r.detail]), '暂无操作记录。'));
+          time(r.time), r.source, operationTitle(r.command), r.uid_text, outcomeTitle(r.outcome), auditDetail(r)]), '暂无操作记录。'));
       }
     } catch (err) { put(h('p', 'alert-banner danger', err.message)); }
     finally { if (!signal.aborted) body.setAttribute('aria-busy', 'false'); }

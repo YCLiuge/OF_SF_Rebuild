@@ -14,8 +14,9 @@ use tokio::sync::Semaphore;
 use unicode_normalization::UnicodeNormalization;
 pub(super) mod delegation;
 
-// Only root may delegate external services, code updates or changes to global enforcement.
+// Only root may delegate external services, arena control, code updates or global enforcement.
 const DIRECT_ONLY: &[&str] = &[super::mod_publish::OP, super::sakura::VIEW, super::sakura::MANAGE,
+    super::deck::VIEW, super::deck::MANAGE,
     super::partners::VIEW, super::partners::MANAGE,
     "safety.set", "realm.standby", "realm.start", "realm.stop"];
 
@@ -306,6 +307,7 @@ impl Authority {
         }
         let ops = permissions(&v["operations"])?;
         for (write, read, error) in [
+            (super::deck::MANAGE, super::deck::VIEW, "deck_view_required"),
             (super::partners::MANAGE, super::partners::VIEW, "partners_view_required"),
             (super::sakura::MANAGE, super::sakura::VIEW, "sakura_view_required"),
             ("safety.set", "safety.get", "safety_view_required"),

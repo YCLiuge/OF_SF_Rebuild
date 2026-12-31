@@ -169,6 +169,35 @@
     "description": "Stop subsequent use of an issued realm code.",
     "inputSchema": {"additionalProperties": false, "minProperties": 0, "properties": {"code": {"minLength": 1, "type": "string"}}, "required": ["code"], "type": "object"}
   },
+  "deck.view": {
+    "handler": {"read": "deck"},
+    "access": "operator",
+    "availability": "running",
+    "description": "查看训练甲板的 PC 枪战对局、招募设置和本次服务启动以来的计数。仅限核心管理员直授。",
+    "inputSchema": {"type":"object","additionalProperties":false,"properties":{},"required":[]}
+  },
+  "deck.manage": {
+    "handler": {"write": "deck"},
+    "access": "operator",
+    "availability": "running",
+    "description": "临时调整训练甲板的招募、房间上限和信标区域。立即关闭会结束全部对局。服务重启后恢复默认开放。需要查看权限，仅限核心管理员直授。",
+    "inputSchema": {
+      "type":"object","additionalProperties":false,"required":["instance","revision","options","confirm"],
+      "properties":{
+        "instance":{"type":"string","pattern":"^[0-9a-f]{32}$"},
+        "revision":{"type":"integer","minimum":1},
+        "options":{
+          "type":"object","additionalProperties":false,"required":["mode","area","limit"],
+          "properties":{
+            "mode":{"type":"integer","enum":[0,1,2],"description":"0 立即关闭并结束所有对局，1 开放招募，2 取消招募并允许已开始的对局打完。"},
+            "area":{"type":"integer","enum":[1,2],"description":"1 仅出生点，2 出生点及扩展区。"},
+            "limit":{"type":"integer","minimum":1,"maximum":32}
+          }
+        },
+        "confirm":{"type":"string","enum":["close","open","drain"],"description":"须与 mode 对应，0 为 close，1 为 open，2 为 drain。"}
+      }
+    }
+  },
   "events.catalog": {
     "handler": {"read": "configuration"},
     "access": "operator",

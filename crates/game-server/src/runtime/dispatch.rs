@@ -9,8 +9,14 @@ impl Runtime {
         use crate::routes::{domain, Domain};
         if let Some(extension) = &self.mod_extension {
             if extension.game_control(&self.scene, peer, &req)? {
+                self.deck.check_consent(peer);
                 return Ok(());
             }
+        }
+        // Deck admission shares this session's existing ordered dispatch lane.
+        // Logout still has to revoke the resume grant and deliver the final 1010.
+        if req.msg_id != 1009 && peer.deck_active.load(std::sync::atomic::Ordering::Acquire) {
+            return if req.msg_id == 1007 { crate::network::pong(peer,&req) } else { Ok(()) };
         }
         if crate::dungeon::challenge::intercepted(peer, &req)? {
             return Ok(());
@@ -158,6 +164,9 @@ impl Runtime {
                     .handle(pool, &self.scene, peer, &req)
                     .await
                     .map_err(io::Error::other)?;
+                if matches!(req.msg_id, 2406 | 2445) {
+                    self.deck.native_party(peer, pool).await;
+                }
                 true
             }
             Some(Domain::Chat) => self
@@ -384,7 +393,9 @@ impl Runtime {
                 status: 1,
                 ..Default::default()
             };
-            return peer.send(1010, req.packet_id, body.encode_to_vec().into());
+            let sent = peer.send(1010, req.packet_id, body.encode_to_vec().into());
+            self.deck.logout(peer);
+            return sent;
         }
         if self.mods.handle(peer, &req).await? {
             return Ok(());

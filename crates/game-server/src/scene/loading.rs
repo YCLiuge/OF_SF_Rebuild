@@ -12,6 +12,7 @@ const LOAD_WINDOW: Duration = Duration::from_secs(120);
 pub(super) struct History {
     revision: u64,
     audience: u64,
+    visit: u64,
     events: VecDeque<(u32, bool)>,
 }
 
@@ -33,13 +34,20 @@ impl History {
         self.append(uid, false)
     }
 
+    // A paused viewer can miss a team switch without a membership change.
+    // Rotate only the roster key, leaving live fanout and the load log alone.
+    pub(super) fn renew_visit(&mut self) -> u64 {
+        self.visit += 1;
+        self.visit
+    }
+
     fn append(&mut self, uid: u32, entered: bool) -> u64 {
         if self.events.len() == HISTORY {
             self.events.pop_front();
         }
         self.revision += 1;
         self.events.push_back((uid, entered));
-        self.revision
+        self.renew_visit()
     }
 }
 

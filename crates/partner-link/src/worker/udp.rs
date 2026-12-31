@@ -41,6 +41,16 @@ impl Recovery {
         up: &mut impl FnMut(&Up) -> io::Result<()>,
     ) -> Result<()> {
         let cause = cause(&err);
+        // On deployed Windows hosts, recv can report WSA_IO_PENDING (997)
+        // on an established UDP link. No bytes were returned. Give this one
+        // receive error the same rolling loss budget as a missed datagram.
+        // It never counts as activity and cannot extend the heartbeat lease.
+        #[cfg(windows)]
+        let cause = if op == UdpOp::Receive && err.raw_os_error() == Some(997) {
+            UdpCause::Busy
+        } else {
+            cause
+        };
         let kept = self.ready
             && op != UdpOp::Open
             && matches!(
@@ -166,6 +176,23 @@ mod tests {
         assert!(reports
             .iter()
             .all(|p| !p.kept && p.cause == UdpCause::Reset && p.os_code.is_none()));
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn pending_receive_requires_heartbeat_and_has_a_budget() {
+        let mut recovery = Recovery::default();
+        let now = Instant::now();
+        let pending = || io::Error::from_raw_os_error(997);
+        let mut up = |_: &Up| Ok(());
+        let fail = Err(Fault::Transport);
+        assert_eq!(recovery.report(UdpOp::Receive, pending(), now, &mut up), fail);
+        recovery.ready = true;
+        assert_eq!(recovery.report(UdpOp::Send, pending(), now, &mut up), fail);
+        for _ in 0..2 {
+            assert_eq!(recovery.report(UdpOp::Receive, pending(), now, &mut up), Ok(()));
+        }
+        assert_eq!(recovery.report(UdpOp::Receive, pending(), now, &mut up), fail);
     }
 
     #[test]

@@ -30,6 +30,11 @@ pub(super) struct RoomActions {
     claps: BTreeMap<u32, (pb::Vector3, pb::Vector3)>,
     rolls: BTreeMap<u32, Roll>,
 }
+pub(super) fn paired(room: &Room, uid:u32)->bool {
+    room.actions.active.contains_key(&uid)
+        || room.actions.teachers.get(&uid).is_some_and(|&(_, expires)| expires > stamp())
+        || room.actions.invites.get(&uid).is_some_and(|invite| invite.expires > stamp() / 1000)
+}
 pub(super) fn depart(room: &mut Room, uid: u32) {
     pairs::cancel(room, uid);
     room.actions.playback.remove(&uid);

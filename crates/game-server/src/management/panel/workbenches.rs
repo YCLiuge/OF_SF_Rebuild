@@ -110,6 +110,13 @@ const WORKBENCHES: &[Workbench] = &[
         ]),
     ),
     view(
+        "deck",
+        "训练甲板",
+        WORLD,
+        "查看 PC 枪战对局，临时调整招募、房间上限和信标区域",
+        Operations(&[super::super::deck::VIEW]),
+    ),
+    view(
         "rewards",
         "邮件与兑换码",
         OPERATIONS,

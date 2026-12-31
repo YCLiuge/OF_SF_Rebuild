@@ -12,6 +12,7 @@ mod identities;
 mod management;
 mod message_ids;
 mod mod_extension;
+mod deck;
 mod moderation;
 mod mods;
 mod multiplayer;
@@ -139,6 +140,7 @@ async fn run(settings:settings::Settings,workers:settings::Workers,
     if admin_stop.phase() == Phase::Exiting { return Ok(()); }
     realm_lease::publish_ready(&mut lease).await?;
     let partner_tasks = scene::partners::start(&runtime, watch.clone()).await;
+    let deck_task=tokio::spawn(deck::run(runtime.clone(),watch.clone()));
     let rounds_task=tokio::spawn(multiplayer::service()?.maintain(runtime.clone(),watch.clone()));
     let snapshot_task=tokio::spawn(runtime.clone().maintain(watch.clone()));
     println!("Rust game={} http={} connections={limit} postgres_pool={connections} workers={} worker_source={} logical_cpus={}", game_socket.local_addr()?, http_socket.local_addr()?,workers.worker_threads,workers.source,workers.logical_cpus);
@@ -152,8 +154,12 @@ async fn run(settings:settings::Settings,workers:settings::Workers,
     let public_stop=watch.clone();
     let gateway=async move{
         if let Some((listener,tls))=gateway{
-            rebuild_gateway::serve_with_game(listener,tls,actual_http,source_key,tls_admission.clone(),async move{let _=gateway_stop.changed().await;},move |read,write|{
-                network::serve_tls(read,write,public_runtime.clone(),public_sessions.clone(),tls_admission.clone(),public_stop.clone())
+            rebuild_gateway::serve_with_routes(listener,tls,actual_http,source_key,tls_admission.clone(),async move{let _=gateway_stop.changed().await;},move |read,write,deck|{
+                let (runtime,server,slots,stop)=(public_runtime.clone(),public_sessions.clone(),tls_admission.clone(),public_stop.clone());
+                async move{
+                    if deck {crate::deck::serve(runtime,read,write,stop).await}
+                    else{network::serve_tls(read,write,runtime,server,slots,stop).await}
+                }
             }).await
         }else{
             let _=gateway_stop.changed().await;Ok(())
@@ -188,6 +194,7 @@ async fn run(settings:settings::Settings,workers:settings::Workers,
     g?;
     h?;
     t?;
+    deck_task.await?;
     rounds_task.await?;
     snapshot_task.await?;
     if let Some(task) = mod_task { task.await?; }

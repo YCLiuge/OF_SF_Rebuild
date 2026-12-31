@@ -42,6 +42,7 @@ async fn read(
         Read::Reports => admin::reports::list(db, v).await,
         Read::Photos => admin::photos::list(db, v).await,
         Read::Rewards => admin::directory::rewards(v),
+        Read::Deck => Ok(manager.deck.view()),
         Read::Partners => Ok(manager.partners().view()),
         Read::Sakura => admin::sakura::read().await,
     }
@@ -72,6 +73,7 @@ async fn write(
         Write::Release => admin::releases::change(db, actor, name, v).await,
         Write::ModPublish => admin::mod_publish::execute(db, &s.identity, user, v).await,
         Write::Delivery => admin::delivery::execute(db, &s.identity, user, v).await,
+        Write::Deck => live.reader.deck.edit(db, &s.identity, user, v).await,
         Write::Partners => admin::partners::edit(db, &s.identity, user, live.reader.partners(), v).await,
         Write::Sakura => admin::sakura::edit(db, &s.identity, user, v).await,
         Write::Notice => admin::notices::write(db, user, name, v).await,
@@ -168,7 +170,7 @@ pub(super) async fn execute(
             let invalidate = match kind {
                 Write::ModPublish => body["action"] == "publish",
                 Write::Delivery => body["action"] == "set",
-                Write::Sakura | Write::Partners => false,
+                Write::Sakura | Write::Partners | Write::Deck => false,
                 _ => true,
             };
             if invalidate {

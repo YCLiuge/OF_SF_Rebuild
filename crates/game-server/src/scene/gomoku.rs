@@ -7,7 +7,7 @@ const CELLS: usize = WIDTH * WIDTH;
 
 pub(super) struct Board {
     id: i64,
-    seats: BTreeMap<u32, (u8, Peer)>,
+    pub(super) seats: BTreeMap<u32, (u8, Peer)>,
     cells: [u8; CELLS],
     state: i32,
     first: u32,
