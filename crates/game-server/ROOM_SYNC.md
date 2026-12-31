@@ -29,6 +29,12 @@
 
 ## 隔离复测
 
+用[原生站立回归](../../tests/rust_idle_fanout.py)比较两个版本。入口 [rust_action_loops.py](../../tests/rust_action_loops.py) 只在本机启动临时 PostgreSQL 和回环区服。用 `--legacy` 指向本机原始工程，`--pg-bin` 指向 PostgreSQL 工具目录。
+
+1. 在原有整包比较版本上指定 `--idle-fanout --observers 29 --before --binary <旧程序> --output old.json`。
+2. 换成 `--idle-fanout --observers 29 --binary <新程序> --output new.json`。两次都用相同的原始资源和工具。
+3. 对照 `standing` 与 `moving` 的实收条数、遥测计数及心跳分位数。每轮 30 人同房，另 1 人在异房。首帧和周期刷新均保留，实际刷新次数随调度变化。移动、转向必须逐份收齐，异房必须始终为零。
+
 [场景组](../../tests/rust_game_regression.py)自动创建临时数据库，使用 `--groups scene` 同时覆盖家具重放、大布局编辑和混合房。单独复跑可在一次性库运行[家园测试](../../tests/rust_native_home.py)，分别加 `--garden-projection`、`--furniture-replay` 和 `--mobile-furniture`。另用[动作与烟花测试](../../tests/rust_action_loops.py)检查同房收包和跨房隔离。
 
 [混合房测试](../../tests/native_mobile_furniture.py)核对公共和私人房间的协议收包、方案与库存。安卓先更新至 [0.2.7 和 r35](https://github.com/YCLiuge/OF_SF_Launcher/blob/Android_Rebuild/INSTALL-LAUNCHER.md#摆放减速环)。普通模式即可从原生装饰页放下、搬起和回收。小米平板在隔离服访问 9 个环的家园，7 环重叠时移速仍为 4.5 → 2.25 → 4.5。其他机型如有闪退，记录发生在进房、手持还是触发时。

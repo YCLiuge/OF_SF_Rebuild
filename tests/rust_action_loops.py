@@ -20,6 +20,22 @@ from rust_paired_actions import (ROOT, Player, database, fixture, native_process
                                  percentiles, test_ports)
 
 
+def wait_for_disconnects(admin, token):
+    # After closing our sockets, wait for the realm to consume EOF. Otherwise
+    # host exit may start a two-minute player warning inside the temporary
+    # worker while the test fixture is already trying to drop its database.
+    deadline = perf_counter() + 10
+    while True:
+        status, data = request(admin, "GET", "/admin/v1/operations/realm.telemetry", token)
+        assert status == 200, status
+        result = data["result"]
+        if not result["network"]["game_connections"] and not result["counts"]["online"]:
+            return
+        if perf_counter() >= deadline:
+            raise TimeoutError("Disposable realm did not release test connections")
+        sleep(.1)
+
+
 def loop_test(players, before):
     actor, *observers, outside = players
     pb = actor.wire.pb
@@ -216,6 +232,8 @@ def exercise(args):
              "FireworksStartNotice", "LifeSkillLevelUpNotice")
     wire = SimpleNamespace(ids=MsgId, pb=pb, encode=encode, receive=receive_buffered,
                            notices={getattr(MsgId, n): n for n in names})
+    if args.idle_fanout:
+        wire.notices[MsgId.PlayerSceneSyncDataNotice] = "PlayerSceneSyncDataNotice"
     with ExitStack() as stack:
         stack.enter_context(isolated_postgres(args.pg_bin.resolve()))
         realm, query = stack.enter_context(database())
@@ -234,6 +252,7 @@ def exercise(args):
                      VALUES (1000001,3,34300,0,1,2),
                             (1000002,3,34300,0,1,4102444800)""")
         players = []
+        stack.callback(wait_for_disconnects, admin, token)
         for ticket in tickets.read_text().splitlines():
             sock, _, uid = login(game, ticket)
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
@@ -241,6 +260,9 @@ def exercise(args):
             p = Player(sock, uid, wire, stack)
             players.append(p)
             p.move_room(2 if len(players) == args.observers + 2 else 1)
+        if args.idle_fanout:
+            from rust_idle_fanout import compare_recorders
+            return compare_recorders(players, admin, token, args)
         if args.study_test:
             from rust_action_latency import check_study
             return check_study(players, query)
@@ -287,8 +309,14 @@ if __name__ == "__main__":
     parser.add_argument("--diagnose", action="store_true",
                         help="Compare idle/action ping tails, staggered senders and server delay counters")
     parser.add_argument("--idle-first", action="store_true", help="Diagnose the cold start without sending actions")
+    parser.add_argument("--idle-fanout", action="store_true",
+                        help="Count timed poses, self echoes and real movement on the wire (--before for the old build)")
     parser.add_argument("--study-test", action="store_true", help="Check that only due lessons run a transaction on first ping")
     parser.add_argument("--before", action="store_true")
     parser.add_argument("--unpaced-selection", action="store_true",
                         help="Check a pre-pacing build for repeated emoji and music announcements")
-    exercise(parser.parse_args())
+    options = parser.parse_args()
+    if options.idle_fanout and (options.study_test or options.diagnose or options.idle_first or
+                                options.unpaced_selection or not 1 <= options.observers <= 63):
+        parser.error("--idle-fanout runs alone with 1 to 63 same-room observers")
+    exercise(options)
