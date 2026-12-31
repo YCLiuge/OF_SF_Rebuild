@@ -21,7 +21,7 @@ pub struct Start {
     pub site: String,
 }
 
-/// No addresses cross this boundary. Node names are untrusted display data.
+/// v2 does not bind node names to public addresses.
 #[derive(Debug, PartialEq, Eq, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Node {
@@ -151,6 +151,8 @@ pub enum Up {
     DatagramIssue(DatagramIssue),
     Ready(String),
     Nodes(Vec<Node>),
+    /// Untrusted, unassociated public addresses. Never used for dialing.
+    Suggestions(Vec<Address>),
     Refresh,
     Frame {
         items: Vec<Item>,

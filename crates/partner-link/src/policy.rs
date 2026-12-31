@@ -11,6 +11,7 @@ pub const MAX_ROOM_CHANNEL: u32 = 99_999;
 pub(crate) const MAX_WORLD_CHANNEL: u32 = 9_999;
 const ROOM_SHIFT: u32 = 20;
 pub const MAX_PARTNERS: usize = 8;
+pub const MAX_SUGGESTIONS: usize = 32;
 pub const MAX_PAIRS: usize = 32;
 pub const MAX_VISITORS: usize = 256;
 pub const MAX_IDS: usize = 1024;
@@ -76,6 +77,23 @@ impl Address {
     pub fn socket(&self) -> SocketAddrV4 {
         SocketAddrV4::new(self.ip, self.port)
     }
+    /// Untrusted v2 discovery and web enrollment are restricted to literal
+    /// public IPv4. File-only private test routes retain their old policy.
+    pub fn public_partner(&self) -> bool {
+        let [a, b, c, _] = self.ip.octets();
+        self.valid()
+            && !self.ip.is_private()
+            && !self.ip.is_documentation()
+            && !matches!(
+                (a, b, c),
+                (192, 0, 0)
+                    | (192, 31, 196)
+                    | (192, 52, 193)
+                    | (192, 88, 99)
+                    | (192, 175, 48)
+                    | (198, 18..=19, _)
+            )
+    }
     fn valid(&self) -> bool {
         let [a, b, _, _] = self.ip.octets();
         self.port >= 1024
@@ -87,7 +105,7 @@ impl Address {
     }
 }
 
-/// Loaded by the operator from a private file. A web request cannot create destinations.
+/// A pinned operator route or an explicit owner-approved public route.
 #[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Endpoint {

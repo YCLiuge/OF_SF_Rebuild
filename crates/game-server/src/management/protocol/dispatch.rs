@@ -43,7 +43,7 @@ async fn read(
         Read::Photos => admin::photos::list(db, v).await,
         Read::Rewards => admin::directory::rewards(v),
         Read::Deck => Ok(manager.deck.view()),
-        Read::Partners => Ok(manager.partners().view()),
+        Read::Partners => Ok(manager.partners().view(user.root)),
         Read::Sakura => admin::sakura::read().await,
     }
 }

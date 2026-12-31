@@ -9,7 +9,7 @@
 | 要做什么 | 先读 | 实现与验收 |
 | --- | --- | --- |
 | 管理 PC 枪战好友赛 | [训练甲板](tests/manager-deck.md) | 广场信标、房间容量、停止招募、权限与回归 |
-| 配置跨服互见和文字聊天 | [跨服互通](PARTNER_LINKS.md) | 默认关闭。按合作服批量配置地图线路、附近文字和世界频道，支持紧急断开 |
+| 配置跨服互见和文字聊天 | [跨服互通](PARTNER_LINKS.md) | 核心管理员可直接登记公网入口或从已发现节点添加。按服配置地图线路、附近文字和世界频道，支持紧急断开 |
 | 停服维护、重新开服 | [管理台操作](crates/game-server/MANAGER-LIFECYCLE.md) · [验收步骤](tests/manager-lifecycle-checks.md) | 用「安全停服」保留管理页，再点「开服」。宿主完整退出后需在主机启动 |
 | 注册突增、未填资料新号反复启动 | [注册限额](REGISTRATION_LIMITS.md) · [新号启动限额](FRESH_LAUNCH_LIMIT.md) | 分开查看每分钟与每小时计数、拒绝数及重启时间 |
 | 回收已删除账号的展示 UID | [人工复核与投放](tests/recovered-labels.md) · [分配代码](crates/game-server/src/accounts/recovered.rs) | 只给新号分配经审核的空号。旧号不变，存档和联机编号继续递增 |

@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS of_native_partner_plan (
     changed_at timestamptz
 );
 INSERT INTO of_native_partner_plan(singleton) VALUES(true) ON CONFLICT DO NOTHING;
+ALTER TABLE of_native_partner_plan ADD COLUMN IF NOT EXISTS extra_routes text NOT NULL DEFAULT '[]';
 CREATE TABLE IF NOT EXISTS of_native_management_audit (
     seq bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(),
     actor text NOT NULL, operation text NOT NULL, uid bigint, outcome text NOT NULL, detail text NOT NULL

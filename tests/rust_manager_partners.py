@@ -4,7 +4,9 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from copy import deepcopy
 import json
+from ipaddress import IPv4Address
 import os
+import secrets
 from pathlib import Path
 from subprocess import Popen
 from tempfile import TemporaryDirectory
@@ -14,6 +16,7 @@ from websocket import WebSocketTimeoutException
 
 from rust_manager_sakura import Realm
 from rust_manager_mod_browser import ROOT, isolated_postgres, edge_page, wait
+from rust_scene_federation import database, native_process, test_ports
 
 VIEW, MANAGE = 'partners.view', 'partners.manage'
 READ, EDIT = 'operations/' + VIEW, 'operations/' + MANAGE
@@ -125,6 +128,75 @@ def permissions(a):
     print('PASS scopes, owner delegation, foreign targets, mesh, ignore rules, legacy plaza, stage, mapping limits, concurrent edits, cutoff and audit',flush=True)
 
 
+def register_body(report,ip="9.9.9.9",port=12345,prefix="North",label="测试三"):
+    plan=deepcopy(report["plan"])
+    assert not plan["enabled"]
+    address=dict(ip=ip,port=port)
+    key=f"web_{int(IPv4Address(ip)):08x}_{port}"
+    row=deepcopy(plan["partners"][0])
+    row.update(id=key,address=address,label=label,protocol="link_v2",enabled=False)
+    plan["partners"].append(row)
+    return dict(action="save",confirm=True,revision=report["revision"],plan=plan,
+                directory=dict(add=[dict(address=address,prefix=prefix)],remove=[]))
+
+
+def directory_lifecycle(args):
+    """Use two boots of the same isolated databases. Never select the master switch."""
+    with ExitStack() as stack:
+        game_db,query=stack.enter_context(database())
+        manager_db,_=stack.enter_context(database())
+        a=Realm.__new__(Realm)
+        a.password=secrets.token_urlsafe(24)
+        http,game,a.port=test_ports(3)
+        env=dict(os.environ,OFSF_DATABASE_URL=game_db,OFSF_OPERATOR_DATABASE_URL=manager_db,
+                 OF_ADMIN_PORT=str(a.port),OF_ADMIN_TOKEN=secrets.token_urlsafe(32),
+                 OFSF_ADMIN_INITIAL_PASSWORD=a.password)
+        def boot():
+            return native_process(args.binary,args.resources,env,http,game)
+        with boot():
+            a.root=a.login("root")
+            a.create(a.root,"direct-editor",[VIEW,MANAGE])
+            editor=a.login("direct-editor")
+            old=a.call(a.root,READ)
+            assert old["can_register"] and old["base_count"]==2 and not a.call(editor,READ)["can_register"]
+            cmd=register_body(old)
+            a.call(editor,EDIT,cmd,403)
+            a.call(a.root,EDIT,dict(cmd,confirm=False),400,'partner_confirm')
+            a.call(a.root,EDIT,dict(cmd,directory=dict(add=[],remove=['pair1'])),400,'partner_protected')
+            a.call(a.root,EDIT,register_body(old,ip="192.0.2.3",port=11000),400,'partner_duplicate')
+            a.call(a.root,EDIT,register_body(old,prefix="Example"),400,'partner_duplicate')
+            for value in ("127.0.0.1","192.168.3.5","169.254.169.254","10.0.0.1","224.1.2.3"):
+                a.call(a.root,EDIT,register_body(old,ip=value),400,'partner_public')
+            for value in ("spoof&tag","  untrimmed","x"*65):
+                a.call(a.root,EDIT,register_body(old,prefix=value),400,'partner_public')
+            invalid=deepcopy(cmd)
+            invalid["plan"]["partners"][-1]["address"]=dict(ip="9.9.9.8",port=12345)
+            a.call(a.root,EDIT,invalid,400,'partner_registry')
+            assert a.call(a.root,READ)["revision"]==old["revision"]
+            cmd["plan"]["partners"][-1]["enabled"]=True
+            saved=a.call(a.root,EDIT,cmd)
+            a.call(a.root,EDIT,cmd,409,"partner_revision")
+            assert saved["plan"]==cmd["plan"] and saved["plan"]["partners"][:2]==old["plan"]["partners"]
+            assert saved["registry"][:2]==old["registry"] and saved["registry"][-1]["prefix"]=="North"
+            assert all(s["state"]=="off" for s in saved["status"]) and len(saved["status"])==3
+            assert len(query("SELECT detail FROM of_native_management_audit WHERE operation='partners.manage' AND outcome='ok'"))==1
+        with boot():
+            a.root=a.login("root")
+            loaded=a.call(a.root,READ)
+            assert not loaded["review"] and not loaded["plan"]["enabled"]
+            assert all(loaded[field]==saved[field] for field in ("registry","plan","revision"))
+            drop=dict(action="save",confirm=True,revision=loaded["revision"],plan=old["plan"],
+                      directory=dict(add=[],remove=[loaded["registry"][-1]["id"]]))
+            a.call(a.root,EDIT,drop,400,"partner_protected")
+            loaded["plan"]["partners"][-1]["enabled"]=False
+            changed=a.call(a.login('direct-editor'),EDIT,dict(action="save",confirm=False,
+                           revision=loaded["revision"],plan=loaded["plan"]))
+            final=a.call(a.root,EDIT,dict(drop,revision=changed["revision"]))
+            assert final["registry"]==old["registry"] and final["plan"]==old["plan"]
+            assert query("SELECT extra_routes FROM of_native_partner_plan WHERE singleton")==["[]"]
+    print("PASS owner-only enrollment, endpoint safety, prefix, stale writes, two boots, protected removal and audit",flush=True)
+
+
 def offline_nodes(page):
     # Only decorate reads from the local test Manager. Block activation even if the
     # browser stops honouring the cancelled confirmation in a future change.
@@ -147,6 +219,7 @@ def offline_nodes(page):
             const body=await response.json();
             Object.assign(body.result.status[0],{nodes:[pairProbe.nodes[0]],standby:true});
             Object.assign(body.result.status[1],{nodes:pairProbe.nodes,relayed:3,relay_chat:21});
+            if(body.result.can_register)body.result.status[1].suggestions=[{ip:'9.9.9.9',port:12000}];
             if(pairProbe.fault){
                 const {state,fault}=pairProbe.fault;
                 Object.assign(body.result.status[1],{
@@ -345,6 +418,64 @@ def batch_controls(page,stage,limit):
     assert rows('rooms')==[[n,n,'send'] for n in range(1,4)]+[[8,18,'send']]
 
 
+def root_directory(a,page):
+    js=page.js
+    start=a.call(a.root,READ)
+    def set_value(selector,value,event="input"):
+        js("((el)=>{el.value="+json.dumps(value)+";el.dispatchEvent(new Event('"+event+"',{bubbles:true}))})(document.querySelector("+json.dumps(selector)+"))")
+    def finish():
+        page.click('.pair-register .panel-foot .solid-btn')
+        wait(lambda:js("!document.querySelector('.pair-register')"))
+    def count(n):
+        wait(lambda:js(f"document.querySelectorAll('.pair-choice').length==={n}"))
+    page.click('[data-partner-index="1"]')
+    js("document.querySelector('.pair-nodes').scrollIntoView({block:'center'})")
+    page.screenshot("directory-nodes")
+    page.click('.pair-node:nth-child(2) .pair-promote')
+    assert js("document.querySelector('.pair-new-prefix').readOnly && document.querySelector('.pair-new-prefix').value==='North' && !document.querySelector('.pair-new-address').value")
+    assert js("document.querySelector('.pair-register .solid-btn').disabled")
+    set_value('.pair-new-suggestions','9.9.9.9:12000','change')
+    assert js("document.querySelector('.pair-new-address').value==='9.9.9.9:12000'")
+    page.screenshot("directory-enroll")
+    finish()
+    count(3)
+    assert js("document.querySelector('.pair-choice[aria-pressed=true]').innerText.includes('未保存')")
+    page.click('.pair-add')
+    for text in ("127.0.0.1:12000","10.0.0.1:12000","9.9.9.9:12000","9.9.9.8:65536","9.9.9.8:12000/tcp"):
+        set_value('.pair-new-address',text)
+        assert js("document.querySelector('.pair-register .solid-btn').disabled")
+    set_value('.pair-new-address',' 9.9.9.8：12000 / UDP ')
+    set_value('.pair-new-label','手动登记')
+    assert js("!document.querySelector('.pair-register .solid-btn').disabled")
+    for width in [320,390,768,1280]:
+        page.viewport(width,824)
+        page.fits("directory dialog "+str(width))
+        assert js("document.querySelector('.pair-register .panel-body').scrollWidth<=document.querySelector('.pair-register .panel-body').clientWidth+1")
+        if width==390:page.screenshot("directory-mobile")
+    page.viewport(1440,930)
+    finish()
+    count(4)
+    page.click('.pair-remove')
+    count(3)
+    js("window.confirm=(text)=>{window.promptSeen=text;return false}")
+    page.click('.pair-actions .solid-btn')
+    assert js("window.promptSeen.includes('9.9.9.9:12000') && window.promptSeen.includes('North')")
+    assert a.call(a.root,READ)["revision"]==start["revision"]
+    js("window.confirm=()=>true")
+    page.click('.pair-actions .solid-btn')
+    wait(lambda:js("document.querySelector('.pair-actions .solid-btn').disabled && document.querySelector('.pair-message').textContent.includes('范围已保存')"))
+    committed=a.call(a.root,READ)
+    assert not committed['plan']['enabled'] and committed['registry'][2]['prefix']=='North'
+    assert not committed['plan']['partners'][2]['enabled']
+    page.click('.pair-remove')
+    page.click('.pair-actions .solid-btn')
+    wait(lambda:js("document.querySelector('.pair-message').textContent.includes('范围已保存')"))
+    count(2)
+    assert a.call(a.root,READ)['plan']==start['plan']
+    assert js("pairProbe.activations===0")
+    print("PASS browser owner promotion, address picker, duplicate and reserved IP checks, small screens, cancel, save and removal",flush=True)
+
+
 def browser(a,page):
     js=page.js
     def login(name):
@@ -358,6 +489,10 @@ def browser(a,page):
         wait(lambda:js("document.querySelectorAll('.pair-choice').length===2"))
     offline_nodes(page)
     page.viewport(1440,900)
+    login('root')
+    root_directory(a,page)
+    page.click('#logout')
+    wait(lambda:js("document.getElementById('workspace').hidden"))
     login('readers')
     assert js("document.querySelector('.pair-editor').disabled && !document.querySelector('.pair-actions')")
     assert js("""document.querySelector('.pair-network .pair-toggle input').disabled &&
@@ -368,6 +503,7 @@ def browser(a,page):
     page.click('#logout')
     wait(lambda:js("document.getElementById('workspace').hidden"))
     login('editor')
+    assert js("!document.querySelector('.pair-add,.pair-promote,.pair-remove')")
     assert js("document.querySelector('.pair-editor .panel-head input').disabled")
     assert js("!document.querySelector('.pair-summary input').checked")
     js("document.documentElement.dataset.palette='azure'")
@@ -440,6 +576,7 @@ def main(args):
         path=temp/'routes.json'
         path.write_text(json.dumps(fixtures()),encoding='utf8')
         with patch.dict(os.environ,{'OFSF_PARTNER_ROUTES':str(path)}):
+            directory_lifecycle(args)
             a=Realm(stack,args,temp/'realm',21500)
         permissions(a)
         if not args.api_only:

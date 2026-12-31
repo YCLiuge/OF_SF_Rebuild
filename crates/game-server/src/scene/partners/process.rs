@@ -116,6 +116,7 @@ pub(super) async fn supervise(
         state.visitors = 0;
         state.local = 0;
         state.nodes.clear();
+        state.suggestions.clear();
         state.standby = false;
         state.relayed = 0;
         if was_online && failed_at - state.since > 60_000 {
@@ -223,7 +224,11 @@ async fn connect(
     };
     let (tx, mut rx) = mpsc::channel(16);
     let _reader = Reader(tokio::spawn(listen(r, tx)));
-    let plan = c.snapshot().plan;
+    let current = c.snapshot();
+    let plan = current.plan;
+    if !plan.enabled || plan.partners.get(slot.index) != Some(settings) {
+        return Fault::Suppressed;
+    }
     let multi = plan.mesh && plan.partners.iter().filter(|p| p.enabled).count() > 1;
     if multi {
         p.enable_transit();
@@ -233,7 +238,7 @@ async fn connect(
         ignored: plan.ignored.clone(),
         site: c.site.clone(),
         target: settings.address.clone(),
-        expected_prefix: c.registry[slot.index].prefix.clone(),
+        expected_prefix: current.registry[slot.index].prefix.clone(),
         rooms: settings
             .rooms
             .iter()
@@ -267,7 +272,7 @@ async fn connect(
                         let current=c.current.read().unwrap_or_else(|e|e.into_inner());
                         if !current.plan.enabled || current.plan.mesh!=plan.mesh || current.plan.ignored!=plan.ignored
                             || current.plan.partners.get(slot.index)!=Some(settings)
-                            || current.plan.validate(&c.registry,scene_limits,world_limits).is_err(){
+                            || current.plan.validate(&current.registry,scene_limits,world_limits).is_err(){
                             return Err(Fault::Suppressed)
                         }
                         current.revision
@@ -313,6 +318,11 @@ async fn connect(
                                 c.board.lock().unwrap_or_else(|e|e.into_inner()).update(slot.index,&nodes);
                             }
                             state.nodes=nodes;
+                        }
+                        Up::Suggestions(addrs) if chat.is_some() && plan.mesh
+                            && addrs.len() <= policy::MAX_SUGGESTIONS
+                            && addrs.iter().all(|a|a.public_partner() && a != &settings.address)=>{
+                            state.suggestions=addrs;
                         }
                         Up::Refresh if chat.is_some()=>p.refresh(),
                         Up::Frame{items,filtered,id_drops}=>{

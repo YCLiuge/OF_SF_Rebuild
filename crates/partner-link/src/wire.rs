@@ -30,6 +30,14 @@ pub(super) struct Packet {
 }
 
 #[derive(Clone, PartialEq, prost::Message)]
+pub(super) struct ServerAddr {
+    #[prost(string, tag = "1")]
+    pub host: String,
+    #[prost(uint32, tag = "2")]
+    pub port: u32,
+}
+
+#[derive(Clone, PartialEq, prost::Message)]
 pub(super) struct Link {
     #[prost(string, tag = "1")]
     pub id: String,

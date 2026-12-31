@@ -211,13 +211,13 @@ fn committed_only_no_dm_or_cross_instance_leaks() {
     let (a, _rx) = ui(&s, 1_000_001, 1);
     let cfg = settings();
     let c = Arc::new(Control {
-        registry: vec![],
+        base_count: 0,
         site: String::from("test"),
         board: Default::default(),
-        digest: String::new(),
         update: Default::default(),
         slots: vec![],
         current: RwLock::new(Config {
+            registry: vec![],
             plan: Plan {
                 enabled: true,
                 partners: vec![cfg.clone()],

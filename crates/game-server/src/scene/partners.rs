@@ -46,6 +46,7 @@ pub(super) struct Chat {
 }
 #[derive(Clone)]
 pub(crate) struct Config {
+    pub registry: Vec<Endpoint>,
     pub plan: Plan,
     pub revision: i64,
     pub changed_by: String,
@@ -53,8 +54,7 @@ pub(crate) struct Config {
     pub review: bool,
 }
 pub(crate) struct Control {
-    pub registry: Vec<Endpoint>,
-    pub digest: String,
+    pub base_count: usize,
     pub update: tokio::sync::Mutex<()>,
     current: RwLock<Config>,
     slots: Vec<Arc<Slot>>,
@@ -95,6 +95,8 @@ struct Status {
     id_drops: [u64; 2],
     pressure: u64,
     nodes: Vec<Node>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    suggestions: Vec<policy::Address>,
     standby: bool,
     relayed: usize,
     relay_chat: u64,
@@ -136,9 +138,9 @@ impl Hub {
     pub(crate) fn controller(&self) -> Option<Arc<Control>> {
         self.live.get().cloned()
     }
-    pub(crate) fn view(&self) -> Value {
+    pub(crate) fn view(&self, owner: bool) -> Value {
         if let Some(c) = self.live.get() {
-            c.view()
+            c.view(owner)
         } else {
             json!({"available":false,"reason":self.failure.get().copied().unwrap_or("missing")})
         }
@@ -212,17 +214,38 @@ impl Control {
     }
     pub(crate) fn apply(&self, next: Config) {
         let mut state = self.current.write().unwrap_or_else(|e| e.into_inner());
-        let reconfigure = (state.plan.mesh || next.plan.mesh) && state.plan != next.plan
+        // Adding a disabled partner must not drop healthy sessions or visitors.
+        // A change of slot index matters because each owns a visitor ID range.
+        let changed_links = state.plan.enabled != next.plan.enabled
+            || state.plan.mesh != next.plan.mesh
+            || !state
+                .plan
+                .partners
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| p.enabled)
+                .eq(next
+                    .plan
+                    .partners
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, p)| p.enabled));
+        let reconfigure = (state.plan.mesh || next.plan.mesh) && changed_links
             || state.plan.ignored != next.plan.ignored;
         if reconfigure {
             *self.board.lock().unwrap_or_else(|e| e.into_inner()) = mesh::Board::default();
         }
-        for (slot, p) in self.slots.iter().zip(&next.plan.partners) {
-            let wanted = (next.plan.enabled && p.enabled).then(|| p.clone());
+        for slot in &self.slots {
+            let p = next.plan.partners.get(slot.index);
+            let wanted = p.filter(|p| next.plan.enabled && p.enabled).cloned();
+            if state.registry.get(slot.index) != next.registry.get(slot.index) {
+                slot.set(Status::new("off"));
+            }
             // Unchanged neighbours stay connected. An explicit save can rearm
             // a stopped link after its topology was corrected.
             let restart = reconfigure
-                || slot.status.read().unwrap_or_else(|e| e.into_inner()).state == "blocked";
+                || (state.registry == next.registry
+                    && slot.status.read().unwrap_or_else(|e| e.into_inner()).state == "blocked");
             slot.desired.send_if_modified(|prior| {
                 if *prior == wanted && !restart {
                     return false;
@@ -233,20 +256,27 @@ impl Control {
         }
         *state = next;
     }
-    pub(crate) fn view(&self) -> Value {
+    pub(crate) fn view(&self, owner: bool) -> Value {
         let s = self.current.read().unwrap_or_else(|e| e.into_inner());
         let (scene, world) = bounds();
         let statuses: Vec<_> = self
             .slots
             .iter()
+            .take(s.registry.len())
             .map(|slot| {
-                slot.status
+                let mut status = slot
+                    .status
                     .read()
                     .unwrap_or_else(|e| e.into_inner())
-                    .clone()
+                    .clone();
+                if !owner {
+                    status.suggestions.clear();
+                }
+                status
             })
             .collect();
-        json!({"available":true,"registry":self.registry,"revision":s.revision,"plan":s.plan,
+        json!({"available":true,"registry":s.registry,"revision":s.revision,"plan":s.plan,
+        "base_count":self.base_count,"max_partners":policy::MAX_PARTNERS,"can_register":owner,
         "changed_by":s.changed_by,"changed_at":s.changed_at,"review":s.review,
         "scene":[scene.0,scene.1.min(policy::MAX_ROOM_CHANNEL)],"world":world,"status":statuses,
         "max_pairs":policy::MAX_PAIRS,"maps":[
@@ -257,6 +287,25 @@ impl Control {
             {"id":1003,"label":"星愿学园"}
         ]})
     }
+}
+
+pub(crate) fn registry_digest(registry: &[Endpoint]) -> Result<String, &'static str> {
+    Ok(format!(
+        "{:x}",
+        Sha256::digest(serde_json::to_vec(registry).map_err(|_| "invalid")?)
+    ))
+}
+
+pub(crate) fn web_id(address: &policy::Address) -> String {
+    format!("web_{:08x}_{}", u32::from(address.ip), address.port)
+}
+
+pub(crate) fn valid_extra(route: &Endpoint) -> bool {
+    matches!(route.addresses.as_slice(), [address] if address.public_partner() && route.id == web_id(address))
+        && route.protocol == policy::Protocol::LinkV2
+        && (route.prefix.is_empty()
+            || (policy::valid_origin(&route.prefix)
+                && policy::server_name(&route.prefix) == route.prefix))
 }
 
 async fn load(rt: &Runtime) -> Result<Control, &'static str> {
@@ -276,7 +325,7 @@ async fn load(rt: &Runtime) -> Result<Control, &'static str> {
         return Err("invalid");
     }
     let bytes = tokio::fs::read(&path).await.map_err(|_| "invalid")?;
-    let registry: Vec<Endpoint> = serde_json::from_slice(&bytes).map_err(|_| "invalid")?;
+    let mut registry: Vec<Endpoint> = serde_json::from_slice(&bytes).map_err(|_| "invalid")?;
     if !policy::validate_registry(&registry) {
         return Err("invalid");
     }
@@ -286,8 +335,8 @@ async fn load(rt: &Runtime) -> Result<Control, &'static str> {
     {
         return Err("identity");
     }
-    let (revision,raw,saved,changed_by,changed_at,overlap):(i64,String,String,String,i64,bool)=sqlx::query_as(
-        "SELECT revision,plan,registry,changed_by,coalesce((extract(epoch from changed_at)*1000)::bigint,0),
+    let (revision,raw,saved,extra,changed_by,changed_at,overlap):(i64,String,String,String,String,i64,bool)=sqlx::query_as(
+        "SELECT revision,plan,registry,extra_routes,changed_by,coalesce((extract(epoch from changed_at)*1000)::bigint,0),
          EXISTS(SELECT FROM of_native_players WHERE coalesce(wire_id,uid) BETWEEN 800000 AND 999999
                 OR uid BETWEEN 800000 AND 999999 OR public_label BETWEEN 800000 AND 999999)
          FROM of_native_partner_plan WHERE singleton")
@@ -295,10 +344,16 @@ async fn load(rt: &Runtime) -> Result<Control, &'static str> {
     if overlap {
         return Err("identity");
     }
-    let digest = format!(
-        "{:x}",
-        Sha256::digest(serde_json::to_vec(&registry).map_err(|_| "invalid")?)
-    );
+    let base_count = registry.len();
+    let added: Vec<Endpoint> = serde_json::from_str(&extra).map_err(|_| "invalid")?;
+    if !added.iter().all(valid_extra) {
+        return Err("invalid");
+    }
+    registry.extend(added);
+    if !policy::validate_registry(&registry) {
+        return Err("invalid");
+    }
+    let digest = registry_digest(&registry)?;
     let (scene, world) = bounds();
     let mut plan = Plan::closed(&registry);
     let mut review = revision != 0;
@@ -311,7 +366,8 @@ async fn load(rt: &Runtime) -> Result<Control, &'static str> {
             }
         }
     }
-    let slots = (0..registry.len())
+    // Empty slots wait on a watch channel. Only selected routes start a worker.
+    let slots = (0..policy::MAX_PARTNERS)
         .map(|index| {
             Arc::new(Slot {
                 index,
@@ -322,14 +378,14 @@ async fn load(rt: &Runtime) -> Result<Control, &'static str> {
         .collect();
     Ok(Control {
         current: RwLock::new(Config {
+            registry,
             revision,
             plan,
             review,
             changed_at,
             changed_by,
         }),
-        registry,
-        digest,
+        base_count,
         slots,
         chat: broadcast::channel(128).0,
         site: format!("{:016x}", rand::random::<u64>()),

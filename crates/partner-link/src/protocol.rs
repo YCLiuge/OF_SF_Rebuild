@@ -163,6 +163,10 @@ pub(super) struct Bridge {
     beat: u64,
     pub last_beat: Option<u64>,
     last_refresh: Option<u64>,
+    // The reference peer sends SERVERS before its first heartbeat. Hold only
+    // bounded public suggestions and publish them only after verifying the link.
+    pending_suggestions: Vec<crate::policy::Address>,
+    last_suggestions: Option<u64>,
     sent_version: u64,
     seen: Seen,
     directory: HashMap<u32, Entry>,
@@ -198,6 +202,8 @@ impl Bridge {
             next_id: 1,
             next_report: 0,
             next_sync: 0,
+            pending_suggestions: Vec::new(),
+            last_suggestions: None,
             needs_sync: false,
             start,
             // Use the same positive 31-bit conversation range as the reference peer.
@@ -442,6 +448,49 @@ impl Bridge {
         }
     }
 
+    fn suggestions(&mut self, m: &Link, now: u64, events: &mut Vec<Up>) {
+        use crate::policy::{Address, MAX_SUGGESTIONS};
+        if !self.start.mesh
+            || m.origin != self.remote
+            || m.addrs.is_empty()
+            || self
+                .last_suggestions
+                .is_some_and(|t| now.saturating_sub(t) < 5000)
+            || self
+                .start
+                .ignored
+                .iter()
+                .any(|n| n.to_lowercase() == server_name(&self.remote).to_lowercase())
+        {
+            return;
+        }
+        self.last_suggestions = Some(now);
+        let mut list = Vec::new();
+        for raw in m.addrs.iter().take(MAX_SUGGESTIONS * 4) {
+            if raw.len() > 32 {
+                continue;
+            }
+            let Ok(hint) = ServerAddr::decode(raw.as_slice()) else {
+                continue;
+            };
+            let (Ok(ip), Ok(port)) = (hint.host.parse(), u16::try_from(hint.port)) else {
+                continue;
+            };
+            let addr = Address { ip, port };
+            if addr.public_partner() && addr != self.start.target && !list.contains(&addr) {
+                list.push(addr);
+                if list.len() == MAX_SUGGESTIONS {
+                    break;
+                }
+            }
+        }
+        if self.last_beat.is_none() {
+            self.pending_suggestions = list;
+        } else if self.graph.permit(&m.origin) {
+            events.push(Up::Suggestions(list));
+        }
+    }
+
     pub fn receive(
         &mut self,
         buf: &[u8],
@@ -485,6 +534,9 @@ impl Bridge {
         if !self.seen.fresh(key) {
             return Ok(());
         }
+        if m.kind == SERVERS {
+            self.suggestions(&m, now, events);
+        }
         let count = out.len();
         match m.kind {
             HEARTBEAT => {
@@ -507,6 +559,11 @@ impl Bridge {
                         self.needs_sync = false; // Ready sends the initial directory request.
                         self.next_sync = now + 1000;
                         events.push(Up::Ready(nickname(server_name(&self.remote))));
+                        if !self.pending_suggestions.is_empty() && self.graph.permit(&self.remote) {
+                            events.push(Up::Suggestions(std::mem::take(
+                                &mut self.pending_suggestions,
+                            )));
+                        }
                     }
                     self.last_beat = Some(now);
                 }

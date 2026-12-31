@@ -1,4 +1,5 @@
 import { h, state, readScope, fmtTime, fmtNum } from '../../api.js';
+import { enrollment, suggestedLabel, validPrefix, directoryChanges, directoryConfirmation } from './directory.js';
 import { flows, limits, address, formatScope, validate, confirmation, serverName, ignoreIssue, maxIgnored,
   roomScene, mapsOf, mapName, maxPairs, scopeRows, previewPairs } from './model.js';
 
@@ -41,7 +42,7 @@ const offline={
   identity:'本服编号范围或集群模式不支持跨服访客，请站长核对。',
   storage:'无法读取已保存的互通设置。'
 };
-const pill=s=>h('span','pair-status '+s.state,labels[s.state]||'状态未知');
+const pill=s=>h('span','pair-status '+s.state,s.state==='draft'?'未保存':labels[s.state]||'状态未知');
 function select(value,options,set,attrs={}) {
   const el=h('select',{onChange:e=>set(e.target.value),...attrs},
     options.map(([k,label])=>h('option',{value:k},label)));
@@ -59,7 +60,10 @@ function toggle(label,checked,onChange,disabled=false) {
 
 export async function renderPartners(host,ctx){
   const canEdit=!!state.operations['partners.manage'],reads=readScope(ctx.signal);
-  let report,activePlan,draft,selected=0,dirty=false,busy=false,stale=false,timer,expanded=false;
+  let report,activePlan,draft,registry,selected=0,dirty=false,busy=false,stale=false,timer,expanded=false;
+  const canRegister=()=>canEdit&&report?.can_register===true;
+  const liveIndex=i=>report.plan.partners.findIndex(old=>old.id===draft.partners[i].id);
+  const statusFor=i=>report.status[liveIndex(i)]??{state:'draft',local:0,visitors:0,sent:0,received:0,filtered:0,pressure:0};
   const selectedMaps=new Map();
   let batchOpen=false;
   const sync=h('span','pair-note');
@@ -90,7 +94,7 @@ export async function renderPartners(host,ctx){
   }
   function update(){
     dirty=!!draft && (!!entry.value || JSON.stringify(report.plan)!==JSON.stringify(draft));
-    const retry=report.status?.some((st,i)=>st.state==='blocked'&&draft?.enabled&&draft.partners[i]?.enabled);
+    const retry=draft?.enabled&&draft.partners.some((p,i)=>p.enabled&&statusFor(i).state==='blocked');
     save.disabled=busy||stale||(!dirty&&!retry);
     reset.disabled=busy||(!dirty&&!stale);
     reset.textContent=stale?'读取最新配置':'撤销更改';
@@ -105,7 +109,14 @@ export async function renderPartners(host,ctx){
       if(!dirty||window.confirm('放弃本页更改并读取最新配置？'))await load(true,true);
       return;
     }
-    entry.value='';issue.hidden=true;draft=structuredClone(report.plan);tell();draw();
+    entry.value='';issue.hidden=true;restoreDraft(report);tell();draw();
+  }
+  function restoreDraft(next){
+    const id=draft?.partners[selected]?.id;
+    registry=next.registry?.slice();
+    draft=structuredClone(next.plan);
+    selected=Math.max(0,draft?.partners.findIndex(p=>p.id===id)??0);
+    selectedMaps.clear();
   }
   function change(set,{redraw=false}={}){
     if(!canEdit||busy)return;
@@ -146,6 +157,80 @@ export async function renderPartners(host,ctx){
             canEdit&&button('移除',()=>change(()=>{names.splice(i,1);issue.hidden=true;},{redraw:true}),
               'ghost-btn sm',{disabled:busy,'aria-label':'移除第 '+(i+1)+' 个忽略服名'})))):note('暂未忽略任何服名。')));
   }
+  function register(nodeName=''){
+    if(!canRegister()||busy||stale||batchOpen||registry.length>=report.max_partners)return;
+    const label=h('input',{class:'pair-new-label',value:suggestedLabel(nodeName,draft.partners),
+      autocomplete:'off',onInput:preview});
+    const dest=h('input',{class:'pair-new-address',type:'text',placeholder:'粘贴 IPv4:端口',autocomplete:'off',
+      maxlength:64,spellcheck:'false',onInput:preview,autofocus:true});
+    const prefix=h('input',{class:'pair-new-prefix',value:nodeName,readOnly:!!nodeName,
+      placeholder:'可选，填对方服名，不含 & 后缀',autocomplete:'off',onInput:preview});
+    const options=new Map();
+    for(const [index,st] of report.status.entries()){
+      for(const a of st.suggestions??[]){
+        const key=address(a);
+        if(registry.some(e=>e.addresses.some(k=>address(k)===key)))continue;
+        if(!options.has(key))options.set(key,key+' · 来自 '+report.plan.partners[index].label);
+      }
+    }
+    const choose=select('',[['','手动填写或选择候选入口'],...options],value=>{
+      dest.value=value;preview();dest.focus();
+    },{class:'pair-new-suggestions'});
+    const summary=h('div',{role:'status',class:'pair-note'});
+    const apply=button('加入草稿',commit,'solid-btn');
+    const enabled=toggle('选用此服',false,preview);
+    const check=enabled.querySelector('input');
+    const title=nodeName?'将节点添加为合作服':'添加合作服';
+    const box=h('dialog',{class:'panel pair-batch pair-register','aria-label':title},
+      h('div','panel-head',h('h2',null,title),note('RemoteLink v2 · UDP')),
+      h('div','panel-body',
+        field('公网入口',dest),
+        options.size>0&&field('其他服通报的地址 · 未核实',choose),
+        note(options.size?'协议没有提供服名和地址的对应关系。请向服主核对地址，列表不会自动选取或发起连接。':
+          '请向服主确认公网 UDP 地址，支持直接粘贴 IP 和端口。'),
+        h('div','pair-fields',field('访客名前缀',label),field('连接时核对的服名',prefix)),
+        nodeName&&note('已锁定所选节点的稳定服名。对端服名不符时，线路会停止协商。'),
+        h('div','pair-new-defaults',enabled,
+          note('预填罗塔花园广场 '+Math.max(1,report.scene[0])+' 线、附近双向文字和世界 '+Math.max(1,report.world[0])+' 频道，对方均为 1。可在草稿中修改。')),
+        summary),
+      h('div','panel-foot',note('点击「保存设置」后生效。'),row(button('取消',()=>box.close(),'ghost-btn'),apply)));
+    function preview(){
+      const result=enrollment({label:label.value,text:dest.value,prefix:prefix.value,enabled:check.checked},
+        report,registry,draft.partners);
+      const bad=!!result.error;
+      apply.disabled=bad||stale;
+      if(choose.value!==dest.value.trim())choose.value='';
+      summary.className=stale||bad&&dest.value?'pair-warning':'pair-note';
+      summary.textContent=stale?'配置已变化，请取消并刷新。':!dest.value?'等待填写公网入口。':result.error||
+        (!check.checked?'仅登记，保存后保持关闭。':draft.enabled?'保存后将连接并按所选范围共享公开信息。':'互通总开关已关闭，保存后暂不连接。');
+      return result;
+    }
+    function commit(){
+      const result=preview();
+      if(result.error||busy||stale||ctx.signal.aborted)return;
+      box.close();
+      change(()=>{
+        registry.push(result.entry);draft.partners.push(result.settings);
+        selected=registry.length-1;expanded=false;
+      },{redraw:true});
+      tell('已加入草稿。核对范围后请保存设置。');
+      body.querySelector('.pair-editor')?.scrollIntoView({block:'nearest'});
+    }
+    const close=()=>box.close();
+    box.addEventListener('close',()=>{ctx.signal.removeEventListener('abort',close);batchOpen=false;box.remove();},{once:true});
+    ctx.signal.addEventListener('abort',close,{once:true});
+    batchOpen=true;preview();document.body.append(box);box.showModal();
+  }
+  function removePartner(){
+    if(!canRegister()||busy||stale||selected<report.base_count)return;
+    const old=report.plan.partners[liveIndex(selected)];
+    if(old?.enabled)return;
+    change(()=>{
+      selectedMaps.delete(registry[selected].id);registry.splice(selected,1);draft.partners.splice(selected,1);
+      selected=Math.min(selected,draft.partners.length-1);expanded=false;
+    },{redraw:true});
+    tell(old?'已从草稿移除。保存前可以撤销。':'已取消本次添加。');
+  }
   function drawNodes(st){
     const list=st.nodes??[], names=new Set(draft.ignored.map(n=>n.toLowerCase()));
     const last=nodes.querySelector('.pair-node-list')?.scrollTop||0;
@@ -156,11 +241,18 @@ export async function renderPartners(host,ctx){
       list.length?h('div','pair-node-list',list.map(node=>{
         const name=serverName(node.origin);
         const listed=names.has(name.toLowerCase());
+        const existing=node.hops===1||registry.some(e=>e.prefix===name||
+          report.status[report.registry.findIndex(r=>r.id===e.id)]?.nodes?.some(v=>v.hops===1&&serverName(v.origin)===name));
         return h('div','pair-node',stack(h('bdi',null,name||'已隐藏的服名'),
           note([fmtNum(node.hops)+' 跳',node.confirmed?'已确认':'待确认',node.ignored&&'已忽略'].filter(Boolean).join(' · '))),
           note('访客 '+fmtNum(node.visitors)+' 人 · 已丢弃 '+fmtNum(node.dropped)+' 条'),
-          canEdit&&!!name&&button(listed?'已在名单':node.ignored?'撤销移除':'忽略',()=>addName(name,false),'ghost-btn sm',
-            {disabled:busy||listed||names.size>=maxIgnored}));
+          canEdit&&!!name&&h('div','pair-node-actions',
+            button(listed?'已在名单':node.ignored?'撤销移除':'忽略',()=>addName(name,false),'ghost-btn sm',
+              {disabled:busy||listed||names.size>=maxIgnored}),
+            canRegister()&&(existing?note('已登记'):validPrefix(name)?
+              button('添加为合作服',()=>register(name),'ghost-btn sm pair-promote',
+                {disabled:busy||stale||listed||registry.length>=report.max_partners,
+                 title:listed?'请先从忽略名单移除':node.confirmed?'核对公网入口后添加':'节点待确认，请先向服主核实'}):note('请手动核实入口'))));
       })):note(!activePlan.enabled?'互通已关闭。':activePlan.mesh?'尚未收到本线路的节点信息。':'多服互通未启用。'));
     if(list.length)nodes.querySelector('.pair-node-list').scrollTop=last;
   }
@@ -279,7 +371,7 @@ export async function renderPartners(host,ctx){
 
   function metrics(){
     if(!report?.available)return;
-    const st=report.status[selected];
+    const st=statusFor(selected);
     const describe=code=>problems[code]||'连接中断。';
     const warnings=st.fault?describe(st.fault):'';
     const last=st.last_failure;
@@ -294,7 +386,7 @@ export async function renderPartners(host,ctx){
       h('div','pair-between',stack(row(h('strong',null,master?'互通已开启':'互通已关闭'),h('span','pair-note',on+' / '+report.status.length+' 已连接')),
         note(master?(activePlan.mesh?'多服互通中。':'仅直连已选合作服。')+'重启主服后需重新开启。':'总开关关闭时不会连接合作服或发送玩家数据。')),
         toggle('互通总开关',draft.enabled,changeFlag(draft,'enabled'),!canEdit||busy)),
-      h('div','pair-stats',field(activePlan.partners[selected].label,pill(st)),
+      h('div','pair-stats',field(activePlan.partners[liveIndex(selected)]?.label??draft.partners[selected].label,pill(st)),
         field('本服角色 / 访客',st.local+' / '+st.visitors),field('已发 / 已收',fmtNum(st.sent)+' / '+fmtNum(st.received)),
         field('范围或规则过滤',fmtNum(st.filtered)),field('拥堵跳过',fmtNum(st.pressure))),
       !!warnings&&h('div','pair-warning',last?when+' · ':'',warnings,next),
@@ -305,7 +397,7 @@ export async function renderPartners(host,ctx){
     disconnect.hidden=!canEdit||!(master||report.status.some(s=>s.state!=='off'));
     disconnect.disabled=busy;
     body.querySelectorAll('[data-partner-index]').forEach(el=>{
-      el.querySelector('.pair-status')?.replaceWith(pill(report.status[Number(el.dataset.partnerIndex)]));
+      el.querySelector('.pair-status')?.replaceWith(pill(statusFor(Number(el.dataset.partnerIndex))));
     });
   }
 
@@ -316,10 +408,14 @@ export async function renderPartners(host,ctx){
       return;
     }
     footer.hidden=!canEdit;drawNetwork();
-    const p=draft.partners[selected],e=report.registry[selected];
-    const rail=h('section','panel pair-rail',h('div','panel-head',h('h2',null,'合作服'),h('span','pair-note',draft.partners.length+' 个')),
+    const p=draft.partners[selected],e=registry[selected],old=report.plan.partners[liveIndex(selected)];
+    const removable=canRegister()&&selected>=report.base_count;
+    const rail=h('section','panel pair-rail',h('div','panel-head',h('h2',null,'合作服'),h('span','pair-note',draft.partners.length+' / '+report.max_partners)),
+      canRegister()&&h('div','pair-add-row',
+        button('＋ 添加合作服',()=>register(),'ghost-btn pair-add',{disabled:busy||stale||registry.length>=report.max_partners}),
+        registry.length>=report.max_partners&&note('名额已满。请先移除不再使用的管理台登记项。')),
       draft.partners.map((item,i)=>button(
-        [h('div','pair-between',h('strong',null,item.label||'未命名'),pill(report.status[i])),
+        [h('div','pair-between',h('strong',null,item.label||'未命名'),pill(statusFor(i))),
           h('code',null,address(item.address)),h('span','pair-note',item.enabled?'已选用 · '+formatScope(item,report):'未选用')],
         ()=>{selected=i;expanded=false;nodes.replaceChildren();draw();body.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});},
         'pair-choice',{'aria-pressed':String(selected===i),dataset:{partnerIndex:String(i)}})),
@@ -341,7 +437,10 @@ export async function renderPartners(host,ctx){
             onChange:()=>{body.querySelector('[aria-pressed=true] strong').textContent=p.label||'未命名';}})),
           field('批准地址',select(address(p.address),choices,value=>change(()=>p.address=structuredClone(e.addresses.find(a=>address(a)===value))),{disabled:choices.length===1})),
           field('连接协议',protocol)),
-        !!e.note&&h('div',e.protocol==='pending_tcp'?'pair-warning':'pair-note',e.note)),
+        !!e.note&&h('div',e.protocol==='pending_tcp'?'pair-warning':'pair-note',e.note),
+        !!e.prefix&&note('连接时核对服名 · '+e.prefix),
+        removable&&h('div','pair-between',note(old?.enabled?'移除前请先取消选用并保存。':'由管理台登记'),
+          button(old?'移除合作服':'取消添加',removePartner,'ghost-btn sm pair-remove',{disabled:stale||!!old?.enabled}))),
       nodes,mapping(p,false),mapping(p,true),details);
     body.replaceChildren(rail,editor);
     metrics();update();
@@ -349,22 +448,20 @@ export async function renderPartners(host,ctx){
   function receive(next,force){
     if(next.available){
       next.plan.mesh??=false;next.plan.ignored??=[];
-      if(force||!dirty||next.status.length===report.status.length)activePlan=next.plan;
+      if(force||!report||(!dirty&&!batchOpen)||next.revision===report.revision)activePlan=next.plan;
     }
     if(force||!report||(!dirty&&!batchOpen)){
       const rebuild=force||!report||next.revision!==report.revision||next.available!==report.available;
       report=next;stale=false;
       if(rebuild) {
         // Keep the draft objects captured by input handlers until the form is rebuilt.
-        entry.value='';issue.hidden=true;draft=structuredClone(next.plan);
-        if(selected>=(draft?.partners.length||0))selected=0;
+        entry.value='';issue.hidden=true;restoreDraft(next);
         if(report.review)tell('批准清单或区服范围有变化。已关闭互通并恢复默认范围，请核对后保存。',true);
         else if(!canEdit)tell('当前为只读。修改设置需要站长授予跨服管理权限。');
         draw();return;
       }
     }else if(!next.available||next.revision!==report.revision){
       stale=true;tell('服务器配置已改变，本页草稿仍保留。请先读取最新配置再修改。',true);
-      if(next.available&&next.status.length===report.status.length){report.status=next.status;metrics();}
       update();return;
     }else report.status=next.status;
     if(report.available){metrics();update();}
@@ -400,9 +497,11 @@ export async function renderPartners(host,ctx){
         expanded=true;draw();tell(error.message,true);notice.scrollIntoView({block:'nearest'});return;
       }
     }
-    const prompt=stop?'立即断开所有合作服并取消选用？未保存的更改将丢弃。本服玩家不会下线。':confirmation(draft,report);
-    if((stop||draft.enabled||report.plan.enabled)&&!window.confirm(prompt))return;
-    const payload=stop?{action:'disconnect'}:{action:'save',plan:draft,revision:report.revision,confirm:draft.enabled};
+    const directory=stop?undefined:directoryChanges(report.registry,registry);
+    const prompt=stop?'立即断开所有合作服并取消选用？未保存的更改将丢弃。本服玩家不会下线。':
+      directoryConfirmation(directory,draft,report)+confirmation(draft,report);
+    if((stop||directory||draft.enabled||report.plan.enabled)&&!window.confirm(prompt))return;
+    const payload=stop?{action:'disconnect'}:{action:'save',plan:draft,revision:report.revision,confirm:!!directory||draft.enabled,directory};
     clearTimeout(timer);reads.cancel();busy=true;refresh.disabled=true;draw();tell('正在应用设置…');
     try{
       const result=await ctx.api('partners.manage',payload,{timeoutMs:12000});

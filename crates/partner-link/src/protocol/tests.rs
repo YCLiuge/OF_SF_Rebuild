@@ -66,6 +66,90 @@ fn online() -> Bridge {
     assert_eq!(b.last_beat, Some(10));
     b
 }
+
+#[test]
+fn public_suggestions_are_not_node_bindings_and_wait_for_the_first_heartbeat() {
+    let mut cfg = start();
+    cfg.mesh = true;
+    let mut b = Bridge::new(cfg);
+    let original = b.start.target.clone();
+    let h = hello(&b);
+    accept(&mut b, h);
+    let hint = |host: &str, port| {
+        ServerAddr {
+            host: host.into(),
+            port,
+        }
+        .encode_to_vec()
+    };
+    let mut msg = remote(&b, SERVERS);
+    msg.addrs = vec![
+        hint("127.0.0.1", 11000),
+        hint("example.com", 11000),
+        hint("8.8.4.4", 65536),
+        hint("8.8.4.4", 999),
+        hint("9.9.9.9", 12000),
+        hint("9.9.9.9", 12000),
+        vec![0xff],
+    ];
+    let mut events = Vec::new();
+    b.receive(&pack(&msg).unwrap(), 5, &mut events, &mut vec![])
+        .unwrap();
+    assert!(events.is_empty());
+    let mut beat = remote(&b, HEARTBEAT);
+    beat.has_state = true;
+    beat.state_version = 1;
+    beat.peer_names = vec![b.me.clone()];
+    b.receive(&pack(&beat).unwrap(), 10, &mut events, &mut vec![])
+        .unwrap();
+    assert!(
+        matches!(&events[..],[Up::Ready(_),Up::Suggestions(v)] if v.len()==1 && v[0].socket().to_string()=="9.9.9.9:12000")
+    );
+    events.clear();
+    msg.id = nonce();
+    msg.origin = "Other".into();
+    b.receive(&pack(&msg).unwrap(), 5010, &mut events, &mut vec![])
+        .unwrap();
+    assert!(events.is_empty());
+    msg.id = nonce();
+    msg.origin = b.remote.clone();
+    msg.addrs = (10001..10101).map(|p| hint("9.9.9.9", p)).collect();
+    b.receive(&pack(&msg).unwrap(), 5011, &mut events, &mut vec![])
+        .unwrap();
+    assert!(
+        matches!(&events[..], [Up::Suggestions(v), Up::Refresh] if v.len()==crate::policy::MAX_SUGGESTIONS)
+    );
+    assert_eq!(b.start.target, original);
+    assert_eq!(b.last_beat, Some(10));
+}
+
+#[test]
+fn web_directory_excludes_non_public_destinations() {
+    let addr = |ip: &str| Address {
+        ip: ip.parse().unwrap(),
+        port: 12000,
+    };
+    for ip in [
+        "0.1.2.3",
+        "10.0.0.1",
+        "100.64.8.1",
+        "127.1.0.1",
+        "169.254.169.254",
+        "172.31.255.255",
+        "192.168.0.1",
+        "192.0.0.8",
+        "192.0.2.1",
+        "192.88.99.1",
+        "198.18.0.5",
+        "198.51.100.1",
+        "203.0.113.1",
+        "224.1.2.3",
+        "255.255.255.255",
+    ] {
+        assert!(!addr(ip).public_partner(), "{ip}");
+    }
+    assert!(addr("9.9.9.9").public_partner());
+}
 fn guest(id: u32) -> Avatar {
     Avatar {
         id,
