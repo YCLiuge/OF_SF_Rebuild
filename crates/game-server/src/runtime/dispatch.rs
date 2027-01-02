@@ -39,31 +39,7 @@ impl Runtime {
         }
         if route == Some(Domain::Scene) && self.scene.handle(peer, &req)? {
             if req.msg_id == 1007 {
-                use crate::network::{Heartbeat, HeartbeatStep};
-                let mut work = Heartbeat::new();
-                self.profiles
-                    .ping_hud(&self.accounts.pool, &self.scene, peer)
-                    .await?;
-                work.mark(HeartbeatStep::Hud);
-                crate::management::fireworks::tick(peer, &self.scene)?;
-                work.mark(HeartbeatStep::Fireworks);
-                if self.scene.location(peer).is_some() {
-                    self.dungeon
-                        .boss_mail(&self.accounts.pool, peer, true)
-                        .await
-                        .map_err(io::Error::other)?;
-                }
-                work.mark(HeartbeatStep::BossMail);
-                crate::management::poll_mail(
-                    &self.accounts.pool,
-                    peer,
-                    crate::management::MailPoll::Heartbeat,
-                )
-                .await?;
-                work.mark(HeartbeatStep::Mail);
-                self.profiles
-                    .after_ping(&self.accounts.pool, &self.scene, peer, &mut work)
-                    .await?;
+                self.after_pong(peer).await?;
             }
             return Ok(());
         }
@@ -80,26 +56,7 @@ impl Runtime {
             return Ok(());
         }
         if req.msg_id == 1005 {
-            self.housing
-                .enter(pool, &self.scene, &self.profiles, peer, req.packet_id)
-                .await
-                .map_err(io::Error::other)?;
-            self.dungeon
-                .boss_mail(pool, peer, true)
-                .await
-                .map_err(io::Error::other)?;
-            crate::management::poll_mail(pool, peer, crate::management::MailPoll::Login).await?;
-            crate::management::update_notice(peer)?;
-            if self.scene.location(peer).is_some_and(|(s, _)| s == 9999) {
-                crate::story::entered_plaza(pool, peer)
-                    .await
-                    .map_err(io::Error::other)?;
-            }
-            return self
-                .chat
-                .sync(&self.scene, peer)
-                .await
-                .map_err(io::Error::other);
+            return self.enter_world(peer, req.packet_id).await;
         }
         if matches!(route, Some(Domain::Life | Domain::Recovery | Domain::Economy)) {
             economy::recovery::refresh_energy(pool, peer).await.map_err(io::Error::other)?;
