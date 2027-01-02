@@ -17,6 +17,10 @@ pub(super) struct History {
 }
 
 impl History {
+    pub(super) fn visit_revision(&self) -> u64 {
+        self.visit
+    }
+
     pub(super) fn audience_revision(&self) -> u64 {
         self.audience
     }

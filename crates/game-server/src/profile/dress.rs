@@ -519,8 +519,8 @@ impl Catalog {
         }
         tx.commit().await?;
         if let Some(value) = resident_change {
-            scene.patch_garden((9999, p.player.uid), &[], |data| {
-                if let Some(actor) = data.placed_characters.iter_mut().find(|r| r.character_id == cid) {
+            scene.patch_residents(p.player.uid, |residents| {
+                if let Some(actor) = residents.iter_mut().find(|r| r.character_id == cid) {
                     actor.outfit_preset = value.outfit_preset;
                 }
             });

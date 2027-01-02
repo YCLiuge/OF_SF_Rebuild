@@ -1,7 +1,11 @@
 //! Ordered enter, leave and update notices for a particular audience.
 use super::*;
 
-pub(super) fn presence_data(uid: u32, kind: i32, actor: Option<pb::ScenePlayer>) -> pb::ServerSceneSyncData {
+pub(super) fn presence_data(
+    uid: u32,
+    kind: i32,
+    actor: Option<pb::ScenePlayer>,
+) -> pb::ServerSceneSyncData {
     pb::ServerSceneSyncData {
         player_id: uid,
         server_data: vec![pb::SceneServerData {
@@ -19,7 +23,12 @@ pub(super) fn presence(uid: u32, kind: i32, actor: Option<pb::ScenePlayer>) -> B
     })
 }
 
-pub(super) fn publish_actor(room: &Room, source: &Peer, kind: i32, exclude_owner: bool) -> io::Result<()> {
+pub(super) fn publish_actor(
+    room: &Room,
+    source: &Peer,
+    kind: i32,
+    exclude_owner: bool,
+) -> io::Result<()> {
     let uid = source.player.uid;
     let actor = &room.members.get(&uid).ok_or_else(gone)?.view;
     room.publish_view(source, kind, exclude_owner, actor)

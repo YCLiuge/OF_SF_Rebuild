@@ -8,6 +8,10 @@ pub(super) struct PublicRoster {
     sessions: Arc<Vec<(u32, u64)>>,
     visible: Vec<u64>,
     remote: Option<Arc<federation::RemoteView>>,
+    furniture_revision: Option<Arc<()>>,
+    // Captured on public departure only. A full snapshot during the round
+    // already contains any edits still waiting for their observer notices.
+    furniture_notices: Option<u64>,
 }
 impl PublicRoster {
     pub(super) fn capture(room: &mut Room, uid: u32) -> Box<Self> {
@@ -34,7 +38,27 @@ impl PublicRoster {
             sessions,
             visible,
             remote: room.remote.clone(),
+            furniture_revision: Some(room.furniture_revision.clone()),
+            furniture_notices: Some(room.furniture_notices),
         })
+    }
+
+    // A 1016 received inside a round replaces the old channel's layout and
+    // clears its public roster. Only changes after this snapshot need repair.
+    pub(super) fn after_snapshot(room: &Room) -> Box<Self> {
+        Box::new(Self {
+            furniture_revision: Some(room.furniture_revision.clone()),
+            ..Self::default()
+        })
+    }
+
+    pub(super) fn missed_furniture(&self, room: &Room) -> bool {
+        self.furniture_revision
+            .as_ref()
+            .is_some_and(|old| !Arc::ptr_eq(old, &room.furniture_revision))
+            || self
+                .furniture_notices
+                .is_some_and(|n| n != room.furniture_notices)
     }
 
     fn seen(&self, index: usize) -> bool {

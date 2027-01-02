@@ -1,16 +1,16 @@
 //! The login handoff and authenticated request loop share one owner per UID.
 use super::*;
 
-async fn gameplay<R: GameRuntime, S: AsyncRead + Unpin>(
+pub(super) async fn gameplay<R: GameRuntime, S: AsyncRead + Unpin>(
     runtime: &R,
     server: &Server,
     lane: &SessionGate,
     peer: &mut Peer,
     reader: &mut S,
     mut shutdown: watch::Receiver<bool>,
+    login_deadline: Instant,
 ) -> io::Result<()> {
     let mut close = peer.closed.subscribe();
-    let deadline = Instant::now() + HELLO;
     let mut logged_in = false;
     let mut prelogin_reads = 0;
     let mut last_heartbeat = None;
@@ -19,7 +19,7 @@ async fn gameplay<R: GameRuntime, S: AsyncRead + Unpin>(
         let deadline = if logged_in {
             Instant::now() + IDLE
         } else {
-            deadline
+            login_deadline
         };
         let (mut packet, _memory) = tokio::select! {
             biased;
@@ -51,11 +51,23 @@ async fn gameplay<R: GameRuntime, S: AsyncRead + Unpin>(
                 biased;
                 _=stopped(&mut close)=>return Ok(()),
                 _=stopped(&mut shutdown)=>return Ok(()),
-                permit=lane.lock()=>permit,
+                permit = async {
+                    if logged_in {
+                        // Never cancel an in-flight authority transaction.
+                        Ok::<_, io::Error>(lane.lock().await)
+                    } else {
+                        Ok(timeout_at(deadline, lane.lock()).await?)
+                    }
+                } => permit?,
             }
         };
         if *close.borrow() {
             return Ok(());
+        }
+        // timeout_at polls a ready future before its timer. A buffered
+        // login or archive read must not outlive the handshake deadline.
+        if !logged_in && Instant::now() >= deadline {
+            return Err(io::ErrorKind::TimedOut.into());
         }
         delay::SESSION_GATE.record(packet.msg_id, ready.elapsed());
         packet.body = crate::identities::packet(
@@ -97,6 +109,9 @@ async fn gameplay<R: GameRuntime, S: AsyncRead + Unpin>(
             peer.recover_initial_roster = recover_initial_roster(&request.os_name);
             let (scene, channel) =
                 timeout_at(deadline, runtime.login_location(peer, request.is_reconnect)).await??;
+            if Instant::now() >= deadline {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
             let profile = Arc::make_mut(&mut peer.player);
             profile.scene = scene;
             profile.channel = channel;
@@ -116,24 +131,75 @@ async fn gameplay<R: GameRuntime, S: AsyncRead + Unpin>(
     }
 }
 
+async fn local_login<R: GameRuntime>(
+    runtime: &R,
+    socket: crate::accounts::seats::Endpoints,
+    req: &VerifyLoginTokenReq,
+    deadline: Instant,
+) -> io::Result<Option<Player>> {
+    let Some(grant) = timeout_at(deadline, runtime.local_launcher(socket, req)).await?? else {
+        return Ok(None);
+    };
+    // timeout_at can return an immediately ready result after its deadline.
+    if Instant::now() >= deadline {
+        return Err(io::ErrorKind::TimedOut.into());
+    }
+    // Use the slot from the verified grant, never the client's SDK identifier.
+    // Even a late COMMIT must return its epoch to the rejection path below.
+    runtime
+        .consume_ticket(&grant.ticket, Some(&grant.slot))
+        .await
+}
+
 pub(super) async fn connection<
+    R: GameRuntime,
+    S: AsyncRead + Unpin,
+    W: AsyncWrite + Unpin + Send + 'static,
+>(
+    reader: S,
+    w: W,
+    public_ticket: Option<(u32, String)>,
+    endpoints: Option<crate::accounts::seats::Endpoints>,
+    server: Arc<Server>,
+    runtime: Arc<R>,
+    shutdown: watch::Receiver<bool>,
+) -> io::Result<()> {
+    let login = Login {
+        deadline: Instant::now() + HELLO,
+        public_ticket,
+        launcher: endpoints
+            .filter(|_| crate::accounts::seats::enabled() || crate::accounts::sdk::enabled()),
+    };
+    run(reader, w, login, server, runtime, shutdown).await
+}
+
+pub(super) struct Login {
+    pub(super) deadline: Instant,
+    pub(super) public_ticket: Option<(u32, String)>,
+    pub(super) launcher: Option<crate::accounts::seats::Endpoints>,
+}
+
+pub(super) async fn run<
     R: GameRuntime,
     S: AsyncRead + Unpin,
     W: AsyncWrite + Unpin + Send + 'static,
 >(
     mut reader: S,
     mut w: W,
-    public_ticket: Option<(u32, String)>,
-    endpoints: Option<crate::accounts::seats::Endpoints>,
+    login: Login,
     server: Arc<Server>,
     runtime: Arc<R>,
     mut shutdown: watch::Receiver<bool>,
 ) -> io::Result<()> {
-    let auth_deadline = Instant::now() + HELLO;
+    let auth_deadline = login.deadline;
+    if Instant::now() >= auth_deadline {
+        return Err(io::ErrorKind::TimedOut.into());
+    }
     // Bound the untrusted read, but do not discard a SQL reservation mid-COMMIT.
     // A late reservation still fails the deadline check before promotion below,
     // and now goes through the normal release of its own resume epoch.
-    let (packet_id, player, profile_token, channel) = if let Some((id, token)) = public_ticket {
+    let (packet_id, player, profile_token, channel) = if let Some((id, token)) = login.public_ticket
+    {
         let player = runtime.consume_ticket(&token, None).await?;
         (id, player, fingerprint(&token), None)
     } else {
@@ -147,13 +213,15 @@ pub(super) async fn connection<
         }
         let req =
             VerifyLoginTokenReq::decode(packet.body).map_err(|_| io::ErrorKind::InvalidData)?;
+        // A buffered read can finish on the first poll of an expired timer.
+        if Instant::now() >= auth_deadline {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
         let profile = fingerprint(&req.login_token);
-        if let Some(socket) = endpoints.filter(|_| {
-            (crate::accounts::seats::enabled() || crate::accounts::sdk::enabled())
-                && !req.login_token.starts_with("oft_")
-                && !req.login_token.starts_with("ofh_")
+        if let Some(socket) = login.launcher.filter(|_| {
+            !req.login_token.starts_with("oft_") && !req.login_token.starts_with("ofh_")
         }) {
-            let player = timeout_at(auth_deadline, runtime.local_launcher(socket, &req)).await??;
+            let player = local_login(runtime.as_ref(), socket, &req, auth_deadline).await?;
             (
                 packet.packet_id,
                 player,
@@ -229,7 +297,11 @@ pub(super) async fn connection<
         && matches!(runtime.activate(&peer.player).await, Ok(true));
     if !activated {
         drop(handoff);
-        let (result, ()) = tokio::join!(reject(&mut w, packet_id), runtime.disconnected(&peer));
+        // Never run world departure for a candidate that did not own the UID.
+        let (result, ()) = tokio::join!(
+            reject(&mut w, packet_id),
+            runtime.release_reservation(&peer.player)
+        );
         server
             .active
             .lock()
@@ -282,6 +354,7 @@ pub(super) async fn connection<
                 &mut peer,
                 &mut reader,
                 shutdown,
+                Instant::now() + HELLO,
             )
             .await
         }

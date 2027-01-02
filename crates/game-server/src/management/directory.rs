@@ -45,7 +45,13 @@ pub(super) fn lookup(id: u32) -> Option<&'static Reward> {
         .map(|i| &REWARDS[i])
 }
 
-pub(super) async fn change(db: &PgPool, actor: &str, op: &str, v: &Value) -> Result<Value, Fault> {
+pub(super) async fn change(
+    db: &PgPool,
+    actor: &str,
+    op: &str,
+    v: &Value,
+    homes: crate::housing::HomeNames<'_>,
+) -> Result<Value, Fault> {
     let deletion = op == "accounts.delete";
     actions::only(
         v,
@@ -94,6 +100,11 @@ pub(super) async fn change(db: &PgPool, actor: &str, op: &str, v: &Value) -> Res
     let gate = network::acquire_owner(uid as u32)
         .await
         .map_err(|_| Fault(409, "state_busy"))?;
+    let rename = if let Some(name) = nickname {
+        Some((homes.lock(uid as u32).await, name))
+    } else {
+        None
+    };
     let mut tx = db.begin().await?;
     let namespace=if deletion{"SELECT pg_advisory_xact_lock(0,3951)"}else{"SELECT pg_advisory_xact_lock_shared(0,3951)"};
     sqlx::query(namespace).execute(&mut *tx).await?;
@@ -138,6 +149,9 @@ pub(super) async fn change(db: &PgPool, actor: &str, op: &str, v: &Value) -> Res
     )
     .await?;
     if deletion{crate::identities::commit(db,tx).await?;}else{tx.commit().await?;}
+    if let Some((change, name)) = rename {
+        change.publish(name);
+    }
     let kicked = network::kick_through(uid as u32, epoch);
     drop(gate);
     if deletion {

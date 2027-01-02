@@ -1,6 +1,8 @@
 //! Optional national PC issuer authentication. Only a verified HMAC subject is mapped to a realm slot.
-use super::{Accounts, Result};
-use crate::{auth::Player, proto::VerifyLoginTokenReq};
+use super::{seats::LauncherTicket, Accounts, Result};
+#[cfg(test)]
+use crate::auth::Player;
+use crate::proto::VerifyLoginTokenReq;
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
 use sqlx::{PgPool, Postgres, Transaction};
@@ -83,14 +85,14 @@ fn subject(salt: &[u8], uid: &str) -> Option<Vec<u8>> {
     mac.update(uid.as_bytes());
     Some(mac.finalize().into_bytes().to_vec())
 }
-async fn verified<F, Fut>(
+async fn verified_ticket<F, Fut>(
     a: &Accounts,
     config: &Config,
     peer: IpAddr,
     uid: &str,
     proof: &str,
     check: F,
-) -> Result<Option<Player>>
+) -> Result<Option<LauncherTicket>>
 where
     F: FnOnce(String, String) -> Fut,
     Fut: Future<Output = bool>,
@@ -161,17 +163,17 @@ where
     };
     let ticket = super::issue(&mut tx, id, "game", "oft_", 90).await?;
     super::recovered::finish(&a.pool, tx, label_changed).await?;
-    Ok(a.consume(&ticket, Some(&slot)).await?)
+    Ok(Some(LauncherTicket::new(ticket, slot)))
 }
 pub(crate) async fn authenticate(
     a: &Accounts,
     peer: IpAddr,
     r: &VerifyLoginTokenReq,
-) -> Result<Option<Player>> {
+) -> Result<Option<LauncherTicket>> {
     let Some(cfg) = SETTINGS.get() else {
         return Ok(None);
     };
-    verified(
+    verified_ticket(
         a,
         cfg,
         peer,
@@ -225,6 +227,24 @@ pub(crate) async fn restore_binding(
 }
 mod operator;
 pub(crate) use operator::command;
+#[cfg(test)]
+async fn verified<F, Fut>(
+    a: &Accounts,
+    config: &Config,
+    peer: IpAddr,
+    uid: &str,
+    proof: &str,
+    check: F,
+) -> Result<Option<Player>>
+where
+    F: FnOnce(String, String) -> Fut,
+    Fut: Future<Output = bool>,
+{
+    let Some(grant) = verified_ticket(a, config, peer, uid, proof, check).await? else {
+        return Ok(None);
+    };
+    Ok(a.consume(&grant.ticket, Some(&grant.slot)).await?)
+}
 #[cfg(test)]
 pub(super) async fn test_login(a: &Accounts, identity: &str, accepted: bool) -> Result<Option<Player>> {
     let config = Config { salt: vec![0x3f;32], create: true };

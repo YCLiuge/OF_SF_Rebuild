@@ -38,11 +38,11 @@ async function fits(width,theme) {
   await page.setViewportSize({width,height:900});
   await page.evaluate(theme=>{document.documentElement.dataset.theme=theme;window.scrollTo(0,0);},theme);
   const report = await page.evaluate(()=>{
-    const list = Array.from(document.querySelectorAll('.wb-actions button,.quick-chip,.load-switch button,.diagnostic-details summary'))
+    const list = Array.from(document.querySelectorAll('.wb-actions button,.quick-chip,.load-switch button,.diagnostic-details summary,.perf-tools select'))
       .filter(b=>b.getClientRects().length);
     const small = list.filter(b=>Math.min(b.getBoundingClientRect().height,b.getBoundingClientRect().width)<43.9)
       .map(b=>b.textContent);
-    const overflow = Array.from(document.querySelectorAll('.kpi-cell,.panel,.load-row,.trend-view,.runtime-strip'))
+    const overflow = Array.from(document.querySelectorAll('.kpi-cell,.panel,.load-row,.trend-view,.runtime-strip,.diagnostic-perf,.diagnostic-perf table'))
       .filter(n=>n.clientWidth && n.scrollWidth>n.clientWidth+1).map(n=>n.className);
     return {overflow,small,scroll:document.documentElement.scrollWidth - innerWidth};
   });
@@ -61,12 +61,22 @@ try {
     // assume a fixed polling rate and two test clicks can occur in the same ms.
     let sampledAt = Date.UTC(2026,11,16,0,0,0);
     Date.now = ()=>sampledAt;
+    const timing = (samples,p95_le_us,p99_le_us,one_in=1)=>({samples,p95_le_us,p99_le_us,one_in});
     window.telemetry = {
       status:{lifecycle:'running',accounts:13087,characters:6290},
       capacity:{used:182,limit:200},
       counts:{online:165,pending_reports:3,resolved_reports:305,photos:812,mail_batches:19,active_codes:23,active_notices:4,gm_grants:5,gacha_draws:21920},
       network:{admission_rejections:7,tls_admission_rejections:2,tls_connections:124,shared_queued_output_bytes:4096,
+        performance:{timings:{
+          dispatch:timing(99,512,4096,64), pong_queue:timing(0,null,null), socket_write:timing(120,8192,null,64),
+          movement_read_wait:timing(100,8,16,64), movement_read_held:timing(125,32,64,64),
+          snapshot_encode:timing(150,128,1024), deck_active_late:timing(140,256,2048),
+          checkpoint_sql:timing(100,1024,8192), layout_prepare:timing(5,128,512),
+        },delivery:{movement_probe:{enabled:true,ready_publications:12,overlapping_publications:7,candidate_frames:48,adjacent_frames:19},
+          frames:{movement_1206:{attempted:1234567899,queued:1234567890,skipped:8,rejected:1,
+          flushed:1234567879,write_failed:2,unconfirmed:9},snapshot_1016:{queued:10,flushed:10,write_failed:0,unconfirmed:0}}}},
         slow_stages:{dispatch:{over_100ms:2,peak_ms:170}}},
+      garden_cache:{used_bytes:4096,capacity_bytes:33554432,prepared:5,served:9,reused:4,over_budget:2},
       database:{total_bytes:4412544531,version:'16',lock_waiters:1,committed_transactions:1256,rolled_back_transactions:2},
       runtime:{pid:111,registration:'open',uptime_seconds:3600,requests:271492,unimplemented_requests:7,worker_threads:8,
         admin_worker_threads:2,logical_cpus:8,password_workers:1,game_port:11033,http_port:18881,frequent_missing_requests:[{name:'RequestA',count:5}]},
@@ -125,6 +135,13 @@ try {
   await button('查看负载').click();
   assert.match(await page.locator('.diagnostic-advice').innerText(),/连接余量 18.*长事务/);
   assert.equal(await page.evaluate(()=>document.activeElement.textContent),'资源负载');
+  const diagnostics = page.locator('.diagnostic-perf');
+  const group = diagnostics.getByRole('combobox',{name:'选择性能诊断组'});
+  const values = name=>diagnostics.locator('tbody tr').filter({hasText:name}).locator('td').allTextContents();
+  assert.deepEqual(await values('消息处理'),['512 µs','4.096 ms','99*']);
+  assert.deepEqual(await values('心跳排队'),['—','—','0']);
+  assert.deepEqual(await values('批次写入'),['8.192 ms','超范围','120']);
+  assert.match(await diagnostics.innerText(),/少于 100/);
   await page.locator('.diagnostic-details summary').click();
   await button('本页趋势').click();
   for (const used of [60,45,79,0,35,88]) await patch({capacity:{used,limit:200}});
@@ -155,6 +172,45 @@ try {
   assert.match(await page.locator('.cap-bar-wrap').innerText(),/16,384/);
   await page.locator('.runtime-details summary').click();
   await page.locator('.diagnostic-details summary').click();
+  await group.selectOption('locks');
+  assert.deepEqual(await values('移动读取等锁'),['8 µs','16 µs','100']);
+  assert.deepEqual(await values('移动读取持锁'),['32 µs','64 µs','125']);
+  assert.match(await diagnostics.innerText(),/抽样 1\/64/);
+  assert.doesNotMatch(await diagnostics.innerText(),/少于 100/);
+  const network = await page.evaluate(()=>window.telemetry.network);
+  const changed = structuredClone(network);
+  changed.performance.timings.movement_read_wait.samples = 132;
+  await group.focus();
+  await patch({network:changed});
+  assert.equal(await group.evaluate(el=>el===document.activeElement),true);
+  assert.equal(await group.inputValue(),'locks');
+  assert.equal((await values('移动读取等锁'))[2],'132');
+  for (const [key,name] of [['scene','快照编码'],['deck','调度延迟'],['save','分批写库'],['garden','布局预处理']]) {
+    await group.selectOption(key);
+    assert.equal((await values(name)).length,3);
+  }
+  assert.match(await diagnostics.innerText(),/4\.0 KiB.*32\.00 MiB.*预编码 5.*使用 9.*其中复用 4.*超预算 2/);
+  await group.selectOption('delivery');
+  assert.deepEqual(await values('本机写出'),['1,234,567,879','—','10','—']);
+  assert.deepEqual(await values('写入失败'),['2','—','0','—']);
+  assert.deepEqual(await values('未确认'),['9','—','0','—']);
+  assert.match(await diagnostics.innerText(),/在途帧.*断开/);
+  assert.match(await diagnostics.innerText(),/仍逐条发送.*普通移动 12 次.*同时就绪 7 次.*候选 48 帧.*相邻 19 帧/);
+  const disabled = structuredClone(network);
+  disabled.performance.delivery.movement_probe.enabled = false;
+  await patch({network:disabled});
+  assert.doesNotMatch(await diagnostics.innerText(),/移动观测已开启/);
+  await fits(320,'dark');
+  await patch({network:{slow_stages:network.slow_stages},garden_cache:null});
+  assert.match(await diagnostics.innerText(),/未返回该组指标/);
+  assert.equal(await diagnostics.locator('table').isVisible(),false);
+  assert.match(await page.locator('.diagnostic-stages').innerText(),/2 次 · 170 ms/);
+  assert.match(await page.locator('.diagnostic-missing').innerText(),/RequestA/);
+  await patch({network,garden_cache:{capacity_bytes:0}});
+  assert.equal(await group.inputValue(),'delivery');
+  await group.selectOption('garden');
+  assert.match(await diagnostics.innerText(),/布局缓存已关闭/);
+  await group.selectOption('requests');
   await patch({recent_players:[{username:'LONG'.repeat(20),nickname:'长名字'.repeat(25),uid:800001}],
     world:{enabled_pools:[{name:'超长排期'.repeat(30)}]},runtime:{pid:111,requests:1234567890,uptime_seconds:4200}});
   for (const theme of ['light','dark']) for (const width of [320,360,390,430,768,820,1024,1280,1440,1920]) await fits(width,theme);
@@ -175,6 +231,7 @@ try {
   assert.equal(await chart.isVisible(),false);
   assert.match(await page.locator('.trend-view').innerText(),/已记录一次/);
   await page.evaluate(async()=>{window.telemetry={};await window.render('viewer');});
+  assert.equal(await diagnostics.evaluate(n=>n.hidden),true);
   assert.equal(await page.locator('.cap-editor,.quick-chip,.kpi-cell.interactive,.players-panel').count(),0);
   assert.equal(await page.getByText('处理举报').count(),0);
   assert.equal(await page.getByText('游戏线路 →').count(),0);

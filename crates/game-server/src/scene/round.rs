@@ -3,16 +3,26 @@ use super::*;
 
 enum RoundChange<'a> {
     Native,
-    EnterDeck { channel: u32, consent: u64, plaza: &'a DeckPlaza },
-    LeaveDeck { room: u32 },
+    EnterDeck {
+        channel: u32,
+        consent: u64,
+        plaza: &'a DeckPlaza,
+    },
+    LeaveDeck {
+        room: u32,
+    },
 }
 
 impl Scene {
     fn deck_busy(room: &Room, member: &Member) -> bool {
         let uid = member.peer.player.uid;
-        member.seat.is_some() || member.mount.is_some()
-            || (room.passengers > 0 && room.members.values()
-                .any(|m| m.mount.is_some_and(|seat| seat.owner == uid)))
+        member.seat.is_some()
+            || member.mount.is_some()
+            || (room.passengers > 0
+                && room
+                    .members
+                    .values()
+                    .any(|m| m.mount.is_some_and(|seat| seat.owner == uid)))
             || room.boards.values().any(|b| b.seats.contains_key(&uid))
             || actions::paired(room, uid)
     }
@@ -20,7 +30,9 @@ impl Scene {
         let e = self.entry(p).ok()?;
         let c = e.cursor.lock().unwrap();
         let (key, room) = c.location.as_ref()?;
-        if key.0 != 9999 || c.instance.is_some() || !public_channel(key.1)
+        if key.0 != 9999
+            || c.instance.is_some()
+            || !public_channel(key.1)
             || (p.room_team() != 0 && !p.deck_active.load(std::sync::atomic::Ordering::Acquire))
         {
             return None;
@@ -29,21 +41,51 @@ impl Scene {
             let room = room.lock().ok()?;
             let uid = p.player.uid;
             let member = room.members.get(&uid)?;
-            if member.peer.generation != p.generation {return None}
+            if member.peer.generation != p.generation {
+                return None;
+            }
             let lead = member.view.team.as_ref()?.char1.as_ref()?;
-            (lead.pos?, lead.is_dead || Self::deck_busy(&room, member),
-                crate::profile::roster::LegacyTeam::ids(member.view.team.as_ref()))
+            (
+                lead.pos?,
+                lead.is_dead || Self::deck_busy(&room, member),
+                crate::profile::roster::LegacyTeam::ids(member.view.team.as_ref()),
+            )
         };
-        let channel=key.1;
-        let plaza=DeckPlaza(Arc::downgrade(room));
+        let channel = key.1;
+        let plaza = DeckPlaza(Arc::downgrade(room));
         drop(c);
-        let busy = busy || p.field_challenge.lock().ok()?.is_some()
+        let busy = busy
+            || p.field_challenge.lock().ok()?.is_some()
             || p.fishing_cast.lock().ok()?.is_some();
-        Some(crate::deck::Spot { channel, team, plaza,
-            xyz:[pos.x as f32/100.,pos.y as f32/100.,pos.z as f32/100.],busy })
+        Some(crate::deck::Spot {
+            channel,
+            team,
+            plaza,
+            xyz: [
+                pos.x as f32 / 100.,
+                pos.y as f32 / 100.,
+                pos.z as f32 / 100.,
+            ],
+            busy,
+        })
     }
-    pub(crate) fn enter_deck(&self, p: &Peer, room: u32, channel: u32, consent: u64, plaza: &DeckPlaza) -> bool {
-        self.change_round_room(p, room, RoundChange::EnterDeck { channel, consent, plaza });
+    pub(crate) fn enter_deck(
+        &self,
+        p: &Peer,
+        room: u32,
+        channel: u32,
+        consent: u64,
+        plaza: &DeckPlaza,
+    ) -> bool {
+        self.change_round_room(
+            p,
+            room,
+            RoundChange::EnterDeck {
+                channel,
+                consent,
+                plaza,
+            },
+        );
         p.deck_active.load(std::sync::atomic::Ordering::Acquire) && p.room_team() == room
     }
     pub(crate) fn leave_deck(&self, p: &Peer, room: u32) {
@@ -55,7 +97,7 @@ impl Scene {
     fn change_round_room(&self, p: &Peer, next: u32, change: RoundChange<'_>) {
         // Closing a pending round can run during disconnect, before leave().
         // Detach must retire this session from its old audience only.
-        if p.is_disconnected() || (matches!(change, RoundChange::LeaveDeck { .. }) && !p.mod_session_active()) {
+        if !p.mod_session_active() {
             return;
         }
         let ordering = std::sync::atomic::Ordering::Release;
@@ -63,9 +105,15 @@ impl Scene {
             let mut cursor = entry.cursor.lock().unwrap();
             if let Some((key, room)) = cursor.location.clone() {
                 if let RoundChange::EnterDeck { plaza, .. } = change {
-                    if plaza.0.as_ptr() != Arc::as_ptr(&room) { return; }
+                    if plaza.0.as_ptr() != Arc::as_ptr(&room) {
+                        return;
+                    }
                 }
                 let mut room = room.lock().unwrap();
+                // A terminal 1010 may have been queued while we waited.
+                if !p.mod_session_active() {
+                    return;
+                }
                 let previous = p.room_team();
                 if previous != next
                     && room
@@ -79,10 +127,14 @@ impl Scene {
                     // lock as the public departure and consent transition.
                     let held = p.deck_active.load(std::sync::atomic::Ordering::Acquire);
                     match change {
-                        RoundChange::EnterDeck { channel, consent, .. } => {
-                            if held || previous != 0 || key != (9999, channel)
-                                || cursor.instance.is_some() || !public_channel(channel)
-                                || !p.mod_session_active()
+                        RoundChange::EnterDeck {
+                            channel, consent, ..
+                        } => {
+                            if held
+                                || previous != 0
+                                || key != (9999, channel)
+                                || cursor.instance.is_some()
+                                || !public_channel(channel)
                                 || !cursor.mod_consent.is_some_and(|c| c.binds(consent))
                                 || Self::deck_busy(&room, &room.members[&uid])
                             {
@@ -129,7 +181,16 @@ impl Scene {
                         let _ = publish_actor(&room, p, pb::SceneActionType::Enter as i32, true);
                         let before = cursor.paused_public.take();
                         if cursor.instance.is_none() {
-                            let _ = before.unwrap_or_default().resume(&room, p);
+                            let before = before.unwrap_or_default();
+                            if before.missed_furniture(&room) {
+                                // A full view also restores both local and federated
+                                // occupants. Do not replay the roster delta as well.
+                                if send_snapshot(&room, key, p, &cursor).is_err() {
+                                    p.disconnect();
+                                }
+                            } else {
+                                let _ = before.resume(&room, p);
+                            }
                         }
                         if held {
                             p.deck_active.store(false, ordering);

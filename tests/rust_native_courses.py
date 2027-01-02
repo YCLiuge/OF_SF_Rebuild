@@ -162,9 +162,28 @@ def courses(character,sql,legacy):
         assert life_events(b)[-1].team.char1.is_dead
         assert sql(f"SELECT count(*) FROM of_native_downed WHERE uid={aa} AND scope=-1")==["1"]
         assert sql(f"SELECT count(*) FROM of_native_downed WHERE uid={aa} AND scope=0")==["0"]
+        # Observe the same channel from outside the round. Drain earlier
+        # notices before reconnecting so even a transient public ENTER counts.
+        call(o,"ChangeSceneChannel",scene_id=9999,channel_label=1)
+        public = last(o,"SceneDataNotice").data
+        assert public.channel_label == 1 and [p.player_id for p in public.players] == [oo]
+        sync = "ServerSceneSyncDataNotice"
+        offsets = {}
+        for viewer in (o,a,c):
+            call(viewer,"PlayerPing")
+            offsets[viewer] = len(observed[viewer][sync])
         b.close();b,uid=connect(1,False);assert uid==bb
         snapshot=last(b,"PlayerMPGameNotice")
         assert snapshot.m_p_room.game_start_time==stamp and snapshot.m_p_team.base.mode_info.gameplay_id==enter.game_mode_info.gameplay_id
+        for viewer in (o,a,c):
+            call(viewer,"PlayerPing")
+            changes = [action.action_type for notice in observed[viewer][sync][offsets[viewer]:]
+                       for entry in notice.data if entry.player_id == bb
+                       for action in entry.server_data
+                       if action.action_type in (pb.SceneActionType_LEAVE, pb.SceneActionType_ENTER)]
+            expected = [] if viewer is o else [pb.SceneActionType_LEAVE, pb.SceneActionType_ENTER]
+            assert changes == expected, (viewer is o, changes)
+        call(o,"ChangeSceneChannel",scene_id=9999,channel_label=2)
         wait_start(stamp)
         before=[money(uid,121) for uid in (aa,bb,cc,oo)]
         call(a,"MPPlayRoomEvent",3,events=[smash(1),smash(n+1)])

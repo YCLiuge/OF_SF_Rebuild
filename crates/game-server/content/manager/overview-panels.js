@@ -379,6 +379,96 @@ function historyView(clock) {
   return {node,draw,record,interrupt:()=>{ interrupted = true; }};
 }
 
+function performanceView() {
+  const groups = {
+    requests: ['请求与心跳', {session_gate:'会话等待', dispatch:'消息处理', game_queue:'发送排队',
+      socket_write:'批次写入', pong_queue:'心跳排队', pong_batch_flush:'心跳至批次结束'}],
+    locks: ['房间锁', {movement_read_wait:'移动读取等锁', movement_read_held:'移动读取持锁',
+      movement_apply_wait:'移动更新等锁', movement_apply_held:'移动更新持锁', attach_wait:'入房等锁', attach_held:'入房持锁'}],
+    scene: ['进场与换线', {transfer_destination:'进入目标房间', scene_snapshot:'快照总耗时',
+      snapshot_projection:'快照组装', snapshot_encode:'快照编码', snapshot_map_and_enqueue:'映射与入队', transfer_departure:'原房间清理'}],
+    delivery: ['发送结果'],
+    deck: ['枪战', {deck_active_late:'调度延迟', deck_check_lock_wait:'状态检查等锁',
+      deck_tick_lock_wait:'更新等锁', deck_tick_work:'执行更新'}],
+    save: ['位置存档', {checkpoint_scan:'定期扫描', checkpoint_sql:'分批写库', transfer_checkpoint:'换线存档'}],
+    garden: ['家园', {furniture_room_wait:'房间等锁', furniture_begin:'开启事务',
+      furniture_db_wait:'数据库等锁', furniture_commit:'提交事务', layout_prepare:'布局预处理'}],
+  };
+  const select = h('select',{'aria-label':'选择性能诊断组'},
+    ...Object.entries(groups).map(([key,[label]])=>h('option',{value:key},label)));
+  const table = h('table');
+  const hint = h('p');
+  const node = h('div',{class:'diagnostic-perf',hidden:true},
+    h('div','perf-tools',select,h('span',null,'本进程累计')),table,hint);
+  let performance, cache;
+  function draw() {
+    const group = select.value;
+    const [label,metrics] = groups[group];
+    const notes = [], rows = [];
+    let headings;
+    if (group === 'delivery') {
+      const frames = performance?.delivery?.frames;
+      const kinds = ['movement_1206','presence_1208','snapshot_1016','other'];
+      headings = ['帧数','移动 1206','场景 1208','快照 1016','其他'];
+      const counts = {attempted:'尝试', queued:'已入队', skipped:'跳过', rejected:'拒绝',
+        flushed:'本机写出', write_failed:'写入失败', unconfirmed:'未确认'};
+      for (const [key,name] of Object.entries(counts)) {
+        const values = kinds.map(k=>frames?.[k]?.[key]);
+        if (values.some(measured)) rows.push([name,...values.map(v=>measured(v) ? fmtNum(v) : '—')]);
+      }
+      if (rows.length) notes.push('计数并发更新，瞬时可能有差异。本机写出不代表对端已收到。未确认含在途帧和断开时未写出的帧。');
+      const probe = performance?.delivery?.movement_probe;
+      if (probe?.enabled) {
+        notes.push('移动观测已开启，仍逐条发送。普通移动 ' + fmtNum(probe.ready_publications) +
+          ' 次，其中已同时就绪 ' + fmtNum(probe.overlapping_publications) +
+          ' 次。同一收件人写出候选 ' + fmtNum(probe.candidate_frames) +
+          ' 帧，其中同批相邻 ' + fmtNum(probe.adjacent_frames) + ' 帧。');
+      }
+    } else {
+      headings = ['阶段','P95 上界','P99 上界','样本数'];
+      let few = false;
+      for (const [key,name] of Object.entries(metrics)) {
+        const sample = performance?.timings?.[key];
+        if (!measured(sample?.samples)) continue;
+        const {samples, one_in:rate} = sample;
+        // A populated histogram with a null quantile reached the open-ended bucket.
+        const bound = us => !samples ? '—' : us === null ? '超范围' : !measured(us) ? '—'
+          : us < 1000 ? us + ' µs' : fmtNum(us / 1000) + ' ms';
+        const low = samples > 0 && samples < 100;
+        few ||= low;
+        rows.push([h('span',null,name,rate>1 && h('small',null,'抽样 1/'+rate)),
+          bound(sample.p95_le_us),bound(sample.p99_le_us),
+          low ? h('span','has-pressure',fmtNum(samples)+'*') : fmtNum(samples)]);
+      }
+      if (few) notes.push('* 样本少于 100，分位值仅供参考。');
+      if (group === 'garden' && cache) {
+        notes.push(cache.capacity_bytes === 0 ? '布局缓存已关闭。' :
+          '布局缓存 ' + bytes(cache.used_bytes) + ' / ' + bytes(cache.capacity_bytes) +
+          ' · 预编码 ' + fmtNum(cache.prepared) + ' · 使用 ' + fmtNum(cache.served) +
+          (measured(cache.reused) ? ' · 其中复用 ' + fmtNum(cache.reused) : '') +
+          ' · 超预算 ' + fmtNum(cache.over_budget));
+      }
+    }
+    table.hidden = !rows.length;
+    table.setAttribute('aria-label',label);
+    table.replaceChildren(h('thead',null,h('tr',null,...headings.map(v=>h('th',{scope:'col'},v)))),
+      h('tbody',null,...rows.map(([name,...data])=>h('tr',null,h('th',{scope:'row'},name),...data.map(v=>h('td',null,v))))));
+    if (!rows.length && !notes.length) notes.push('本次未返回该组指标。');
+    hint.hidden = !notes.length;
+    setText(hint,notes.join(' '));
+  }
+  select.addEventListener('change',draw);
+  function update(t) {
+    performance = t.network?.performance;
+    cache = t.garden_cache;
+    if (node.hidden && !performance && !cache) return;
+    if (node.hidden && !performance) select.value = 'garden';
+    node.hidden = false;
+    draw();
+  }
+  return {node,update};
+}
+
 function diagnosticView(link) {
   const fields = [
     ['累计请求', t => fmtNum(t.runtime?.requests)],
@@ -393,12 +483,14 @@ function diagnosticView(link) {
   const rows = stages.map(([key,label])=>({key,label,value:h('dd')}));
   const missing = h('p','diagnostic-missing');
   const advice = h('p','diagnostic-advice');
+  const performance = performanceView();
   detail.append(advice,h('p','muted-note','本进程中超过 100 ms 的次数及各阶段峰值'),
-    h('dl','diagnostic-stages',...rows.map(row=>h('div',null,h('dt',null,row.label),row.value))),missing);
+    h('dl','diagnostic-stages',...rows.map(row=>h('div',null,h('dt',null,row.label),row.value))),performance.node,missing);
   const node = h('section','panel diagnostic-panel',
     h('div','panel-head',h('h2',null,'网络与请求'),link('sakura','ghost-btn xs',{},'游戏线路 →')),
     h('dl','diagnostic-stats',...fields.map(f=>h('div',null,h('dt',null,f.name),f.value))),detail);
   function update(t) {
+    performance.update(t);
     for (const field of fields) setText(field.value,field.read(t));
     fields.at(-1).value.classList.toggle('has-pressure', t.database?.lock_waiters > 0);
     const notes = [];

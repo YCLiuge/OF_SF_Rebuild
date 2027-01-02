@@ -117,15 +117,42 @@ impl Scene {
         self.update_actor_if(p, 4, apply)
     }
     pub fn rename(&self, peer: &Peer, name: &str, birthday: bool) {
-        if let Ok(e) = self.entry(peer) {
-            let cursor = e.cursor.lock().unwrap();
-            if let Some((_, room)) = &cursor.location {
-                if let Some(member) = room.lock().unwrap().members.get_mut(&peer.player.uid) {
-                    member.view.player_name = name.to_owned();
-                    member.view.is_birthday = birthday;
-                }
+        let uid = peer.player.uid;
+        let Ok(entry) = self.entry(peer) else {
+            // A successful 1511 can precede the first 1005. A replaced
+            // session, however, must never update its successor's home.
+            if self.online_peer(uid).is_none() {
+                self.rename_garden(uid, name);
+            }
+            return;
+        };
+        let mut cursor = entry.cursor.lock().unwrap();
+        let update = |actor: &mut pb::ScenePlayer| {
+            name.clone_into(&mut actor.player_name);
+            actor.is_birthday = birthday;
+        };
+        // Returning from a dungeon restores the saved public actor.
+        if let Some(visit) = &mut cursor.instance {
+            update(&mut visit.home);
+        }
+        if let Some((key, room)) = &cursor.location {
+            let mut room = room.lock().unwrap();
+            if let Some(member) = room
+                .members
+                .get_mut(&peer.player.uid)
+                .filter(|m| m.peer.generation == peer.generation)
+            {
+                update(&mut member.view);
+            }
+            // Keep the owner's actor and home name atomic in the same 1016.
+            // An instance retains the key but uses a separate private room.
+            if *key == (9999, uid) && !public_channel(uid) && cursor.instance.is_none() {
+                room.rename_garden(name);
+                return;
             }
         }
+        drop(cursor);
+        self.rename_garden(uid, name);
     }
 
     pub fn update_training(&self, p: &Peer, id: u32, level: u32, max_level: u32) {

@@ -43,6 +43,14 @@ def run(args):
                 out.seek(0);print(out.read()[-1200:].decode(errors="replace"),file=sys.stderr);raise
             finally:
                 proc.terminate();proc.wait(timeout=20)
+            # On Windows the worker can exit before PostgreSQL observes EOF.
+            # Probe the same transaction lock in this disposable database.
+            # It is released at the end of the statement, before the CLI runs.
+            deadline = monotonic() + 5
+            while query("SELECT pg_try_advisory_xact_lock(6177445104)") != ["t"]:
+                if monotonic() >= deadline:
+                    raise TimeoutError("Previous test realm still owns the database lease")
+                sleep(.025)
     users=[{"username":"home-"+k,"nickname":k,"password":secrets.token_urlsafe(24)} for k in
            ("owner","guest","watcher","stage-owner","stage-guest","plaza-guest",
             "holder","rider","observer","mobile-guest")]
@@ -141,7 +149,9 @@ def run(args):
                                 [str(args.server), "--offline-operation", "rules.set", "--settings", str(path)],
                                 env=env, capture_output=True, timeout=30,
                             )
-                            assert (result.returncode == 0) == expect_success, result.stderr.decode(errors="replace")
+                            error = result.stderr.decode(errors="replace")
+                            assert "stop the realm before changing its rules" not in error, error
+                            assert (result.returncode == 0) == expect_success, error
                         return json.loads(result.stdout)["result"] if expect_success else None
                     public_capacity(serving, character, query, stock, count, pb, MsgId, write_rules)
                     return

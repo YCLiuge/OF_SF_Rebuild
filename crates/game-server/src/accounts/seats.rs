@@ -1,6 +1,6 @@
 //! Connect a private Windows launcher login to its own Unity child. Raw game tickets use the ordinary path.
 use super::*;
-use crate::{auth::Player, proto::VerifyLoginTokenReq};
+use crate::proto::VerifyLoginTokenReq;
 use std::{
     collections::HashMap,
     net::SocketAddr,
@@ -13,6 +13,23 @@ use tokio::sync::Mutex;
 mod windows;
 
 pub(crate) type Endpoints = (SocketAddr, SocketAddr);
+/// The account authority has checked this login and issued a one-use ticket.
+/// No player epoch has been reserved yet.
+pub(crate) struct LauncherTicket {
+    pub ticket: String,
+    pub slot: String,
+    // Keep the existing per-seat concurrency limit through ticket consumption.
+    _check: Option<tokio::sync::SemaphorePermit<'static>>,
+}
+impl LauncherTicket {
+    pub(crate) fn new(ticket: String, slot: String) -> Self {
+        Self {
+            ticket,
+            slot,
+            _check: None,
+        }
+    }
+}
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 struct Owner {
     pid: u32,
@@ -163,18 +180,18 @@ pub(crate) async fn request(
     );
     Ok((200, json!({"ok":true})))
 }
-pub(crate) async fn consume(
+pub(crate) async fn prepare_login(
     a: &Accounts,
     socket: Endpoints,
     req: &VerifyLoginTokenReq,
-) -> Result<Option<Player>> {
+) -> Result<Option<LauncherTicket>> {
     let Some(seats) = SEATS.get() else {
         return Ok(None);
     };
     if !socket.0.ip().is_loopback() || !socket.1.ip().is_loopback() {
         return Ok(None);
     }
-    let Ok(_slot) = seats.checks.try_acquire() else {
+    let Ok(check) = seats.checks.try_acquire() else {
         return Ok(None);
     };
     let Some(owner) = tokio::task::spawn_blocking(move || windows::owner(socket, &seats.path))
@@ -207,5 +224,9 @@ pub(crate) async fn consume(
     let slot = s.slot.clone();
     entries.remove(&owner.pid);
     drop(entries);
-    Ok(a.consume(field(&grant, "ticket")?, Some(&slot)).await?)
+    Ok(Some(LauncherTicket {
+        ticket: field(&grant, "ticket")?.to_owned(),
+        slot,
+        _check: Some(check),
+    }))
 }

@@ -52,6 +52,38 @@ fn send(peer:&Peer,id:u32,packet:u32,body:impl Message)->io::Result<()>{
     peer.send(id,packet,body.encode_to_vec().into())
 }
 
+/// OFFULLSAVE can complete after 1004 selects the tutorial but before the
+/// first 1005. Resolve that departure before housing loads the room snapshot.
+pub(crate) async fn departure_before_entry(
+    pool: &PgPool,
+    scene: &Scene,
+    peer: &Peer,
+) -> io::Result<Option<Peer>> {
+    if peer.player.scene != 100 || scene.location(peer).is_some() {
+        return Ok(None);
+    }
+    let channel: Option<i64> = sqlx::query_scalar(
+        "SELECT channel FROM of_native_players
+         WHERE uid=$1 AND epoch=$2 AND full_departure_epoch=$2 AND scene=9999",
+    )
+    .bind(i64::from(peer.player.uid))
+    .bind(peer.player.epoch)
+    .fetch_optional(pool)
+    .await
+    .map_err(io::Error::other)?;
+    let Some(channel) = channel else {
+        return Ok(None);
+    };
+    let mut plaza = peer.clone();
+    let player = std::sync::Arc::make_mut(&mut plaza.player);
+    player.scene = 9999;
+    player.channel = u32::try_from(channel)
+        .ok()
+        .filter(|&ch| crate::scene::public_channel(ch))
+        .unwrap_or_else(|| crate::management::rules::active().public_min);
+    Ok(Some(plaza))
+}
+
 pub(crate) async fn channel_preference(
     pool: &PgPool,
     peer: &Peer,
@@ -254,19 +286,22 @@ impl Profiles{
         {let mut scores=peer.field_bests.lock().unwrap();scores.clear();for(sid,raw)in row.get::<Vec<i64>,_>("challenge_scenes").into_iter().zip(row.get::<Vec<Vec<u8>>,_>("challenge_data")){
             let v=pb::ChallengeData::decode(raw.as_slice()).map_err(io::Error::other)?;scores.entry(sid as u32).or_default().insert(v.challenge_id,v);
         }}
-        if previous_location.is_none(){
+        let round_login = if previous_location.is_none(){
             // Stock commits last_login_time and the selected room before flushing
             // SceneDataNotice. A client may close as soon as it sees that notice.
             // Preserve a reconnect's saved pose; a fresh plaza entry uses its spawn.
             let entered=sqlx::query("UPDATE of_native_players SET last_join=greatest(last_join,extract(epoch FROM now())::bigint),
                 profile_played=true,scene=$3,channel=$4,
+                treasure_fields=treasure_fields | (CASE WHEN $3::int BETWEEN 2 AND 5 THEN 1 << $3::int ELSE 0 END),
                 position=CASE WHEN $5 THEN ''::bytea ELSE position END,
                 rotation=CASE WHEN $5 THEN ''::bytea ELSE rotation END,pose_epoch=$2,pose_seq=0
                 WHERE uid=$1 AND epoch=$2")
                 .bind(uid).bind(peer.player.epoch).bind(key.0 as i32).bind(i64::from(key.1)).bind(start_at_spawn)
                 .execute(pool).await.map_err(io::Error::other)?;
             if entered.rows_affected()!=1{return Err(io::ErrorKind::ConnectionAborted.into())}
-        }
+            crate::multiplayer::service().map_err(io::Error::other)?
+                .resume_before_entry(pool,scene,peer).await.map_err(io::Error::other)?
+        } else { None };
         scene.join_actor_with_device(peer,actor,pose,packet,row.get::<i32,_>("world_chat") as u32,
             (row.get::<Option<i32>,_>("intro_device"),row.get::<Option<Vec<u8>>,_>("intro_overlay"),row.get::<Vec<Vec<u8>>,_>("dungeon_data")))?;
         scene.start_hud(peer,tutorial,sent_posters)?;
@@ -274,7 +309,7 @@ impl Profiles{
         notices::publish(&notices,peer,packet,notices::Phase::AfterChat(pet_limit))?;
         if previous_location.is_none(){
             crate::dungeon::challenge::restore(pool,peer).await.map_err(io::Error::other)?;
-            crate::multiplayer::service().map_err(io::Error::other)?.login(pool,scene,peer).await.map_err(io::Error::other)?;
+            crate::multiplayer::service().map_err(io::Error::other)?.login(pool,scene,peer,round_login).await.map_err(io::Error::other)?;
             let (welcome,pending)=economy::login_mail_notice(pool,uid,peer.player.epoch).await.map_err(io::Error::other)?;
             if let Some(body)=welcome{
                 peer.send(1128,0,body.into())?;
@@ -447,3 +482,5 @@ async fn archive(pool:&PgPool,store:&preferences::Store,p:&Peer,req:&Packet)->io
     send(p,req.msg_id+1,req.packet_id,pb::GetArchiveInfoRsp{status:if ok{1}else{2},key:if ok{key}else{String::new()},value:if ok{out}else{String::new()}})
 }
 mod preferences;
+#[cfg(test)]
+mod entry_tests;

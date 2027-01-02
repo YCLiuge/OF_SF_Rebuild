@@ -39,6 +39,10 @@ pub(super) struct Manager {
 }
 
 impl Manager {
+    pub(super) fn home_names(&self) -> crate::housing::HomeNames<'_> {
+        self.rt.home_names()
+    }
+
     pub(super) fn partners(&self) -> &crate::scene::partners::Hub {
         &self.rt.scene.partners
     }
@@ -73,7 +77,7 @@ impl Manager {
             }
         }
         if super::shutdown::stopping() { return Err(super::Fault(409,"state_busy")); }
-        let count = self.rt.scene.active_peers().len() as i32;
+        let count = self.rt.scene.active_count() as i32;
         let deadline:i64=sqlx::query_scalar("INSERT INTO of_native_update_warning VALUES(true,$1,clock_timestamp()+interval '120 seconds',$2)
             ON CONFLICT(singleton) DO UPDATE SET operation_id=excluded.operation_id,deadline=excluded.deadline,recipients=excluded.recipients
             RETURNING ceil(extract(epoch FROM deadline)*1000)::bigint")
@@ -148,13 +152,13 @@ impl Manager {
         let world = tokio::task::spawn_blocking(move || {
             let mut active = BTreeMap::new();
             for peer in rt.scene.active_peers() {
-                if let Some((scene, channel)) = rt.scene.location(&peer) {
+                if let Some(((scene, channel), nickname)) = rt.scene.online_summary(&peer) {
                     let uid = peer.player.uid;
                     active.insert(
                         uid,
                         Online {
                             uid,
-                            nickname: peer.player.name.clone(),
+                            nickname,
                             scene,
                             channel,
                         },
@@ -231,12 +235,14 @@ impl Manager {
                     "storage":{"total_bytes":s.database["total_bytes"],"game_bytes":s.database["total_bytes"]},
                     "counts":counts,"world":overview.world,"recent_players":recent,"plaza_requests":self.rt.telemetry.plaza_activity(),
                     "scene_fanout":crate::telemetry::room_activity(),
+                    "garden_cache":crate::scene::garden_stats(),
                     "persistence":{"preference_ack":"after_commit","game_pool_size":pool.size(),
                         "game_pool_idle":pool.num_idle(),"game_pool_limit":pool.options().get_max_connections(),
                         "admin_pool_limit":2,"moderation_write_pool_limit":2,"chat_queued_commands_and_publications":queued,
                         "chat_queue_slots":slots},
                     "network":{"charged_input_bytes":network.charged_input_bytes,"game_connections":network.used,
                         "slow_stages":crate::network::slow_stages(),
+                        "performance":crate::network::perf::report(),
                         "tls_connections":network.tls_connections,"tls_admission_rejections":network.tls_admission_rejections,
                         "shared_queued_output_bytes":network.queued_output_bytes,
                         "pressure_closes":network.pressure_closes,"admission_rejections":network.admission_rejections}}),

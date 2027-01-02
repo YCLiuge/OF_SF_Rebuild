@@ -253,17 +253,22 @@ pub(crate) async fn serve(
 }
 pub(crate) async fn run(rt: Arc<Runtime>, mut stop: watch::Receiver<bool>) {
     let d = &rt.deck;
+    use crate::network::perf;
     let mut next_tick = tokio::time::Instant::now();
     loop {
-        let (idle, active) = {
+        let check = Instant::now();
+        let (idle, active, waited) = {
             let h = d.inner.lock().unwrap();
+            let waited = check.elapsed();
             (
                 h.clients.is_empty() && h.rooms.is_empty(),
                 h.rooms
                     .values()
                     .any(|r| matches!(r.phase, Phase::Playing | Phase::Countdown)),
+                waited,
             )
         };
+        perf::DECK_CHECK.record(waited);
         if !active {
             next_tick = tokio::time::Instant::now() + Duration::from_millis(200)
         }
@@ -274,19 +279,28 @@ pub(crate) async fn run(rt: Arc<Runtime>, mut stop: watch::Receiver<bool>) {
             _=d.wake.notified(), if !active=>{},
         }
         let wall = tokio::time::Instant::now();
+        // The idle path can wake on an event instead of a scheduled tick.
+        if active {
+            perf::DECK_LATE.record(wall.saturating_duration_since(next_tick));
+        }
         next_tick =
             if active && wall.saturating_duration_since(next_tick) < Duration::from_millis(32) {
                 next_tick
             } else {
                 wall
             } + Duration::from_nanos(1_000_000_000 / 30);
+        let waiting = Instant::now();
         let mut h = d.inner.lock().unwrap();
         let before = Instant::now();
         h.tick(d.now());
-        let cost = before.elapsed().as_micros() as u64;
+        let elapsed = before.elapsed();
+        let cost = elapsed.as_micros() as u64;
         h.stats.steps += 1;
         h.stats.peak_us = h.stats.peak_us.max(cost);
         h.stats.slow += u64::from(cost > 15000);
+        drop(h);
+        perf::DECK_WAIT.record(before.duration_since(waiting));
+        perf::DECK_COST.record(elapsed);
     }
     let mut h = d.inner.lock().unwrap();
     for id in h.rooms.keys().copied().collect::<Vec<_>>() {

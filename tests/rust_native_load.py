@@ -108,7 +108,13 @@ def run(args):
             driver_env["OFSF_BENCH_CA"]=str(certs/"ca.pem")
             tls_options=["--tls-listen",f"127.0.0.1:{public}","--cert",str(certs/"server.pem"),"--key",str(certs/"server.key")]
         server_env = dict(os.environ, OFSF_DATABASE_URL=dsn)
-        if args.scene_actions:
+        driver_env.pop("OFSF_TEST_MOTION_SAMPLE", None)
+        driver_env.pop("OFSF_TEST_MOTION_FENCE", None)
+        if args.movement_probe:
+            driver_env["OFSF_TEST_MOTION_FENCE"] = str(temp)
+            server_env["OFSF_MOVEMENT_PROBE"] = "1"
+            driver_env["OFSF_TEST_MOTION_SAMPLE"] = "1"
+        if args.scene_actions or args.movement_probe:
             from rust_manager_browser import request
             token = secrets.token_urlsafe(32)
             server_env.update(OF_ADMIN_PORT=str(admin_port), OF_ADMIN_TOKEN=token,
@@ -178,24 +184,50 @@ def run(args):
                 usage = resource.getrusage(resource.RUSAGE_CHILDREN)
                 return usage.ru_utime + usage.ru_stime
             child_start = child_cpu()
+        # Sample the completed workload before closing sockets. Otherwise
+        # 1208 also contains the mass disconnect's expected failed offers.
+        diagnostics = {}
         with subprocess.Popen(cmd,stdout=subprocess.PIPE,text=True,env=driver_env) as done:
             try:
+                if args.movement_probe:
+                    deadline = measured_start + 960
+                    while not (temp / "ready").is_file():
+                        if done.poll() not in (None, 0):
+                            raise RuntimeError(f"Native load driver failed before the live check ({done.returncode})")
+                        if done.returncode == 0 or monotonic() >= deadline:
+                            raise RuntimeError("Missing live counters fence; rebuild native_load")
+                        sleep(.02)
+                    # A TCP read may finish before the writer records its flush.
+                    deadline = monotonic() + 4
+                    while True:
+                        code, data = request(admin_port, "GET", "/admin/v1/operations/realm.telemetry", token)
+                        assert code == 200
+                        live = data["result"]["network"]
+                        frames = live["performance"]["delivery"]["frames"]
+                        if not any(f["unconfirmed"] for f in frames.values()) or monotonic() >= deadline:
+                            break
+                        sleep(.02)
+                    diagnostics["network"] = live
+                    (temp / "release").touch()
                 output, _ = done.communicate(timeout=960)
-            except subprocess.TimeoutExpired:
-                done.kill()
+            except BaseException:
+                if done.poll() is None:
+                    done.kill()
                 done.communicate()
                 raise
             driver_cpu = process_cpu(done) if os.name == "nt" else child_cpu() - child_start
         measured = monotonic() - measured_start
         server_end = process_cpu(proc)
         after = db_counters(query)
-        # Read once, after timing, so an admin query cannot affect a measured
-        # tick. Pressure closes and slow phase counts survive socket teardown.
-        diagnostics = {}
-        if args.scene_actions and proc.poll() is None:
+        # Keep teardown separate. These queries never run inside a measured tick.
+        if (args.scene_actions or args.movement_probe) and proc.poll() is None:
             code, value = request(admin_port, "GET", "/admin/v1/operations/realm.telemetry", token)
             assert code == 200
-            diagnostics["network"] = value["result"]["network"]
+            network = value["result"]["network"]
+            if args.movement_probe:
+                diagnostics["after_close_frames"] = network["performance"]["delivery"]["frames"]
+            else:
+                diagnostics["network"] = network
         if done.returncode:
             if args.scene_actions:
                 print(json.dumps(dict(driver_exit_code=done.returncode, binaries_sha256=artifacts,
@@ -210,6 +242,24 @@ def run(args):
         assert result["players"] == args.players
         no_movement = args.campaign_burst or args.burst or args.writes_only or args.reads_only
         assert result["verified_movement_deliveries"] == (0 if no_movement else args.players*args.rounds*args.group)
+        if args.movement_probe:
+            delivery = result["network"]["performance"]["delivery"]
+            probe = delivery["movement_probe"]
+            expected = result["verified_movement_deliveries"]
+            assert result["verified_self_enters"] == args.players
+            assert result["verified_visible_pairs"] == args.players * (args.group - 1)
+            assert result["network"]["pressure_closes"] == 0
+            for key, count in (("movement_1206", expected),
+                               ("snapshot_1016", args.players),
+                               ("presence_1208", result["verified_presence_frames"])):
+                counters = delivery["frames"][key]
+                assert counters["attempted"] == counters["queued"] == counters["flushed"] == count, (key, counters)
+                assert not any(counters[k] for k in ("rejected", "skipped", "unconfirmed", "write_failed")), counters
+            # The first recorder transitions the sender out of the loading state.
+            assert probe["enabled"] and probe["ready_publications"] == args.players*(args.rounds-1)
+            assert probe["overlapping_publications"] <= probe["ready_publications"]
+            assert probe["candidate_frames"] == probe["ready_publications"]*(args.group-1)
+            assert probe["adjacent_frames"] <= probe["candidate_frames"]
         final_round = 0 if args.burst or args.reads_only else args.rounds-1
         verified_settings = int(query(f"""SELECT count(*) FROM of_native_archive WHERE key=convert_to('native-load-setting','UTF8')
              AND value=convert_to((uid-1000001)::text||'-'||'{final_round}','UTF8')""")[0])
@@ -269,6 +319,8 @@ if __name__ == "__main__":
     parser.add_argument("--tls",action="store_true",help="Connect through the verified public TLS player route")
     parser.add_argument("--preseed-settings",action="store_true",help="Measure established keys rather than first-time creation")
     parser.add_argument("--first-port", type=int, default=0)
+    parser.add_argument("--movement-probe", action="store_true",
+                        help="Verify ordinary 1203 samples and actual 1206 deliveries against telemetry")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--campaign-burst",action="store_true",help="Simultaneously redeem one shared unlimited campaign with real item awards, then reconcile all receipts and balances")
     mode.add_argument("--burst", action="store_true", help="Issue one simultaneous 1211 per online player")
@@ -278,6 +330,8 @@ if __name__ == "__main__":
     mode.add_argument("--scene-actions", action="store_true", help="Each round sends an action, a pose and a position")
     args = parser.parse_args()
     args.build_dir = args.build_dir.resolve()
+    if args.movement_probe and (not args.movement_only or args.rounds < 2):
+        parser.error("--movement-probe requires --movement-only and at least two rounds")
     if args.group < 1 or not 1 <= args.players <= 30000 or args.players%args.group or min(args.rounds,args.rate,args.admissions,args.pg_connections)<1:
         parser.error("Choose equal rooms, 1..30000 players and positive load parameters")
     if args.preseed_settings and (args.movement_only or args.scene_actions or args.campaign_burst):

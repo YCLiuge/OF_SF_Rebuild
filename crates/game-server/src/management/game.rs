@@ -146,7 +146,7 @@ pub async fn gm_command(db: &PgPool, scene: &Scene, peer: &Peer, p: &Packet) -> 
             },
             ("online", "") => (
                 1,
-                format!("本服在线 {} 人", scene.active_peers().len()),
+                format!("本服在线 {} 人", scene.active_count()),
                 "ok",
             ),
             ("give", s) => {

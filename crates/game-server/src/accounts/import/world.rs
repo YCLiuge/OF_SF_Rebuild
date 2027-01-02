@@ -205,7 +205,7 @@ pub(super) async fn apply(
             .unwrap_or(if passed(p) { 9999 } else { 100 });
         let (pos, rot) = if let Some(pose) = loc.get("pose") {
             (
-                vec3(&pose["pos"], false)?.encode_to_vec(),
+                crate::scene::Pose::stored_position(vec3(&pose["pos"], false)?),
                 vec3(&pose["rot"], false)?.encode_to_vec(),
             )
         } else {

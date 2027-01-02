@@ -1,5 +1,6 @@
 //! Admission to a single recipient FIFO. Keep byte reservations with queued frames.
 use super::*;
+use std::num::NonZeroU64;
 
 /// A room publishes identical network bytes to each recipient. Translate identities
 /// once for the room and still charge each recipient's own queue independently.
@@ -24,6 +25,39 @@ impl Broadcast {
     pub(crate) fn try_offer(&self, peer: &Peer) -> io::Result<bool> {
         peer.enqueue(self.msg_id, 0, self.body.clone())
     }
+    /// Each peer gets its normal nonblocking offer immediately. Publish the
+    /// admission counters once per room broadcast, including skipped peers.
+    #[inline]
+    pub(crate) fn offer_many<'a>(
+        &self,
+        peers: impl Iterator<Item = (&'a Peer, &'a Broadcast)>,
+    ) -> usize {
+        delivery::fanout(
+            self.msg_id,
+            peers.map(|(peer, frame)| {
+                (
+                    frame.msg_id,
+                    peer.enqueue_inner(frame.msg_id, 0, frame.body.clone(), None),
+                )
+            }),
+        )
+    }
+    #[inline]
+    pub(crate) fn observe_many<'a>(
+        &self,
+        peers: impl Iterator<Item = (&'a Peer, Option<NonZeroU64>)>,
+    ) -> usize {
+        debug_assert_eq!(self.msg_id, 1206);
+        delivery::fanout(
+            self.msg_id,
+            peers.map(|(peer, group)| {
+                (
+                    self.msg_id,
+                    peer.enqueue_inner(self.msg_id, 0, self.body.clone(), group),
+                )
+            }),
+        )
+    }
     pub(crate) fn fits_wire(&self) -> bool {
         self.body.len() <= wire::MAX_BODY
     }
@@ -33,8 +67,17 @@ impl Peer {
     /// Never wait on a recipient's socket from a scene or another player's task.
     /// Overflow disconnects the lagging stream, preserving order until close.
     pub fn send(&self, msg_id: u32, packet_id: u32, body: Bytes) -> io::Result<()> {
+        self.send_tracked(msg_id, packet_id, body).map(|_| ())
+    }
+    /// A snapshot may only advance the visitor's baseline if it was queued.
+    pub(crate) fn send_tracked(
+        &self,
+        msg_id: u32,
+        packet_id: u32,
+        body: Bytes,
+    ) -> io::Result<bool> {
         let body = crate::identities::packet(msg_id, body, crate::identities::Direction::Output)?;
-        self.enqueue(msg_id, packet_id, body).map(|_| ())
+        self.enqueue(msg_id, packet_id, body)
     }
     /// Foreign visitors never receive a control reserve and cannot close the
     /// native socket. Skip congested viewers before doing any translation.
@@ -50,6 +93,14 @@ impl Peer {
             [(1206 | 1208 | 1936, _)] | [(1208, _), (1206, _)] => {}
             _ => return false,
         }
+        let queued = self.queue_partner_batch(frames);
+        for &(id, _) in frames {
+            delivery::admission(id, &Ok(queued));
+        }
+        queued
+    }
+
+    fn queue_partner_batch(&self, frames: &[(u32, Bytes)]) -> bool {
         let floor = self.queue.max_capacity() / 2;
         if self.queue.capacity() < floor + frames.len() {
             return false;
@@ -76,79 +127,116 @@ impl Peer {
                 return false;
             };
             let weight = (body.len() + 32) as u32;
-            let Some(local) = self.bytes.reserve(weight) else { return false };
-            let Some(capacity) = self.total.charge(self.player.uid, weight) else { return false };
+            let Some(local) = self.bytes.reserve(weight) else {
+                return false;
+            };
+            let Some(capacity) = self.total.charge(self.player.uid, weight) else {
+                return false;
+            };
             *slot = Some(Outbound {
-                packet: Packet { msg_id, packet_id: 0, body },
-                pong_queued_at: None,
+                packet: Packet {
+                    msg_id,
+                    packet_id: 0,
+                    body,
+                },
+                observation: Observation::default(),
                 _peer_bytes: local,
                 _capacity: capacity,
             });
         }
-        if *self.closed.borrow() || self.draining.load(Ordering::Acquire) {
+        if self.is_disconnected() || self.output.draining.load(Ordering::Acquire) {
             return false;
         }
-        for (slot, packet) in slots.zip(pending.into_iter().flatten()) {
-            slot.send(packet);
+        // Start queue timing only after the entire delta has passed admission.
+        for (slot, mut frame) in slots.zip(pending.into_iter().flatten()) {
+            frame.observation = Observation::timestamp(frame.packet.msg_id, None);
+            slot.send(frame);
         }
         true
     }
-    pub(super) fn enqueue(&self, msg_id: u32, packet_id: u32, body: Bytes) -> io::Result<bool> {
+    fn enqueue(&self, msg_id: u32, packet_id: u32, body: Bytes) -> io::Result<bool> {
+        let result = self.enqueue_inner(msg_id, packet_id, body, None);
+        delivery::admission(msg_id, &result);
+        result
+    }
+
+    fn enqueue_inner(
+        &self,
+        msg_id: u32,
+        packet_id: u32,
+        body: Bytes,
+        group: Option<NonZeroU64>,
+    ) -> io::Result<bool> {
         if msg_id == 0 || body.len() > wire::MAX_BODY {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        if *self.closed.borrow() {
+        if self.is_disconnected() {
             return Err(io::ErrorKind::BrokenPipe.into());
         }
         // A player who already requested logout no longer receives room broadcasts.
         // Let publishers finish normally so they cannot cancel the terminal write.
-        if self.draining.load(Ordering::Acquire) {
+        if self.output.draining.load(Ordering::Acquire) {
             return Ok(false);
         }
-        let Some(body) = crate::profile::roster::peer_packet(msg_id, &self.resource_version, body)? else {
+        let Some(body) = crate::profile::roster::peer_packet(msg_id, &self.resource_version, body)?
+        else {
             return Ok(false);
         };
         if msg_id == 1010 {
-            if self.draining.swap(true, Ordering::AcqRel) {
+            if self.output.draining.swap(true, Ordering::AcqRel) {
                 return Ok(false);
             }
             self.invalidate_mod_authority();
         }
         let weight = (body.len() + 32) as u32;
         let queued = (|| {
-            let local = self.bytes.reserve(weight)?;
+            let local = self
+                .bytes
+                .reserve(weight)
+                .ok_or(io::ErrorKind::WouldBlock)?;
             // Bulk data cannot consume another socket's small control reserve.
             // Both paths still enter the same FIFO and obey the peer byte cap.
-            let capacity = self.total.charge(self.player.uid, weight).or_else(|| {
-                if weight <= CONTROL_FRAME
-                    && matches!(msg_id, 1002 | 1004 | 1008 | 1010 | 1212 | 1214)
-                {
-                    self.control.reserve(weight).map(Charge::one)
-                } else {
-                    None
-                }
-            })?;
-            self.queue
-                .try_send(Outbound {
-                    pong_queued_at: (msg_id == 1008).then(Instant::now),
-                    packet: Packet {
-                        msg_id,
-                        packet_id,
-                        body,
-                    },
-                    _peer_bytes: local,
-                    _capacity: capacity,
+            let capacity = self
+                .total
+                .charge(self.player.uid, weight)
+                .or_else(|| {
+                    if weight <= CONTROL_FRAME
+                        && matches!(msg_id, 1002 | 1004 | 1008 | 1010 | 1212 | 1214)
+                    {
+                        self.control.reserve(weight).map(Charge::one)
+                    } else {
+                        None
+                    }
                 })
-                .ok()
+                .ok_or(io::ErrorKind::WouldBlock)?;
+            // Reserve synchronously after both byte charges. On pressure, the
+            // failure path carries () instead of copying a full outbound frame.
+            let observation = Observation::timestamp(msg_id, group);
+            let slot = self.queue.try_reserve().map_err(|error| match error {
+                mpsc::error::TrySendError::Full(()) => io::ErrorKind::WouldBlock,
+                mpsc::error::TrySendError::Closed(()) => io::ErrorKind::BrokenPipe,
+            })?;
+            slot.send(Outbound {
+                observation,
+                packet: Packet {
+                    msg_id,
+                    packet_id,
+                    body,
+                },
+                _peer_bytes: local,
+                _capacity: capacity,
+            });
+            Ok::<(), io::ErrorKind>(())
         })();
-        if queued.is_none() {
-            if msg_id != 1010 && self.draining.load(Ordering::Acquire) {
+        if let Err(kind) = queued {
+            if msg_id != 1010 && self.output.draining.load(Ordering::Acquire) {
                 return Ok(false);
             }
-            if self.mark_closed() {
+            // A failed writer can drop the receiver before notifying the session.
+            if self.mark_closed() && kind == io::ErrorKind::WouldBlock {
                 PRESSURE_CLOSES.fetch_add(1, Ordering::Relaxed);
             }
-            return Err(io::ErrorKind::WouldBlock.into());
+            return Err(kind.into());
         }
         Ok(true)
     }

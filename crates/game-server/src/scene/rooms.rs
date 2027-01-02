@@ -98,7 +98,13 @@ impl Scene {
 
     pub fn stage_house(&self, key: Key, peer: &Peer, data: pb::SceneData, left: u32) {
         let room = self.rooms.reserve(key, peer);
-        room.lock().unwrap().garden = Some(Box::new(data));
+        // The housing gate serializes committed edits. Build before acquiring
+        // the membership lock and retire the old maps after releasing it.
+        let began = std::time::Instant::now();
+        let next = Box::new(garden::Garden::stage(data));
+        crate::network::perf::LAYOUT_PREPARE.record(began.elapsed());
+        let previous = furniture_view::replace(&mut room.lock().unwrap(), key, next);
+        drop(previous);
         if self.update_garden_likes(key, peer, left, None) {
             return;
         }
@@ -120,16 +126,20 @@ impl Scene {
         left: u32,
         total: Option<i64>,
     ) -> bool {
-        let Ok(entry) = self.entry(peer) else { return false };
+        let Ok(entry) = self.entry(peer) else {
+            return false;
+        };
         let mut cursor = entry.cursor.lock().unwrap();
-        let Some((current, room)) = &cursor.location else { return false };
+        let Some((current, room)) = &cursor.location else {
+            return false;
+        };
         if *current != key {
             return false;
         }
         if let Some(total) = total {
             let mut room = room.lock().unwrap();
-            if let Some(garden) = room.garden.as_mut().and_then(|g| g.scene_garden_data.as_mut()) {
-                garden.likes_num = total;
+            if let Some(garden) = room.garden.as_mut() {
+                garden.set_likes(total);
             }
         }
         cursor.like_budget = left;

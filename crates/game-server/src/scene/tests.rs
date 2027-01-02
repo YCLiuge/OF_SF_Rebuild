@@ -1,9 +1,11 @@
 mod chat_maps;
 mod hot_paths;
+mod online;
 mod explorer;
 mod idle;
 mod poster_hud;
 mod visibility;
+mod round_furniture;
 
 use super::*;
 use crate::{auth::Player, network::TestOutbox};

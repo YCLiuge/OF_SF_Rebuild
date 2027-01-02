@@ -38,6 +38,20 @@ impl Room {
         self.offer_views(team, except, notice, None, None)
     }
 
+    // Only an identical public projection reaches this branch. Self echoes
+    // remain untagged FIFO barriers even when the dry run is enabled.
+    pub(super) fn observe_movement(
+        &self,
+        source: u32,
+        frame: &Broadcast,
+        group: std::num::NonZeroU64,
+    ) -> usize {
+        frame.observe_many(self.audience(0, None).map(|member| {
+            let tag = (member.peer.player.uid != source).then_some(group);
+            (&member.peer, tag)
+        }))
+    }
+
     pub(super) fn offer_views(
         &self,
         team: u32,
@@ -46,13 +60,10 @@ impl Room {
         ordinary: Option<&Broadcast>,
         legacy: Option<&Broadcast>,
     ) -> usize {
-        let mut recipients = 0;
-        for member in self.audience(team, except) {
+        notice.offer_many(self.audience(team, except).map(|member| {
             let frame = select(&member.peer, member.restored, notice, ordinary, legacy);
-            frame.offer(&member.peer);
-            recipients += 1;
-        }
-        recipients
+            (&member.peer, frame)
+        }))
     }
 
     pub(super) fn publish_view(
@@ -90,16 +101,15 @@ impl Room {
         } else {
             None
         };
-        let legacy = if hidden
-            && (!first.restored || audience.any(|member| !member.restored))
-        {
+        let legacy = if hidden && (!first.restored || audience.any(|member| !member.restored)) {
             let mut projected = actor.clone();
             roster::scene_player(&mut projected);
             Some(encode(projected)?)
         } else {
             None
         };
-        let recipients = self.offer_views(team, except, &notice, ordinary.as_ref(), legacy.as_ref());
+        let recipients =
+            self.offer_views(team, except, &notice, ordinary.as_ref(), legacy.as_ref());
         crate::telemetry::room_fanout(uid, 1208, recipients);
         Ok(())
     }

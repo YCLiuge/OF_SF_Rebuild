@@ -75,6 +75,13 @@ def run(args):
                 fixture("native_home", flag)
             fixture("native_home")
             fixture("native_fullsave", "--plaza")
+        if "management" in args.groups:
+            # Use the same disposable cluster as the wire fixtures. Cover
+            # player-facing effects as well as the management HTTP response.
+            # Campaigns and offline skill verification both consume the second
+            # player's one-use ticket. Give each an independent test realm.
+            fixture("native_management", "--isolation", "--campaigns", "--calendar", "--drain")
+            fixture("native_management", "--life-loadouts", "--photos", "--gifts")
         if "federation" in args.groups:
             fixture("scene_federation")
         if "relay" in args.groups:
@@ -101,6 +108,13 @@ def run(args):
             for flag in ("--roster", "--dye", "--world", "--pin"):
                 fixture("native_fullsave", flag)
             fixture("native_tls", "--handoff")
+        if "movement-probe" in args.groups:
+            check("ordinary movement telemetry", [
+                sys.executable, tests / "rust_native_load.py",
+                "--resources", legacy / "resources", "--build-dir", binary.parent,
+                "--players", "96", "--group", "32", "--rounds", "40", "--rate", "1200",
+                "--workers", "4", "--movement-only", "--movement-probe",
+            ], measurements=True)
         if "load" in args.groups:
             fixture("paired_actions", "--slow-reader")
             check("native movement", [sys.executable, tests / "rust_native_load.py",
@@ -119,6 +133,6 @@ if __name__ == "__main__":
     parser.add_argument("--test-exe", type=Path, help="Also run the normally ignored Rust tests")
     parser.add_argument("--output", type=Path, help="Save timings and load measurements as JSON")
     parser.add_argument("--observe", action="store_true", help="Count replies and notices in isolated gameplay fixtures")
-    parser.add_argument("--groups", nargs="+", choices=["scene", "game", "sewing", "load", "story", "federation", "relay"],
+    parser.add_argument("--groups", nargs="+", choices=["scene", "game", "sewing", "load", "movement-probe", "story", "federation", "relay", "management"],
                         default=["scene"])
     run(parser.parse_args())

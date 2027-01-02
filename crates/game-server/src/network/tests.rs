@@ -4,6 +4,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 struct TestAuthority {
     available: Mutex<HashSet<String>>,
+    released: Mutex<Vec<i64>>,
     departed: Mutex<Vec<u64>>,
 }
 
@@ -92,6 +93,9 @@ impl GameRuntime for TestAuthority {
         }
         Ok(true)
     }
+    async fn release_reservation(&self, p: &Player) {
+        self.released.lock().unwrap().push(p.epoch);
+    }
     async fn dispatch(&self, peer: &Peer, packet: Packet) -> io::Result<()> {
         if packet.msg_id == 9099 {
             assert_eq!(peer.client_version.as_ref(), "mod");
@@ -104,7 +108,7 @@ impl GameRuntime for TestAuthority {
     }
 }
 
-async fn send(socket: &mut TcpStream, kind: u32, id: u32, body: Bytes) {
+async fn send(socket: &mut (impl AsyncWrite + Unpin), kind: u32, id: u32, body: Bytes) {
     let packet = Packet {
         msg_id: kind,
         packet_id: id,
@@ -127,7 +131,7 @@ struct Received {
     seq: u32,
 }
 
-async fn receive(socket: &mut TcpStream) -> (Received, Vec<u8>) {
+async fn receive(socket: &mut (impl AsyncRead + Unpin)) -> (Received, Vec<u8>) {
     let mut header = vec![0u8; socket.read_u16().await.unwrap() as usize];
     socket.read_exact(&mut header).await.unwrap();
     let h = Received::decode(header.as_slice()).unwrap();
@@ -217,6 +221,7 @@ async fn read_eof_releases_the_session_while_the_last_write_is_blocked() {
     let server = Arc::new(Server::new());
     let rt = Arc::new(TestAuthority {
         available: Mutex::new(["one".into()].into()),
+        released: Default::default(),
         departed: Mutex::default(),
     });
     let (_stop, shutdown) = watch::channel(false);
@@ -259,6 +264,7 @@ async fn native_login_prelogin_archive_sequences_takeover_and_shutdown() {
         let addr = listener.local_addr().unwrap();
         let rt = Arc::new(TestAuthority {
             available: Mutex::new(["one".into(), "resume".into()].into()),
+            released: Default::default(),
             departed: Mutex::new(Vec::new()),
         });
         let (stop, shutdown) = watch::channel(false);
@@ -305,6 +311,7 @@ async fn native_login_prelogin_archive_sequences_takeover_and_shutdown() {
         stop.send(true).unwrap();
         server.await.unwrap().unwrap();
         assert_eq!(rt.departed.lock().unwrap().len(), 2);
+        assert!(rt.released.lock().unwrap().is_empty());
     })
     .await
     .unwrap();
@@ -316,10 +323,11 @@ async fn promotion_error_preserves_active_socket_and_its_next_game_commands() {
     let addr = listener.local_addr().unwrap();
     let rt = Arc::new(TestAuthority {
         available: Mutex::new(["one".into(), "broken".into(), "resume".into()].into()),
+        released: Default::default(),
         departed: Default::default(),
     });
     let (stop, shutdown) = watch::channel(false);
-    let server = tokio::spawn(serve(listener, rt, 8, shutdown));
+    let server = tokio::spawn(serve(listener, rt.clone(), 8, shutdown));
     let mut old = TcpStream::connect(addr).await.unwrap();
     assert_eq!(
         verify(&mut old, "one").await,
@@ -329,6 +337,11 @@ async fn promotion_error_preserves_active_socket_and_its_next_game_commands() {
     assert_eq!(receive(&mut old).await.0.msg_id, 1004);
     let mut attempted = TcpStream::connect(addr).await.unwrap();
     assert_eq!(verify(&mut attempted, "broken").await, auth::verified(None));
+    // EOF confirms both the rejection and ticket release have completed.
+    // World departure would also release the live owner's UID-scoped furniture.
+    assert_eq!(attempted.read(&mut [0]).await.unwrap(), 0);
+    assert_eq!(*rt.released.lock().unwrap(), [2]);
+    assert!(rt.departed.lock().unwrap().is_empty());
     for (kind, id) in [(1007, 4), (1211, 5)] {
         send(&mut old, kind, id, Bytes::from_static(b"still connected")).await;
         let (h, body) = receive(&mut old).await;
@@ -343,6 +356,8 @@ async fn promotion_error_preserves_active_socket_and_its_next_game_commands() {
     assert_eq!(old.read(&mut [0]).await.unwrap(), 0);
     stop.send(true).unwrap();
     server.await.unwrap().unwrap();
+    assert_eq!(*rt.released.lock().unwrap(), [2]);
+    assert_eq!(*rt.departed.lock().unwrap(), [1, 3]);
 }
 
 #[test]
@@ -468,6 +483,7 @@ async fn stalled_world_budget_preserves_small_control_replies_in_wire_order() {
     assert_eq!(out.recv().await.unwrap().packet.packet_id, 9);
 }
 
+#[derive(Default)]
 struct BlockedTransaction {
     reserved: AtomicU64,
     active: AtomicU64,
@@ -563,9 +579,28 @@ async fn explorer_login_and_resume_require_a_matching_ticket_and_resource_label(
 }
 
 impl GameRuntime for BlockedTransaction {
-    async fn consume_ticket(&self, token: &str, _slot: Option<&str>) -> io::Result<Option<Player>> {
-        let epoch: u64 = token.parse().unwrap();
+    async fn local_launcher(
+        &self,
+        _: crate::accounts::seats::Endpoints,
+        req: &VerifyLoginTokenReq,
+    ) -> io::Result<Option<crate::accounts::seats::LauncherTicket>> {
+        match req.login_token.as_str() {
+            "slow-proof" => std::future::pending().await,
+            "verified-proof" => Ok(Some(crate::accounts::seats::LauncherTicket::new(
+                "oft_17".into(),
+                player().slot,
+            ))),
+            _ => Ok(None),
+        }
+    }
+    async fn consume_ticket(&self, token: &str, slot: Option<&str>) -> io::Result<Option<Player>> {
+        let epoch: u64 = token.strip_prefix("oft_").unwrap_or(token).parse().unwrap();
         self.reserved.fetch_max(epoch, Ordering::SeqCst);
+        if epoch == 17 {
+            assert_eq!(slot, Some("private-role"));
+            self.entered.notify_one();
+            self.commit.notified().await;
+        }
         Ok(Some(Player {
             epoch: epoch as i64,
             ..player()
@@ -578,6 +613,9 @@ impl GameRuntime for BlockedTransaction {
         self.active.store(player.epoch as u64, Ordering::SeqCst);
         self.events.lock().unwrap().push((player.epoch, "activate"));
         Ok(true)
+    }
+    async fn release_reservation(&self, p: &Player) {
+        self.events.lock().unwrap().push((p.epoch, "released"));
     }
     async fn dispatch(&self, p: &Peer, _: Packet) -> io::Result<()> {
         assert_eq!(p.player.epoch, 1);
@@ -597,16 +635,67 @@ impl GameRuntime for BlockedTransaction {
 }
 
 #[tokio::test]
+async fn local_login_bounds_proof_but_preserves_late_committed_epoch_for_rejection() {
+    let addr = ([127, 0, 0, 1], 10001).into();
+    timeout(Duration::from_secs(3), async {
+        for (token, identity, budget_ms, commit) in [
+            ("slow-proof", "sdk-identity", 20, false),
+            ("verified-proof", "sdk-identity", 0, false),
+            ("oft_17", "private-role", 0, false),
+            ("verified-proof", "sdk-identity", 80, true),
+            ("oft_17", "private-role", 80, true),
+        ] {
+            let db = Arc::new(BlockedTransaction::default());
+            db.active.store(1, Ordering::SeqCst);
+            let server = Arc::new(Server::new());
+            let (mut client, worker) = tokio::io::duplex(4096);
+            let (read, write) = tokio::io::split(worker);
+            let (_stop, shutdown) = watch::channel(false);
+            let req = VerifyLoginTokenReq {
+                login_token: token.into(),
+                sdk_uid: identity.into(),
+                ..Default::default()
+            };
+            send(&mut client, auth::VERIFY_REQ, 71, req.encode_to_vec().into()).await;
+            let deadline = Instant::now() + Duration::from_millis(budget_ms);
+            let login = session::Login {
+                deadline,
+                public_ticket: None,
+                launcher: Some((addr, addr)),
+            };
+            let (result, ()) = tokio::join!(
+                session::run(read, write, login, server, db.clone(), shutdown),
+                async {
+                    if commit {
+                        db.entered.notified().await;
+                        tokio::time::sleep_until(deadline + Duration::from_millis(10)).await;
+                        db.commit.notify_one();
+                    }
+                }
+            );
+            assert_eq!(db.active.load(Ordering::SeqCst), 1);
+            if !commit {
+                assert!(matches!(result, Err(e) if e.kind() == io::ErrorKind::TimedOut));
+                assert_eq!(db.reserved.load(Ordering::SeqCst), 0);
+                assert!(db.events.lock().unwrap().is_empty());
+                continue;
+            }
+            result.unwrap();
+            let (header, body) = receive(&mut client).await;
+            assert_eq!((header.msg_id, header.packet_id), (auth::VERIFY_RSP, 71));
+            assert_eq!(body, auth::verified(None));
+            assert_eq!(*db.events.lock().unwrap(), [(17, "released")]);
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
 async fn blocked_predecessor_rejects_reconnect_within_deadline_and_retains_handoff_order() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    let db = Arc::new(BlockedTransaction {
-        reserved: Default::default(),
-        active: Default::default(),
-        entered: Default::default(),
-        commit: Default::default(),
-        events: Default::default(),
-    });
+    let db = Arc::new(BlockedTransaction::default());
     let (stop, shutdown) = watch::channel(false);
     let server = tokio::spawn(serve(listener, db.clone(), 16, shutdown));
     let mut first = TcpStream::connect(addr).await.unwrap();
@@ -671,4 +760,57 @@ async fn blocked_predecessor_rejects_reconnect_within_deadline_and_retains_hando
     drop(last);
     stop.send(true).unwrap();
     server.await.unwrap().unwrap();
+    let events = db.events.lock().unwrap();
+    let epochs = |event: &str| {
+        let mut result = events
+            .iter()
+            .filter_map(|&(epoch, kind)| (kind == event).then_some(epoch))
+            .collect::<Vec<_>>();
+        result.sort_unstable();
+        result
+    };
+    assert_eq!(epochs("released"), [2, 3]); // handoff timeout and superseded reservation
+    assert_eq!(epochs("closed"), [1, 4]); // replaced owner and final shutdown
+}
+
+#[tokio::test]
+async fn expired_public_ticket_never_reserves_the_player() {
+    let db = Arc::new(BlockedTransaction::default());
+    let (_client, worker) = tokio::io::duplex(1024);
+    let (read, write) = tokio::io::split(worker);
+    let (_stop, shutdown) = watch::channel(false);
+    let login = session::Login {
+        deadline: Instant::now(),
+        public_ticket: Some((71, "oft_18".into())),
+        launcher: None,
+    };
+    let result = session::run(read, write, login, Arc::new(Server::new()), db.clone(), shutdown).await;
+    assert!(matches!(result, Err(e) if e.kind() == io::ErrorKind::TimedOut));
+    assert_eq!(db.reserved.load(Ordering::SeqCst), 0);
+    assert!(db.events.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn waiting_for_the_uid_gate_cannot_extend_the_handshake() {
+    let server = Server::new();
+    let runtime = BlockedTransaction::default();
+    let lane = Arc::new(tokio::sync::Mutex::new(()));
+    let (_stop, shutdown) = watch::channel(false);
+    for id in [auth::LOGIN_REQ, auth::ARCHIVE_REQ] {
+        for busy in [false, true] {
+            let (mut peer, mut queue) = Peer::new(player(), 1, server.output.clone());
+            let (mut client, mut reader) = tokio::io::duplex(1024);
+            send(&mut client, id, 12, Bytes::new()).await;
+            let _busy = busy.then(|| lane.try_lock().unwrap());
+            let deadline = Instant::now() + Duration::from_millis(if busy { 25 } else { 0 });
+            let result = timeout(
+                Duration::from_secs(1),
+                session::gameplay(&runtime, &server, &lane, &mut peer, &mut reader, shutdown.clone(), deadline),
+            )
+            .await
+            .expect("a pending handoff cannot block a handshake forever");
+            assert!(matches!(result, Err(e) if e.kind() == io::ErrorKind::TimedOut));
+            assert!(queue.try_recv().is_err());
+        }
+    }
 }

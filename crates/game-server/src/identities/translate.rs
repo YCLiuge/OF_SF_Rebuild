@@ -96,6 +96,11 @@ pub(super) fn message(
                 let (part, rest) = src.split_at_checked(len).ok_or_else(malformed)?;
                 src = rest;
                 match action {
+                    // When only public labels differ, a nested wire-only section
+                    // (notably a large furniture map in 1016) cannot change. Keep
+                    // validating its length above. Never skip inbound translation.
+                    Field::Nested(child) if dir == Direction::Output
+                        && labels.different_wire == 0 && !fields::CONTAINS_LABEL[child] => None,
                     Field::Nested(child) => message(child, part, labels, dir, depth + 1)?,
                     Field::Wire | Field::Label => {
                         rewrite_packed(part, labels, matches!(action, Field::Label), dir)?

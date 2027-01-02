@@ -10,6 +10,8 @@ mod fanout;
 pub(crate) mod federation;
 pub(crate) mod partners;
 mod furniture_view;
+mod garden;
+pub(crate) use garden::stats as garden_stats;
 pub(crate) mod gomoku;
 mod instance;
 mod loading;
@@ -17,6 +19,7 @@ mod actor;
 mod membership;
 mod online;
 mod pose;
+pub(crate) use pose::Pose;
 mod presence;
 mod round;
 mod snapshot;
@@ -27,6 +30,7 @@ mod messages;
 mod mod_view;
 pub(crate) use mod_view::{ModAuthority, ModFeed, ModKey, ModScope};
 mod movement;
+pub(crate) use movement::observation::enabled as movement_observation;
 mod passengers;
 mod rooms;
 mod public_roster;
@@ -97,6 +101,7 @@ struct Member {
 #[derive(Default)]
 struct Room {
     history: loading::History,
+    movement_window: Option<Box<movement::observation::Window>>,
     remote: Option<Arc<federation::RemoteView>>,
     round_sessions: std::sync::Weak<Vec<(u32, u64)>>,
     mod_journal: Option<mod_view::Journal<of_mod_protocol::extension::MemberChanged>>,
@@ -105,7 +110,9 @@ struct Room {
     occupied_seats: BTreeMap<(i64, i32), u32>,
     boards: HashMap<i64, gomoku::Board>,
     members: BTreeMap<u32, Member>,
-    garden: Option<Box<pb::SceneData>>,
+    garden: Option<Box<garden::Garden>>,
+    furniture_revision: Arc<()>,
+    furniture_notices: u64,
     beacons: BTreeMap<u32, beacons::Beacon>,
 }
 struct Cursor {
@@ -162,6 +169,8 @@ impl Hud {
 }
 struct Connection {
     generation: u64,
+    // A transfer writes directly to SQL, independently of the periodic scan.
+    checkpoint_dirty: std::sync::atomic::AtomicBool,
     peer: Peer,
     cursor: Mutex<Cursor>,
 }
@@ -296,8 +305,13 @@ impl Scene {
     pub fn publish_room(&self, key: Key, id: u32, body: Bytes, except: Option<u32>) {
         let Some(room) = self.existing_room(key) else { return };
         let Ok(notice) = crate::network::Broadcast::new(id, body) else { return };
-        let room = room.lock().unwrap();
+        let mut room = room.lock().unwrap();
         let recipients = room.offer_team(0, except, &notice);
+        // A viewer can enter a round after the edit, before this offer.
+        // Count the broadcast even if every public recipient is away.
+        if matches!(id, 1696 | 1698 | 2614 | 2628 | 2750) {
+            room.furniture_notices = room.furniture_notices.wrapping_add(1);
+        }
         crate::telemetry::room_fanout(key.1, id, recipients);
     }
     pub(crate) fn publish_wish_beacon(&self, key: Key, notice: pb::PlaceMoonSpotNotice) {

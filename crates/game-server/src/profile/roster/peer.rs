@@ -1,7 +1,7 @@
 //! Low-frequency public views can be shared before the recipient is known.
 //! Apply the optional-character projection only to a recipient's decoded copy.
 //! Scene actors and recorders use shared, pre-encoded variants in scene/fanout.
-use super::{explorer_enabled, pb, project_ids, restored, EXPLORER, EXPLORER_FALLBACK};
+use super::{available, explorer_enabled, pb, project_ids, restored, EXPLORER, EXPLORER_FALLBACK};
 use prost::{bytes::Bytes, Message};
 use std::io;
 
@@ -99,6 +99,13 @@ pub(super) fn copy_view<T: Message + Default>(original: Bytes, edit: impl FnOnce
 
 #[inline]
 pub(crate) fn peer_packet(id: u32, label: &str, body: Bytes) -> io::Result<Option<Bytes>> {
+    // Scene fanout already picked the capability-specific 1206 projection.
+    // Keep the hot path out of the two low-frequency inventory dispatch tables.
+    if id == 1206 { return Ok(Some(body)); }
+    project_if_needed(id, label, body)
+}
+
+fn project_if_needed(id: u32, label: &str, body: Bytes) -> io::Result<Option<Bytes>> {
     // No payload inspection for chat, motion, snapshots or login.
     if !matches!(id,
         1302 | 1728 | 1740 | 1966 | 2120 | 2407 | 2423 | 2446 | 2458 | 2462 |
@@ -108,6 +115,11 @@ pub(crate) fn peer_packet(id: u32, label: &str, body: Bytes) -> io::Result<Optio
     }
     if explorer_enabled(label) {
         return Ok(Some(body));
+    }
+    // A garden notice may refer to any of the nine restored residents even
+    // when it contains no explorer marker. Inspect just this typed message.
+    if id == 2628 {
+        return project(id, label, body);
     }
     // These messages are encoded by prost. A matching varint only triggers a
     // typed inspection: a UID, photograph code or string is never rewritten.
@@ -145,12 +157,11 @@ fn project(id: u32, label: &str, body: Bytes) -> io::Result<Option<Bytes>> {
             m.info.as_mut().is_some_and(|v| substitute(&mut v.character_id))
         }),
         2628 => {
-            // Optional residents are absent from the ordinary scene snapshot.
-            // Suppress their corresponding placement and recall notices too.
+            // 1016 and 2628 index the same residents by original character ID.
             let mut m = pb::GardenPlaceCharacterNotice::decode(body.clone())
                 .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-            let remove = m.remove_character_id == EXPLORER;
-            let place = m.character.as_ref().is_some_and(|c| c.character_id == EXPLORER);
+            let remove = m.remove_character_id != 0 && !available(m.remove_character_id, label);
+            let place = m.character.as_ref().is_some_and(|c| !available(c.character_id, label));
             if !remove && !place {
                 return Ok(Some(body));
             }

@@ -80,11 +80,14 @@ impl GameRuntime for Runtime {
         if !self.scene.owns_native_uid(p.uid) {return Ok(false);}
         activation::activate(&self.accounts.pool,i64::from(p.uid),p.epoch).await
     }
-    async fn local_launcher(&self,socket:crate::accounts::seats::Endpoints,req:&crate::proto::VerifyLoginTokenReq)->io::Result<Option<Player>>{
-        let result=if crate::accounts::seats::enabled(){crate::accounts::seats::consume(&self.accounts,socket,req).await}
+    async fn release_reservation(&self,p:&Player){
+        self.accounts.release_resume(p).await;
+    }
+    async fn local_launcher(&self,socket:crate::accounts::seats::Endpoints,req:&crate::proto::VerifyLoginTokenReq)->io::Result<Option<crate::accounts::seats::LauncherTicket>>{
+        let result=if crate::accounts::seats::enabled(){crate::accounts::seats::prepare_login(&self.accounts,socket,req).await}
             else{crate::accounts::sdk::authenticate(&self.accounts,socket.0.ip(),req).await};
         match result{
-            Ok(player)=>Ok(player),Err(crate::accounts::Failure(n,_)) if n<500=>Ok(None),
+            Ok(grant)=>Ok(grant),Err(crate::accounts::Failure(n,_)) if n<500=>Ok(None),
             Err(_)=>Err(io::Error::other("local launcher authentication unavailable"))
         }
     }
@@ -103,10 +106,10 @@ impl GameRuntime for Runtime {
     }
     async fn disconnected(&self,p:&Peer){
         if let (Ok(teams),Some(old))=(crate::multiplayer::service(),self.scene.location(p)){if let Err(e)=teams.departed(&self.accounts.pool,&self.scene,p,old,true).await{eprintln!("team disconnect uid={} failed: {e}",p.player.uid)}}
-        let pose=self.scene.pose(p);
+        let pose=self.scene.pose_sample(p);
         if let Some(old)=self.housing.active_room(p.player.uid){if let Err(e)=self.housing.leave(&self.accounts.pool,&self.scene,p,old,true).await{eprintln!("private home cleanup uid={} failed: {e}",p.player.uid)}}
         self.scene.leave(p);
-        if let Err(e)=self.checkpoint(p,pose).await{eprintln!("position checkpoint uid={} failed: {e}",p.player.uid)}
+        if let Err(e)=self.checkpoint(p,pose,true).await{eprintln!("position checkpoint uid={} failed: {e}",p.player.uid)}
         self.accounts.release_resume(&p.player).await;
     }
 }

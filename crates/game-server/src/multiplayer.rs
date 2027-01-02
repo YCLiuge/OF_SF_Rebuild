@@ -18,6 +18,10 @@ mod rounds;
 type Tx<'a> = Transaction<'a, Postgres>;
 type Team = (i64, String, i64, i64, i64);
 type Notice = (Vec<u32>, u32, Bytes);
+pub(crate) struct RoundLogin {
+    team: i64,
+    gate: OwnedMutexGuard<()>,
+}
 struct Mode {
     sub: u32,
     max: u32,
@@ -182,16 +186,75 @@ impl Teams {
         .fetch_optional(&mut **tx)
         .await?)
     }
-    pub async fn login(&self, db: &PgPool, s: &Scene, p: &Peer) -> Result<()> {
+    // A reconnect must have its audience before the first 1016 and ENTER.
+    // The beacon cache only selects candidates. Check the authenticated
+    // session, membership and live round together under the team's gate.
+    pub(crate) async fn resume_before_entry(
+        &self,
+        db: &PgPool,
+        s: &Scene,
+        p: &Peer,
+    ) -> Result<Option<RoundLogin>> {
+        if p.plaza_on_login.load(std::sync::atomic::Ordering::Acquire) {
+            return Ok(None);
+        }
+        let candidate = self
+            .beacon_roles
+            .lock()
+            .unwrap()
+            .get(&p.player.uid)
+            .filter(|b| b.status == 4)
+            .map(|b| b.owner_id);
+        let Some(id) = candidate else { return Ok(None) };
+        let team = i64::from(id);
+        let gate = self.gate(team).await;
+        let saved: Option<(String, Vec<u8>)> = sqlx::query_as(
+            "SELECT r.state,b.data FROM of_native_mp_members m
+             JOIN of_native_mp_rounds r ON r.team=m.team
+             JOIN of_native_mp_beacons b ON b.team=m.team
+             JOIN of_native_players p ON p.uid=m.player
+             WHERE m.player=$1 AND p.epoch=$2 AND m.team=$3",
+        )
+        .bind(i64::from(p.player.uid))
+        .bind(p.player.epoch)
+        .bind(team)
+        .fetch_optional(db)
+        .await?;
+        let Some((state, raw)) = saved else { return Ok(None) };
+        let round: rounds::Round = serde_json::from_str(&state)?;
+        let beacon = pb::MpBeacon::decode(raw.as_slice())?;
+        if !round.active.contains(&p.player.uid)
+            || (p.player.scene, p.player.channel) != (beacon.scene_id, beacon.channel_label)
+        {
+            return Ok(None);
+        }
+        s.set_round_room(p, id);
+        anyhow::ensure!(p.room_team() == id, "round login closed before entry");
+        Ok(Some(RoundLogin { team, gate }))
+    }
+    pub(crate) async fn login(
+        &self,
+        db: &PgPool,
+        s: &Scene,
+        p: &Peer,
+        resume: Option<RoundLogin>,
+    ) -> Result<()> {
         let uid = i64::from(p.player.uid);
         let reset_plaza=p.plaza_on_login.swap(false,std::sync::atomic::Ordering::AcqRel);
-        let own: Option<i64> =
+        let own: Option<i64> = if let Some(login) = &resume {
+            Some(login.team)
+        } else {
             sqlx::query_scalar("SELECT team FROM of_native_mp_members WHERE player=$1")
                 .bind(uid)
                 .fetch_optional(db)
-                .await?;
+                .await?
+        };
         if let Some(id) = own {
-            let _gate = self.gate(id).await;
+            // Keep dismissal ordered after 2462, without reacquiring our gate.
+            let _gate = match resume {
+                Some(login) => login.gate,
+                None => self.gate(id).await,
+            };
             let mut tx = db.begin().await?;
             if let Some(team) = self.team(&mut tx, id).await? {
                 let mut detail = self.detail(&mut tx, s, &team).await?;

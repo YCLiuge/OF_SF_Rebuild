@@ -27,7 +27,7 @@ impl Runtime {
                 .await?;
         }
         work.mark(TransferStep::Departure);
-        self.checkpoint(peer, self.scene.pose(peer)).await?;
+        self.checkpoint(peer, self.scene.pose_sample(peer), false).await?;
         work.mark(TransferStep::Checkpoint);
         if source.is_some_and(|(s, _)| s != 9999) && destination.is_some_and(|(s, _)| s == 9999) {
             crate::story::entered_plaza(pool, peer).await?;

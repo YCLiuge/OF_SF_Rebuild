@@ -1,7 +1,12 @@
 //! Build the per-viewer 1016 and publish subsequent roster changes in room order.
 use super::*;
 
-pub(super) fn projected_actor(m: &Member, mounted: &HashMap<u32, u32>, restored: bool, explorer: bool) -> pb::ScenePlayer {
+pub(super) fn projected_actor(
+    m: &Member,
+    mounted: &HashMap<u32, u32>,
+    restored: bool,
+    explorer: bool,
+) -> pb::ScenePlayer {
     let mut actor = m.view.clone();
     if let Some(template) = mounted.get(&m.peer.player.uid) {
         actor.vehicle_item_id = *template;
@@ -11,7 +16,13 @@ pub(super) fn projected_actor(m: &Member, mounted: &HashMap<u32, u32>, restored:
     }
     actor
 }
-fn snapshot(room: &Room, key: Key, peer: &Peer, cursor: &Cursor) -> pb::SceneDataNotice {
+fn projection(
+    room: &Room,
+    key: Key,
+    peer: &Peer,
+    cursor: &Cursor,
+    prepared: bool,
+) -> pb::SceneDataNotice {
     // The native client expects its own character at the head of its scene snapshot.
     let own = room.members.get(&peer.player.uid).into_iter();
     let team = peer.room_team();
@@ -19,7 +30,9 @@ fn snapshot(room: &Room, key: Key, peer: &Peer, cursor: &Cursor) -> pb::SceneDat
     let time = game_time();
     let mut base = starter::scenery(key.0);
     if key.0 == 1 {
-        let pos = own.clone().next()
+        let pos = own
+            .clone()
+            .next()
             .filter(|_| cursor.instance.is_none())
             .and_then(|m| m.view.team.as_ref()?.char1.as_ref()?.pos);
         peer.story_battle.snapshot(&mut base.flag_ids, pos);
@@ -41,11 +54,19 @@ fn snapshot(room: &Room, key: Key, peer: &Peer, cursor: &Cursor) -> pb::SceneDat
         merged.extend(scores.iter().map(|(&id, v)| (id, *v)));
         base.challenges = merged.into_values().collect();
     }
-    base.m_p_beacons = room.beacons.values().map(|b| b.view(peer.player.uid)).collect();
+    base.m_p_beacons = room
+        .beacons
+        .values()
+        .map(|b| b.view(peer.player.uid))
+        .collect();
     if let Some(g) = &room.garden {
-        base.scene_garden_data.clone_from(&g.scene_garden_data);
-        if let Some(g) = &mut base.scene_garden_data {
-            g.left_like_num = cursor.like_budget;
+        if prepared {
+            base.scene_garden_data = None;
+        } else {
+            base.scene_garden_data.clone_from(&g.scene_garden_data);
+            if let Some(g) = &mut base.scene_garden_data {
+                g.left_like_num = cursor.like_budget;
+            }
         }
         base.room_decor_list.clone_from(&g.room_decor_list);
         base.placed_characters.clone_from(&g.placed_characters);
@@ -56,9 +77,8 @@ fn snapshot(room: &Room, key: Key, peer: &Peer, cursor: &Cursor) -> pb::SceneDat
     let mounted = passengers::snapshot(room, team, &mut base);
     let restored = crate::profile::roster::restored(&peer.resource_version);
     let explorer = crate::profile::roster::explorer_enabled(&peer.resource_version);
+    crate::profile::roster::residents(&mut base.placed_characters, &peer.resource_version);
     if !explorer {
-        // A recalled optional resident must never remove another seated actor.
-        base.placed_characters.retain(|a| a.character_id != crate::profile::roster::EXPLORER);
         for dungeon in &mut base.dungeons {
             let ids = [dungeon.char1, dungeon.char2, dungeon.char3];
             if ids.contains(&crate::profile::roster::EXPLORER) {
@@ -66,9 +86,6 @@ fn snapshot(room: &Room, key: Key, peer: &Peer, cursor: &Cursor) -> pb::SceneDat
                     crate::profile::roster::owner_team(ids, restored);
             }
         }
-    }
-    if !restored {
-        crate::profile::roster::residents(&mut base.placed_characters);
     }
     if key.0 == 100 {
         base.treasure_boxes
@@ -94,6 +111,14 @@ fn snapshot(room: &Room, key: Key, peer: &Peer, cursor: &Cursor) -> pb::SceneDat
         key,
         cursor.instance.is_some(),
         (time % 86400) as u32,
+    );
+    // The audience filter has no lower size bound. Cap the initial reserve
+    // because a player in a large room may see only a small round team.
+    base.players.clear();
+    base.players.reserve(room.members.len().min(32));
+    base.players.extend(
+        own.chain(others)
+            .map(|m| projected_actor(m, &mounted, restored, explorer)),
     );
     pb::SceneDataNotice {
         status: 1,
@@ -122,30 +147,49 @@ fn snapshot(room: &Room, key: Key, peer: &Peer, cursor: &Cursor) -> pb::SceneDat
                         .map(|(_, a)| a.clone()),
                 )
                 .collect(),
-            players: own
-                .chain(others)
-                .map(|m| projected_actor(m, &mounted, restored, explorer))
-                .collect(),
             ..base
         }),
     }
 }
 pub(super) fn send_snapshot(room: &Room, key: Key, peer: &Peer, cursor: &Cursor) -> io::Result<()> {
-    let started = std::time::Instant::now();
-    let snapshot = snapshot(room, key, peer, cursor);
-    let body = snapshot.encode_to_vec();
+    use crate::network::perf;
+    use std::time::Instant;
+    let started = Instant::now();
+    let prepared = room.garden.as_ref().and_then(|g| g.prepared());
+    let snapshot = projection(room, key, peer, cursor, prepared.is_some());
+    let projected = Instant::now();
+    let body = match prepared {
+        Some(layout) => layout.encode(&snapshot, cursor.like_budget),
+        None => garden::encode_uncached(&snapshot),
+    };
     let size = body.len();
-    peer.send(1016, 0, body.into())?;
-    crate::network::scene_snapshot(size, started.elapsed());
-    cursor.snapshot_tod.set(snapshot.data.as_ref().unwrap().tod_time);
+    let encoded = Instant::now();
+    let sent = peer.send_tracked(1016, 0, body.into());
+    let queued = Instant::now();
+    perf::PROJECTION.record(projected.duration_since(started));
+    perf::ENCODE.record(encoded.duration_since(projected));
+    perf::QUEUE_SNAPSHOT.record(queued.duration_since(encoded));
+    if !sent? {
+        // Logout may race a round ending. Do not consume the fireworks
+        // notice, begin a loading window or publish ENTER after a skipped 1016.
+        return Ok(());
+    }
+    crate::network::scene_snapshot(size, queued.duration_since(started));
+    cursor
+        .snapshot_tod
+        .set(snapshot.data.as_ref().unwrap().tod_time);
     crate::management::fireworks::snapshot_sent(
         peer,
         key.1,
         snapshot.data.as_ref().and_then(|s| s.fireworks_info),
     );
-    cursor.paused_public.set(None);
-    cursor.loading.set((peer.room_team() == 0 && cursor.instance.is_none())
-        .then(|| loading::Loading::begin(room)));
+    cursor.paused_public.set(
+        (peer.room_team() != 0 && cursor.instance.is_none())
+            .then(|| PublicRoster::after_snapshot(room)),
+    );
+    cursor.loading.set(
+        (peer.room_team() == 0 && cursor.instance.is_none()).then(|| loading::Loading::begin(room)),
+    );
     // Deliver the same ENTER events as a live join, using the recipient's projected players.
     let occupants = snapshot
         .data

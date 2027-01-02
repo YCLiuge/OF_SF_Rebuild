@@ -111,7 +111,9 @@ pub fn main_view(main: &mut pb::PlayerMainDataRsp, label: &str) {
     if !enabled {
         main.characters.retain(|c| c.character_id != EXPLORER && (restored || !hidden(c.character_id)));
         for c in &mut main.characters { owner::rewards(c); }
-        main.placed_characters.retain(|&id| id != EXPLORER);
+        // Residents are keyed by their real character IDs in both the login
+        // inventory and the garden. A model substitute could name a different seat.
+        main.placed_characters.retain(|&id| available(id, label));
     }
     let owns = |id| main.characters.iter().any(|c| c.character_id == id);
     let team = main.team.get_or_insert_default();
@@ -228,13 +230,10 @@ pub(crate) fn project_player(view: &mut pb::ScenePlayer, restored: bool) -> bool
     projection.changes()
 }
 
-pub fn residents(actors: &mut [pb::ScenePlacedCharacter]) {
-    for a in actors {
-        if let Some(&model) = models(a.character_id).first() {
-            a.character_id = model;
-            a.outfit_preset = Some(issued_outfit(model));
-        }
-    }
+/// A substitute character could collide with an actual resident and could
+/// never be recalled by original ID. Only filter the viewer's snapshot copy.
+pub(crate) fn residents(actors: &mut Vec<pb::ScenePlacedCharacter>, label: &str) {
+    actors.retain(|a| available(a.character_id, label));
 }
 
 /// Keep retained records byte-for-byte apart from their projected character ID.
@@ -296,6 +295,119 @@ pub fn movement(raw: &Bytes, projection: &LegacyTeam) -> Result<Option<Bytes>, p
 #[cfg(test)]
 mod projection_tests {
     use super::*;
+
+    #[test]
+    fn resident_ids_agree_between_login_snapshot_placement_and_recall() {
+        let ids = [
+            101001, 102001, 102002, 102003, 102004, 103001, 202003, 202004, 302001, 402001,
+            403003, 403004, EXPLORER,
+        ];
+        let saved = pb::PlayerMainDataRsp {
+            placed_characters: ids.to_vec(),
+            characters: ids.iter().map(|&character_id| pb::Character {
+                character_id, ..Default::default()
+            }).collect(),
+            team: Some(pb::Team { char1: 102001, char2: 102002, char3: 101001 }),
+            ..Default::default()
+        };
+        for (label, visible) in [
+            ("2026-11-25-19-54-41", 3),
+            ("5072-07-23-21-41-38", 12),
+            ("5099-03-01-06-20-13", 13),
+        ] {
+            let mut login = saved.clone();
+            main_view(&mut login, label);
+            assert_eq!(login.placed_characters, &ids[..visible]);
+            assert_eq!(login.characters, &saved.characters[..visible]);
+            assert_eq!(login.team, saved.team);
+            let mut snapshot = ids.iter().enumerate().map(|(i, &character_id)| {
+                pb::ScenePlacedCharacter {
+                    character_id, furniture_id: -(i as i64 + 1), ..Default::default()
+                }
+            }).collect::<Vec<_>>();
+            let original = snapshot.clone();
+            residents(&mut snapshot, label);
+            assert_eq!(snapshot, &original[..visible]);
+            for (index, &character_id) in ids.iter().enumerate() {
+                let resident = pb::ScenePlacedCharacter {
+                    character_id, furniture_id: -7, seat_id: 1,
+                    outfit_preset: Some(pb::SceneCharacterOutfitPreset {
+                        hat: 102003, ..Default::default()
+                    }),
+                };
+                for notice in [
+                    pb::GardenPlaceCharacterNotice {
+                        status: 1, character: Some(resident), ..Default::default()
+                    },
+                    pb::GardenPlaceCharacterNotice {
+                        status: 1, remove_character_id: character_id, ..Default::default()
+                    },
+                ] {
+                    let body = Bytes::from(notice.encode_to_vec());
+                    let actual = peer_packet(2628, label, body.clone()).unwrap();
+                    assert_eq!(actual, (index < visible).then_some(body), "{label} {character_id}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn resident_replacement_retains_only_the_supported_operation() {
+        let change = |remove_character_id, character_id| pb::GardenPlaceCharacterNotice {
+            status: 1, remove_character_id,
+            character: (character_id != 0).then_some(pb::ScenePlacedCharacter {
+                character_id, furniture_id: -10, seat_id: 1, ..Default::default()
+            }),
+        };
+        for (input, expected) in [
+            (change(102003, 102001), Some(change(0, 102001))),
+            (change(102001, 102003), Some(change(102001, 0))),
+            (change(102003, 102004), None),
+        ] {
+            let visible = peer_packet(2628, "", input.encode_to_vec().into()).unwrap();
+            assert_eq!(visible.map(|body| pb::GardenPlaceCharacterNotice::decode(body).unwrap()), expected);
+        }
+    }
+
+    #[test]
+    fn replacing_a_hidden_resident_on_the_same_furniture_matches_a_fresh_snapshot() {
+        let seat = |character_id, seat_id| pb::ScenePlacedCharacter {
+            character_id, furniture_id: -10, seat_id, ..Default::default()
+        };
+        for label in ["", "5072-07-23-21-41-38"] {
+            let mut saved = vec![seat(102001, 0), seat(102003, 1)];
+            let mut displayed = saved.clone();
+            residents(&mut displayed, label);
+            for next in [102002, 102004, 102003] {
+                let removed = saved.pop().unwrap();
+                let added = seat(next, 1);
+                saved.push(added.clone());
+                for update in [
+                    pb::GardenPlaceCharacterNotice {
+                        status: 1, remove_character_id: removed.character_id, ..Default::default()
+                    },
+                    pb::GardenPlaceCharacterNotice {
+                        status: 1, character: Some(added), ..Default::default()
+                    },
+                ] {
+                    let Some(bytes) = peer_packet(2628, label, update.encode_to_vec().into()).unwrap()
+                    else { continue };
+                    let notice = pb::GardenPlaceCharacterNotice::decode(bytes).unwrap();
+                    if let Some(row) = notice.character {
+                        assert!(displayed.iter().all(|r| r.seat_id != row.seat_id
+                            && r.character_id != row.character_id));
+                        displayed.push(row);
+                    } else {
+                        displayed.retain(|r| r.character_id != notice.remove_character_id);
+                    }
+                }
+                let mut snapshot = saved.clone();
+                residents(&mut snapshot, label);
+                assert_eq!(displayed, snapshot);
+                assert_eq!(displayed[0], seat(102001, 0));
+            }
+        }
+    }
 
     fn team(ids: [u32; 3]) -> pb::SceneTeam {
         let [char1, char2, char3] = ids.map(|char_id| {

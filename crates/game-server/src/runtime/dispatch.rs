@@ -5,6 +5,10 @@ use prost::{bytes::Bytes, Message};
 use std::io;
 
 impl Runtime {
+    pub(crate) fn home_names(&self) -> crate::housing::HomeNames<'_> {
+        crate::housing::HomeNames(&self.housing, &self.scene)
+    }
+
     pub(super) async fn handle_packet(&self, peer: &Peer, req: Packet) -> io::Result<()> {
         use crate::routes::{domain, Domain};
         if let Some(extension) = &self.mod_extension {
@@ -79,7 +83,7 @@ impl Runtime {
             }
             Some(Domain::Profile) => {
                 let _home = match req.msg_id {
-                    1657 | 1659 | 1661 => Some(self.housing.resident_gate(peer.player.uid).await),
+                    1511 | 1657 | 1659 | 1661 => Some(self.housing.resident_gate(peer.player.uid).await),
                     _ => None,
                 };
                 self.profiles.handle(pool, &self.scene, peer, &req).await?

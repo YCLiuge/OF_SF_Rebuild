@@ -26,15 +26,19 @@ mod ingress;
 mod outbox;
 mod session;
 mod writer;
-pub(crate) use ingress::{serve_tcp, serve_tls};
 #[cfg(test)]
 pub use ingress::serve;
+pub(crate) use ingress::{serve_tcp, serve_tls};
 pub(crate) use outbox::Broadcast;
 use session::connection;
 use writer::writer;
 #[cfg(test)]
 use writer::{next_sequence, write_batch};
 mod delay;
+mod delivery;
+pub(crate) use delivery::ready as movement_ready;
+use delivery::Observation;
+pub(crate) mod perf;
 pub(crate) use delay::{
     scene_snapshot, slow_stages, FurnitureStep, Heartbeat, HeartbeatStep, Transfer, TransferStep,
 };
@@ -47,17 +51,25 @@ pub trait GameRuntime: Send + Sync + 'static {
         token: &str,
         claimed_slot: Option<&str>,
     ) -> impl Future<Output = io::Result<Option<Player>>> + Send;
+    /// Verify local credentials and issue a game ticket. Only this preparation
+    /// may be cancelled by the login timer, before consume_ticket reserves SQL.
     fn local_launcher(
         &self,
         _socket: crate::accounts::seats::Endpoints,
         _req: &VerifyLoginTokenReq,
-    ) -> impl Future<Output = io::Result<Option<Player>>> + Send {
+    ) -> impl Future<Output = io::Result<Option<crate::accounts::seats::LauncherTicket>>> + Send
+    {
         std::future::ready(Ok(None))
     }
     /// Promote the reserved SQL epoch only after the prior owner has finished
     /// all dispatch and cleanup. A timed-out takeover never becomes active.
     fn activate(&self, _player: &Player) -> impl Future<Output = io::Result<bool>> + Send {
         std::future::ready(Ok(true))
+    }
+    /// Release only the rejected candidate's ticket epoch. The current owner
+    /// may still be playing while this runs, even inside a dispatch transaction.
+    fn release_reservation(&self, _player: &Player) -> impl Future<Output = ()> + Send {
+        std::future::ready(())
     }
     fn dispatch(&self, peer: &Peer, packet: Packet) -> impl Future<Output = io::Result<()>> + Send;
     fn flush_committed(&self, _peer: &Peer) -> impl Future<Output = io::Result<()>> + Send {
@@ -100,8 +112,7 @@ pub struct NetworkMetrics {
     pub admission_rejections: u64,
 }
 
-/// Off-path management sample. Normal packet processing only uses the existing
-/// semaphores; no stats mutex or shared counter is added to ordinary delivery.
+/// Management reads are off-path. Packet delivery never takes the meters mutex.
 pub fn metrics() -> NetworkMetrics {
     let meters = METERS.lock().expect("network meters");
     let Some((server, permits)) = meters.as_ref() else {
@@ -139,7 +150,7 @@ pub(crate) fn current_peer(uid: u32) -> Option<Peer> {
     active
 }
 pub fn online(uid: u32) -> bool {
-    current_peer(uid).is_some_and(|p| !*p.closed.borrow())
+    current_peer(uid).is_some_and(|p| !p.is_disconnected())
 }
 pub(crate) async fn acquire_owner(
     uid: u32,
@@ -168,10 +179,18 @@ pub fn kick_through(uid: u32, epoch: i64) -> bool {
 
 struct Outbound {
     packet: Packet,
-    pong_queued_at: Option<Instant>,
+    observation: Observation,
     // Capacity is charged until the entire frame is written.
     _peer_bytes: Reservation,
     _capacity: Charge,
+}
+
+/// Closure is a one-way event. Keep the original watch version untouched
+/// so publishers can test it without taking a watch read lock per recipient.
+/// The session reader and writer each use their own subscriber.
+struct OutputState {
+    initial: watch::Receiver<bool>,
+    draining: AtomicBool,
 }
 
 #[derive(Clone)]
@@ -232,7 +251,7 @@ pub struct Peer {
     queue: mpsc::Sender<Outbound>,
     closed: watch::Sender<bool>,
     mod_authority: Arc<std::sync::OnceLock<Arc<crate::scene::ModAuthority>>>,
-    draining: Arc<AtomicBool>,
+    output: Arc<OutputState>,
     bytes: ByteBudget,
     total: Arc<OutputBudget>,
     control: ByteBudget,
@@ -245,7 +264,7 @@ fn fingerprint(text: &str) -> Option<(usize, [u8; 32])> {
 }
 impl Peer {
     pub(crate) fn mod_session_active(&self) -> bool {
-        !*self.closed.borrow() && !self.draining.load(Ordering::Acquire)
+        !self.is_disconnected() && !self.output.draining.load(Ordering::Acquire)
     }
     pub(crate) fn attach_mod_authority(&self, authority: &Arc<crate::scene::ModAuthority>) {
         self.mod_authority.get_or_init(|| authority.clone());
@@ -283,7 +302,7 @@ impl Peer {
         total: Arc<OutputBudget>,
     ) -> (Self, mpsc::Receiver<Outbound>) {
         let (queue, rx) = mpsc::channel(PEER_FRAMES);
-        let (closed, _) = watch::channel(false);
+        let (closed, initial) = watch::channel(false);
         (
             Self {
                 player: Arc::new(player),
@@ -333,7 +352,10 @@ impl Peer {
                 queue,
                 closed,
                 mod_authority: Arc::default(),
-                draining: Arc::new(AtomicBool::new(false)),
+                output: Arc::new(OutputState {
+                    initial,
+                    draining: AtomicBool::new(false),
+                }),
                 bytes: ByteBudget::new(PEER_BYTES),
                 total,
                 control: ByteBudget::new(CONTROL_BYTES),
@@ -346,8 +368,9 @@ impl Peer {
         self.mark_closed();
     }
 
+    #[inline]
     pub(crate) fn is_disconnected(&self) -> bool {
-        *self.closed.borrow()
+        self.output.initial.has_changed().unwrap_or(true)
     }
 
     #[cfg(test)]
@@ -386,7 +409,10 @@ fn recover_initial_roster(os: &str) -> bool {
     // Some Android builds send no OS label. The game relay can also omit
     // the platform from the initial verification request.
     os.trim().is_empty()
-        || os.as_bytes().windows(7).any(|s| s.eq_ignore_ascii_case(b"android"))
+        || os
+            .as_bytes()
+            .windows(7)
+            .any(|s| s.eq_ignore_ascii_case(b"android"))
 }
 
 #[cfg(test)]

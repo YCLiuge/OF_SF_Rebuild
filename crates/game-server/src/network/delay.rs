@@ -1,3 +1,4 @@
+use super::perf::{self, Distribution};
 use std::sync::{
     atomic::{AtomicU32, AtomicU64, Ordering::Relaxed},
     mpsc::{self, SyncSender},
@@ -5,9 +6,9 @@ use std::sync::{
 };
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-pub(super) static SESSION_GATE: Stage = Stage::new("session_gate");
-pub(super) static DISPATCH: Stage = Stage::new("dispatch");
-pub(super) static WRITE: Stage = Stage::new("socket_write");
+pub(super) static SESSION_GATE: Stage = Stage::hot("session_gate");
+pub(super) static DISPATCH: Stage = Stage::hot("dispatch");
+pub(super) static WRITE: Stage = Stage::hot("socket_write");
 pub(super) static PONG_QUEUE: Stage = Stage::new("pong_queue");
 static PONG_BATCH: Stage = Stage::new("pong_batch_flush");
 static PONG_COUNT: AtomicU64 = AtomicU64::new(0);
@@ -129,10 +130,13 @@ pub(crate) fn scene_snapshot(bytes: usize, elapsed: Duration) {
 /// Queue time ends at dequeue. Completion of the containing batch bounds the
 /// time to write the pong, including a large scene frame ahead of it.
 pub(super) fn pong_complete(elapsed: Duration, ok: bool) {
-    PONG_BATCH.record(1008, elapsed);
     if ok {
+        PONG_BATCH.record(1008, elapsed);
         PONG_COUNT.fetch_add(1, Relaxed);
         PONG_PEAK_US.fetch_max(elapsed.as_micros() as u64, Relaxed);
+    } else {
+        // Preserve slow failures without treating them as completed flushes.
+        PONG_BATCH.record_slow(1008, elapsed);
     }
 }
 
@@ -213,12 +217,46 @@ pub(super) fn start() {
 }
 
 pub(super) struct Stage {
+    timings: Distribution,
+    sample_rate: u32,
     name: &'static str,
     next_sample_ms: AtomicU64,
     slow: AtomicU64,
     worst_ms: AtomicU64,
     last_utc_ms: AtomicU64,
     last_message: AtomicU32,
+}
+
+// Keep the existing slow_stages schema and every >=100 ms event intact.
+pub(super) fn timings(out: &mut serde_json::Map<String, serde_json::Value>) {
+    for stage in [
+        &SESSION_GATE,
+        &DISPATCH,
+        &PONG_QUEUE,
+        &PONG_BATCH,
+        &WRITE,
+        &FURNITURE_GATE,
+        &FURNITURE_BEGIN,
+        &FURNITURE_DB,
+        &FURNITURE_COMMIT,
+        &SNAPSHOT,
+    ] {
+        out.insert(
+            stage.name.to_owned(),
+            stage.timings.summary(stage.sample_rate),
+        );
+    }
+    for (prefix, stages) in [
+        ("heartbeat", &PING_WORK[..]),
+        ("transfer", &TRANSFER_WORK[..]),
+    ] {
+        for stage in stages {
+            out.insert(
+                format!("{prefix}_{}", stage.name),
+                stage.timings.summary(stage.sample_rate),
+            );
+        }
+    }
 }
 
 pub(crate) fn slow_stages() -> serde_json::Value {
@@ -285,9 +323,18 @@ impl Stage {
         })
     }
 
+    const fn hot(name: &'static str) -> Self {
+        Self {
+            sample_rate: perf::SAMPLE_RATE,
+            ..Self::new(name)
+        }
+    }
+
     const fn new(name: &'static str) -> Self {
         Self {
             name,
+            timings: Distribution::new(),
+            sample_rate: 1,
             next_sample_ms: AtomicU64::new(0),
             slow: AtomicU64::new(0),
             worst_ms: AtomicU64::new(0),
@@ -297,6 +344,13 @@ impl Stage {
     }
 
     pub(super) fn record(&self, message_id: u32, elapsed: Duration) {
+        if self.sample_rate == 1 || perf::sample() {
+            self.timings.record(elapsed);
+        }
+        self.record_slow(message_id, elapsed);
+    }
+
+    fn record_slow(&self, message_id: u32, elapsed: Duration) {
         if elapsed < Duration::from_millis(100) {
             return;
         }

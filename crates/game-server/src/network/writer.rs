@@ -57,6 +57,21 @@ pub(super) async fn write_batch<W: AsyncWrite + Unpin>(
     Ok(())
 }
 
+// The same timeout covers flush and final shutdown. Preserve a completed
+// flush even when shutdown fails or the timeout cancels the rest of the task.
+pub(super) async fn flush_batch<W: AsyncWrite + Unpin>(
+    socket: &mut W,
+    logout: bool,
+    flushed_at: &mut Option<Instant>,
+) -> io::Result<()> {
+    socket.flush().await?;
+    *flushed_at = Some(Instant::now());
+    if logout {
+        socket.shutdown().await?;
+    }
+    Ok(())
+}
+
 pub(super) async fn writer<W: AsyncWrite + Unpin>(
     mut socket: W,
     mut outgoing: mpsc::Receiver<Outbound>,
@@ -85,21 +100,24 @@ pub(super) async fn writer<W: AsyncWrite + Unpin>(
         // Finish a batch already handed to the transport at a frame boundary.
         // A blocked writer still releases its permits within the write timeout.
         let started = Instant::now();
+        let mut flushed_at = None;
         let result = timeout(write_timeout, async {
             write_batch(&mut socket, &batch, &mut sequence, &mut small).await?;
-            socket.flush().await?;
-            if final_frame.is_some() {
-                socket.shutdown().await?;
-            }
-            Ok::<_, io::Error>(())
+            flush_batch(&mut socket, final_frame.is_some(), &mut flushed_at).await
         })
         .await;
-        let finished = Instant::now();
+        // socket_write includes closing the transport. Queue-to-flush does not.
+        let finished = match flushed_at {
+            Some(at) if final_frame.is_none() => at,
+            _ => Instant::now(),
+        };
         delay::WRITE.record(batch[0].packet.msg_id, finished.duration_since(started));
-        for queued_at in batch.iter().filter_map(|frame| frame.pong_queued_at) {
-            delay::PONG_QUEUE.record(1008, started.duration_since(queued_at));
-            delay::pong_complete(finished.duration_since(queued_at), matches!(result, Ok(Ok(()))));
-        }
+        delivery::complete(
+            &batch,
+            started,
+            flushed_at.unwrap_or(finished),
+            flushed_at.is_some(),
+        );
         result??;
         batch.clear();
         if final_frame.is_some() {

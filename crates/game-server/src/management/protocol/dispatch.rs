@@ -64,7 +64,9 @@ async fn write(
         Write::Actions => admin::actions::write(db, actor, name, v).await,
         Write::Lifecycle => Err(Fault::unknown()),
         Write::Configuration => admin::configuration::write(db, actor, name, v, expected).await,
-        Write::Account => admin::directory::change(db, actor, name, v).await,
+        Write::Account => {
+            admin::directory::change(db, actor, name, v, live.reader.home_names()).await
+        }
         Write::Items => admin::directory::mutate(db, actor, v).await,
         Write::LifeLevels => admin::directory::maximize_life(db, actor, v).await,
         Write::Reset => admin::actions::reset(db, actor, v).await,

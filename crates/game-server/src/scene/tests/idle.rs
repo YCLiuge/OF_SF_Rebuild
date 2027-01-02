@@ -259,3 +259,31 @@ fn private_round_and_other_maps_keep_every_sample() {
     assert_eq!(records(&mut bb).len(), 3);
     assert_eq!(records(&mut aa).len(), 3);
 }
+
+#[test]
+fn ordinary_motion_probe_preserves_wire_and_treats_force_move_as_a_barrier() {
+    let scene = Scene::new();
+    let (a, mut aa) = peer(1000001, 1, 1);
+    let (b, mut bb) = peer(1000002, 2, 1);
+    scene.join(&a).unwrap();
+    scene.join(&b).unwrap();
+    drain(&mut aa);
+    drain(&mut bb);
+    let room = scene.existing_room((9999, 1)).unwrap();
+    for id in 1..=3 {
+        let mut data = still();
+        let frame = &mut data.char_recorder_data_lst[0].data_lst[0];
+        frame.is_static = false;
+        frame.force_move = id == 3;
+        assert!(scene.handle(&a, &movement(data.clone(), id)).unwrap());
+        let mine = records(&mut aa);
+        assert_eq!(mine.len(), 1);
+        assert_eq!(mine, records(&mut bb));
+        let reply = pb::PlayerSceneSyncDataNotice::decode(mine[0].clone()).unwrap();
+        assert_eq!(reply.data[0].data, vec![data]);
+        assert_eq!(
+            room.lock().unwrap().movement_window.is_some(),
+            movement_observation() && id == 2
+        );
+    }
+}

@@ -59,10 +59,10 @@ impl Housing {
         }
         tx.commit().await?;
         if changed {
-            s.patch_garden(key, &[], |data| {
-                data.room_decor_list.retain(|d| !seen.contains(&d.pos_id));
-                data.room_decor_list.extend(req.decor_list.iter().filter(|d| d.item_id != 0).copied());
-                data.room_decor_list.sort_unstable_by_key(|d| d.pos_id);
+            s.patch_room_decor(p.player.uid, |decor| {
+                decor.retain(|d| !seen.contains(&d.pos_id));
+                decor.extend(req.decor_list.iter().filter(|d| d.item_id != 0).copied());
+                decor.sort_unstable_by_key(|d| d.pos_id);
             });
             s.publish_room(
                 key,

@@ -49,7 +49,40 @@ async fn send(
     Ok(())
 }
 
+// The frame count is not the number of actors. One 1208 can carry many
+// ENTER rows, and first movement can repair the roster after a slow load.
+struct Presence {
+    viewer: usize,
+    seen: Vec<bool>,
+    frames: usize,
+    repeats: usize,
+}
+impl Presence {
+    fn record(&mut self, raw: &[u8]) -> Result<()> {
+        let notice = pb::ServerSceneSyncDataNotice::decode(raw)?;
+        ensure!(notice.status == 1, "rejected presence notice");
+        self.frames += 1;
+        for row in notice.data {
+            for op in row.server_data {
+                if op.action_type != pb::SceneActionType::Enter as i32 {
+                    continue;
+                }
+                let actor = row.player_id.checked_sub(BASE).context("foreign presence")? as usize;
+                let n = self.seen.len();
+                ensure!(actor / n == self.viewer / n,
+                        "cross-room ENTER, sender index {actor} viewer {} frame {}", self.viewer, self.frames);
+                // finish_login sends one self ENTER after the initial snapshot.
+                ensure!(actor != self.viewer || !self.seen[actor % n], "repeated self ENTER");
+                ensure!(op.player.map(|p| p.player_id) == Some(row.player_id), "wrong ENTER actor");
+                self.repeats += usize::from(std::mem::replace(&mut self.seen[actor % n], true));
+            }
+        }
+        Ok(())
+    }
+}
+
 struct Input<R> {
+    presence: Option<Presence>,
     reader: BufReader<R>,
     next_seq: u32,
 }
@@ -77,6 +110,11 @@ impl<R: AsyncRead + Unpin> Input<R> {
         }
         let mut body = vec![0; h.body_len as usize];
         self.reader.read_exact(&mut body).await?;
+        if h.msg_id == 1208 {
+            if let Some(check) = &mut self.presence {
+                check.record(&body)?;
+            }
+        }
         Ok((h, body))
     }
     async fn reply(&mut self, kind: u32, id: u32) -> Result<Vec<u8>> {
@@ -102,6 +140,7 @@ impl<R: AsyncRead + Unpin> Input<R> {
 
 #[derive(Clone, Copy)]
 struct Config {
+    motion_sample: bool,
     burst: bool,
     campaign: bool,
     actions: bool,
@@ -153,6 +192,8 @@ struct Samples {
     planned: [Vec<u64>; 3],
     lag: Vec<u64>,
     notices: usize,
+    presence_frames: usize,
+    presence_replays: usize,
     scene_counts: Vec<(usize, Vec<[usize; 2]>)>,
     per_second: Vec<usize>,
 }
@@ -164,6 +205,8 @@ impl Samples {
         }
         self.lag.append(&mut other.lag);
         self.notices += other.notices;
+        self.presence_frames += other.presence_frames;
+        self.presence_replays += other.presence_replays;
         self.scene_counts.append(&mut other.scene_counts);
         if other.per_second.len() > self.per_second.len() {
             self.per_second.resize(other.per_second.len(), 0);
@@ -203,6 +246,18 @@ async fn emit<W: AsyncWrite + Unpin>(
                         data: Some(pb::PlayerRecorderData {
                             char_recorder_data_lst: vec![pb::CharacterRecorderData {
                                 char_id: 101001,
+                                // The optional fixture exercises a normal 1203 recorder sample,
+                                // unlike the older position-only throughput benchmark.
+                                data_lst: if c.motion_sample {
+                                    vec![pb::SyncRecorderProperty {
+                                        sync_type: 1,
+                                        framestamp: round as i32,
+                                        anime_is_grounded: true,
+                                        ..Default::default()
+                                    }]
+                                } else {
+                                    Vec::new()
+                                },
                                 pos: Some(pb::Vector3 {
                                     x: coordinate(i, round),
                                     ..Default::default()
@@ -286,6 +341,12 @@ async fn observe<R: AsyncRead + Unpin>(
                 let x = chars[0].pos.context("missing movement position")?.x;
                 let round = usize::try_from(x - coordinate(j, 0)).context("unexpected position")?;
                 ensure!(round < c.rounds, "unexpected movement round");
+                if c.motion_sample {
+                    ensure!(chars[0].data_lst.as_slice() == [pb::SyncRecorderProperty {
+                        sync_type: 1, framestamp: round as i32, anime_is_grounded: true,
+                        ..Default::default()
+                    }], "changed movement frame");
+                }
                 let item = &mut notices[(j % c.group) * c.rounds + round];
                 ensure!(!*item, "duplicate movement delivery");
                 *item = true;
@@ -425,6 +486,9 @@ async fn client(
 async fn protocol<R:AsyncRead+Unpin,W:AsyncWrite+Unpin>(i:usize,token:String,c:Config,mut ctl:Control,
     done:mpsc::UnboundedSender<Samples>,permit:tokio::sync::OwnedSemaphorePermit,r:R,mut w:W)->Result<()>{
     let mut r = Input {
+        presence: c.motion_sample.then(|| Presence {
+            viewer: i, seen: vec![false; c.group], frames: 0, repeats: 0,
+        }),
         reader: BufReader::with_capacity(4096, r),
         next_seq: 1,
     };
@@ -450,6 +514,9 @@ async fn protocol<R:AsyncRead+Unpin,W:AsyncWrite+Unpin>(i:usize,token:String,c:C
         2,
         pb::PlayerLoginReq {
             client_version: "native-load".into(),
+            // An empty OS name activates the Android loading grace period.
+            // The probe needs a deterministic readiness boundary even for short runs.
+            os_name: if c.motion_sample { "Windows".into() } else { Default::default() },
             is_reconnect: true,
             ..Default::default()
         },
@@ -472,6 +539,15 @@ async fn protocol<R:AsyncRead+Unpin,W:AsyncWrite+Unpin>(i:usize,token:String,c:C
         view.scene_id == 9999 && view.channel_id == login.channel_id,
         "wrong room"
     );
+    if c.motion_sample {
+        ensure!(view.players.first().map(|p| p.player_id) == Some(uid), "snapshot not self first");
+        let mut members = vec![false; c.group];
+        for actor in view.players {
+            let j = actor.player_id.checked_sub(BASE).context("foreign snapshot")? as usize;
+            ensure!(j / c.group == i / c.group && !std::mem::replace(&mut members[j % c.group], true),
+                    "leaked or duplicate snapshot actor");
+        }
+    }
     drop(permit);
     ctl.room_ready.send(i)?;
     loop {
@@ -487,9 +563,13 @@ async fn protocol<R:AsyncRead+Unpin,W:AsyncWrite+Unpin>(i:usize,token:String,c:C
     }
     send(&mut w, 1007, 9001, pb::PlayerPingReq::default()).await?;
     r.reply(1008, 9001).await?;
+    if let Some(presence) = &r.presence {
+        ensure!(presence.seen.iter().all(|&seen| seen),
+                "incomplete roster before first movement");
+    }
     ctl.fenced.send(i)?;
     let start = ctl.begin.wait_for(|v| v.is_some()).await?.expect("start");
-    let samples = if c.burst {
+    let mut samples = if c.burst {
         sleep_until(start).await;
         let sent = Instant::now();
         if c.campaign {
@@ -523,6 +603,10 @@ async fn protocol<R:AsyncRead+Unpin,W:AsyncWrite+Unpin>(i:usize,token:String,c:C
         )?
         .1
     };
+    if let Some(presence) = r.presence {
+        samples.presence_frames = presence.frames;
+        samples.presence_replays = presence.repeats;
+    }
     done.send(samples)
         .map_err(|_| anyhow::anyhow!("sample receiver closed"))?;
     ctl.release.wait_for(|go| *go).await?;
@@ -551,6 +635,7 @@ async fn run() -> Result<Value> {
     let tickets = std::fs::read_to_string(&a[1])?;
     let tokens = tickets.lines().map(str::to_owned).collect::<Vec<_>>();
     let c = Config {
+        motion_sample: std::env::var_os("OFSF_TEST_MOTION_SAMPLE").as_deref() == Some("1".as_ref()),
         burst: a.get(8).is_some_and(|s| matches!(s.as_str(),"burst"|"campaign")),
         campaign: a.get(8).is_some_and(|s| s == "campaign"),
         actions: a.get(8).is_some_and(|s| s == "actions" || s == "counted-actions"),
@@ -649,6 +734,12 @@ async fn run() -> Result<Value> {
                       "completed_requests":ops,"actual_rps":(ops as f64/elapsed).round(),"steady_seconds":elapsed,
                       "admission_seconds":admission.as_secs_f64(),"verified_movement_deliveries":all.notices,
                       "send_lag_ms":percentiles(&mut all.lag),"latency":measured});
+            if c.motion_sample {
+                summary["verified_presence_frames"] = json!(all.presence_frames);
+                summary["verified_self_enters"] = json!(c.players);
+                summary["verified_visible_pairs"] = json!(c.players * (c.group - 1));
+                summary["replayed_presence_rows"] = json!(all.presence_replays);
+            }
             if c.actions {
                 ensure!(all.scene_counts.len()==c.players, "missing action observers");
                 all.scene_counts.sort_unstable_by_key(|v| v.0);
@@ -678,6 +769,21 @@ async fn run() -> Result<Value> {
             bail!("client exited before receiving release");
         }
     };
+    // Keep synthetic viewers connected until the test has read the live
+    // delivery counters. Simultaneous EOF also publishes 1208 departures;
+    // those are a different population from admission and steady play.
+    if result.is_ok() {
+        if let Some(dir) = env::var_os("OFSF_TEST_MOTION_FENCE") {
+            let dir = std::path::PathBuf::from(dir);
+            let signal = dir.join("release");
+            std::fs::File::create_new(dir.join("ready"))?;
+            timeout(Duration::from_secs(15), async {
+                while !signal.is_file() {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            }).await.context("timed out waiting for test observations")?;
+        }
+    }
     release.send_replace(true);
     while let Some(completion) = clients.join_next().await {
         completion??;

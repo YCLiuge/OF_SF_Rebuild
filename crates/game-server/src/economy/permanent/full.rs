@@ -174,6 +174,8 @@ async fn profile(tx: &mut Tx<'_>, uid: i64, enrolled: bool, frames: &mut Frames)
     let max = c.tiers.last().copied().context("empty world tiers")?;
     sqlx::query("UPDATE of_native_players SET world_highest=greatest(world_highest,$2),world_selected=coalesce(world_selected,$3),
         full_departure_epoch=CASE WHEN $4 AND scene=100 THEN epoch ELSE full_departure_epoch END,
+        position=CASE WHEN $4 AND scene=100 THEN ''::bytea ELSE position END,
+        rotation=CASE WHEN $4 AND scene=100 THEN ''::bytea ELSE rotation END,
         scene=CASE WHEN $4 AND scene=100 THEN 9999 ELSE scene END WHERE uid=$1")
         .bind(uid).bind(max).bind(main.world_level as i32).bind(enrolled).execute(&mut **tx).await?;
     sqlx::query("UPDATE of_native_intro SET phases=ARRAY(SELECT DISTINCT v FROM unnest(phases||$2::int[]) AS v ORDER BY v) WHERE uid=$1").bind(uid).bind(&c.phases).execute(&mut **tx).await?;

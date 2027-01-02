@@ -6,6 +6,8 @@ use std::io;
 impl Runtime {
     pub(super) async fn enter_world(&self, peer: &Peer, packet_id: u32) -> io::Result<()> {
         let pool = &self.accounts.pool;
+        let plaza = crate::profile::departure_before_entry(pool, &self.scene, peer).await?;
+        let peer = plaza.as_ref().unwrap_or(peer);
         self.housing
             .enter(pool, &self.scene, &self.profiles, peer, packet_id)
             .await

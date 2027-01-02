@@ -102,7 +102,7 @@ impl Scene {
         cursor.boss_return = None;
         cursor.room_access = self.mod_revision();
         cursor.location = Some((key, room.clone()));
-        let mut members = room.lock().unwrap();
+        let mut members = crate::network::perf::ATTACH.lock(&room, true);
         let public_visit = if peer.room_team() == 0 {
             members.history.record(peer.player.uid, true)
         } else {
@@ -166,6 +166,7 @@ impl Scene {
             .or_insert_with(|| {
                 Arc::new(Connection {
                     generation: peer.generation,
+                    checkpoint_dirty: std::sync::atomic::AtomicBool::new(true),
                     peer: peer.clone(),
                     cursor: Mutex::new(Cursor {
                         loading: Default::default(),
@@ -219,10 +220,14 @@ impl Scene {
         // ordinary world clock here would undo it until the show ends.
         let mut clock = presence_data(0, 20, None);
         clock.server_data[0].tod_time = cursor.snapshot_tod.get();
-        peer.send(1208, 0, wire(pb::ServerSceneSyncDataNotice {
-            status: 1,
-            data: vec![clock],
-        }))
+        peer.send(
+            1208,
+            0,
+            wire(pb::ServerSceneSyncDataNotice {
+                status: 1,
+                data: vec![clock],
+            }),
+        )
     }
 
     pub fn leave(&self, peer: &Peer) {
@@ -244,7 +249,10 @@ impl Scene {
             self.detach(&room, peer, false);
             // A disconnected deck actor departs only from the private
             // audience. Retire the marker after detach, never before it.
-            if peer.deck_active.swap(false, std::sync::atomic::Ordering::AcqRel) {
+            if peer
+                .deck_active
+                .swap(false, std::sync::atomic::Ordering::AcqRel)
+            {
                 peer.mp_room.store(0, std::sync::atomic::Ordering::Release);
             }
             self.rooms.release(key, peer);
@@ -320,9 +328,7 @@ impl Scene {
             drop(r);
             return self.near_history(peer, &cursor);
         }
-        let view = self
-            .detach(old, peer, oldkey.0 == key.0)
-            .ok_or_else(gone)?;
+        let view = self.detach(old, peer, oldkey.0 == key.0).ok_or_else(gone)?;
         self.rooms.release(oldkey, peer);
         *peer.active_flag.lock().unwrap() = None;
         self.unsubscribe_nearby(peer, oldkey);

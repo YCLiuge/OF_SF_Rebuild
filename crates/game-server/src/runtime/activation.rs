@@ -1,18 +1,24 @@
-use sqlx::{postgres::PgQueryResult, PgPool};
+use sqlx::{postgres::PgQueryResult, PgConnection, PgPool};
 use std::{io, time::Duration};
 
 type Update = Result<PgQueryResult, sqlx::Error>;
 
-async fn apply(pool: &PgPool, uid: i64, epoch: i64) -> Update {
+async fn apply(connection: &mut PgConnection, uid: i64, epoch: i64) -> Update {
     sqlx::query("WITH policy AS MATERIALIZED (SELECT set_config('ofsf.fishing_min_level',$3,true))
                 UPDATE of_native_players SET epoch=$2, economic_session=reserved_economic_session,
                 continued_login=reserved_continued FROM policy WHERE uid=$1 AND reservation_epoch=$2 AND epoch<$2
                 AND of_native_admission(uid) IS NULL")
-        .bind(uid).bind(epoch).bind(crate::management::rules::active().fishing_min_level.to_string()).execute(pool).await
+        .bind(uid).bind(epoch).bind(crate::management::rules::active().fishing_min_level.to_string()).execute(connection).await
 }
 
 pub(super) async fn activate(pool: &PgPool, uid: i64, epoch: i64) -> io::Result<bool> {
-    resolve(pool, uid, epoch, apply(pool, uid, epoch).await).await
+    // Before acquire succeeds no promotion can have reached PostgreSQL.
+    // Release this connection before a lost response needs another one.
+    let update = {
+        let mut connection = pool.acquire().await.map_err(io::Error::other)?;
+        apply(&mut connection, uid, epoch).await
+    };
+    resolve(pool, uid, epoch, update).await
 }
 
 async fn resolve(pool: &PgPool, uid: i64, epoch: i64, update: Update) -> io::Result<bool> {
@@ -20,7 +26,8 @@ async fn resolve(pool: &PgPool, uid: i64, epoch: i64, update: Update) -> io::Res
         Ok(result) => return Ok(result.rows_affected() == 1),
         Err(sqlx::Error::Database(ref error))
             if error.code().is_some_and(|code| {
-                !code.starts_with("08") && !matches!(code.as_ref(), "40003" | "57014" | "57P01" | "57P02")
+                !code.starts_with("08")
+                    && !matches!(code.as_ref(), "40003" | "57014" | "57P01" | "57P02")
             }) =>
         {
             return Ok(false)
@@ -58,15 +65,45 @@ mod tests {
         )))
     }
 
+    #[tokio::test]
+    async fn unavailable_pool_only_rejects_before_the_promotion_is_sent() {
+        let pool = PgPoolOptions::new().connect_lazy_with(PgConnectOptions::new());
+        pool.close().await;
+        let error = tokio::time::timeout(Duration::from_millis(150), activate(&pool, 1, 2))
+            .await
+            .expect("no statement was sent, so no reconciliation is needed")
+            .unwrap_err();
+        assert!(matches!(
+            error
+                .get_ref()
+                .and_then(|e| e.downcast_ref::<sqlx::Error>()),
+            Some(sqlx::Error::PoolClosed)
+        ));
+        // Losing the pool after a write was sent cannot establish rollback.
+        assert!(tokio::time::timeout(
+            Duration::from_millis(20),
+            resolve(&pool, 1, 2, lost_response())
+        )
+        .await
+        .is_err());
+    }
+
     async fn exercise(pool: &PgPool) -> Result<()> {
         sqlx::raw_sql(include_str!("../schema.sql"))
             .execute(pool)
             .await?;
-        sqlx::raw_sql(include_str!("../management/policy.sql")).execute(pool).await?;
+        sqlx::raw_sql(include_str!("../management/policy.sql"))
+            .execute(pool)
+            .await?;
         let uid:i64=sqlx::query_scalar("INSERT INTO of_native_players(slot,username,name,name_key,salt,verifier,epoch,
             reservation_epoch,reserved_economic_session,reserved_continued) VALUES('test','owner','Owner','owner','x','y',10,11,21999,true) RETURNING uid")
             .fetch_one(pool).await?;
-        ensure!(apply(pool, uid, 11).await?.rows_affected() == 1);
+        ensure!(
+            apply(&mut *pool.acquire().await?, uid, 11)
+                .await?
+                .rows_affected()
+                == 1
+        );
         ensure!(
             resolve(pool, uid, 11, lost_response()).await?,
             "a committed promotion was not recovered"
@@ -84,7 +121,11 @@ mod tests {
         let late = pool.clone();
         let delayed = tokio::spawn(async move {
             start.await?;
-            Ok::<_, anyhow::Error>(apply(&late, uid, 12).await?.rows_affected())
+            Ok::<_, anyhow::Error>(
+                apply(&mut *late.acquire().await?, uid, 12)
+                    .await?
+                    .rows_affected(),
+            )
         });
         ensure!(
             !resolve(pool, uid, 12, lost_response()).await?,

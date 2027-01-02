@@ -1,10 +1,15 @@
 use super::*;
 
 fn resident_request_allowed(req: &pb::GardenPlaceCharacterReq, label: &str) -> bool {
-    use crate::profile::roster::{explorer_enabled, EXPLORER};
-    // No authored resident qualification. A stale placement can still be
-    // recalled by an owner who has opted in.
-    req.character_id != 0 && (req.character_id != EXPLORER || (req.is_remove && explorer_enabled(label)))
+    use crate::profile::roster::{available, EXPLORER};
+    match req.character_id {
+        0 => false,
+        // No authored qualification. Only an opted-in owner may recall a stale row.
+        EXPLORER => req.is_remove && available(EXPLORER, label),
+        // A change of resource pack must not strand an existing resident.
+        // Recall checks the owner's original character and seat in the transaction.
+        id => req.is_remove || available(id, label),
+    }
 }
 
 #[test]
@@ -21,6 +26,24 @@ fn explorer_home_placement_is_blocked_even_when_enabled() {
     req.character_id = 101001;
     req.is_remove = false;
     assert!(resident_request_allowed(&req, ""));
+}
+
+#[test]
+fn restored_residents_require_resources_for_new_placements_but_remain_recoverable() {
+    let mut req = pb::GardenPlaceCharacterReq {
+        character_id: 102003,
+        furniture_id: -12,
+        ..Default::default()
+    };
+    for label in ["", "2026-11-25-19-54-41"] {
+        assert!(!resident_request_allowed(&req, label));
+    }
+    assert!(resident_request_allowed(&req, "5072-07-23-21-41-38"));
+    assert!(resident_request_allowed(&req, "5099-03-01-06-20-13"));
+    req.is_remove = true;
+    assert!(resident_request_allowed(&req, ""));
+    req.character_id = 0;
+    assert!(!resident_request_allowed(&req, ""));
 }
 
 pub(super) struct Catalog {
@@ -325,8 +348,8 @@ impl Housing {
                     tx.commit().await?;
                     rsp.furniture_id = was.furniture_id;
                     rsp.seat_id = was.seat_id;
-                    s.patch_garden(home, &[], |data| {
-                        data.placed_characters.retain(|v| v.character_id != q.character_id);
+                    s.patch_residents(p.player.uid, |residents| {
+                        residents.retain(|v| v.character_id != q.character_id);
                     });
                     recall_notice(s, p, home, q.character_id);
                 }
@@ -378,8 +401,7 @@ impl Housing {
                         .execute(&mut *tx)
                         .await?;
                     tx.commit().await?;
-                    s.patch_garden(home, &[], |data| {
-                        let residents = &mut data.placed_characters;
+                    s.patch_residents(p.player.uid, |residents| {
                         match residents.binary_search_by_key(&v.character_id, |c| c.character_id) {
                             Ok(i) => residents[i] = v.clone(),
                             Err(i) => residents.insert(i, v.clone()),

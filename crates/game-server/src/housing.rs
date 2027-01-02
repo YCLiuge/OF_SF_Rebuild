@@ -75,6 +75,33 @@ pub struct Housing {
     daily_likes: i32,
     refresh_hour: i32,
 }
+
+// An operator can rename an offline owner whose home still has visitors.
+// Take the same publication gate as a visit before acquiring any SQL locks.
+pub(crate) struct HomeNames<'a>(pub(crate) &'a Housing, pub(crate) &'a Scene);
+
+pub(crate) struct NameChange<'a> {
+    _gate: OwnedMutexGuard<()>,
+    scene: &'a Scene,
+    owner: u32,
+}
+
+impl<'a> HomeNames<'a> {
+    pub(crate) async fn lock(self, owner: u32) -> NameChange<'a> {
+        NameChange {
+            _gate: self.0.resident_gate(owner).await,
+            scene: self.1,
+            owner,
+        }
+    }
+}
+
+impl NameChange<'_> {
+    pub(crate) fn publish(self, name: &str) {
+        self.scene.rename_garden(self.owner, name);
+    }
+}
+
 impl Housing {
     pub async fn open(pool: &PgPool, root: &Path) -> Result<Self> {
         sqlx::raw_sql(include_str!("housing/schema.sql"))
